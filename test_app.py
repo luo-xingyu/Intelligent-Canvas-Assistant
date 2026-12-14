@@ -297,6 +297,17 @@ def test_model_contract(s, monkeypatch, model_name):
         return R()
 
     monkeypatch.setattr(requests, "post", fake)
+    import service
+
+    demo = service.demo
+
+    def natural(*args):
+        for x in demo(*args):
+            if x["id"] == "a0":
+                x["body"] = "请比较两种方法，截止时间以说明为准。"
+            yield x
+
+    monkeypatch.setattr(service, "demo", natural)
     s.sync()
     assert s.items["a0"]["deadline"] != s.items["a0"]["due"]
     assert s.items["n0"]["place"] == "教室"
@@ -334,3 +345,125 @@ def test_mcp_review(s, monkeypatch):
     assert r["review"].endswith(r["token"]) and not s.s["todos"]
     preview = post("preview", token=r["token"]).json
     assert post("confirm", **preview).json["place"] == "线上"
+
+
+def test_attachment_and_posted_fallback(monkeypatch):
+    from canvas import Canvas
+
+    monkeypatch.setenv("CANVAS_URL", "https://school.test")
+    monkeypatch.setenv("CANVAS_TOKEN", "fixture")
+    c = Canvas()
+
+    def all_rows(path, **params):
+        return {
+            "assignments": [
+                dict(
+                    id=10,
+                    name="报告",
+                    description='<a href="/files/7/download" data-url="/files/7">附件</a>',
+                )
+            ],
+            "discussion_topics": [
+                dict(
+                    id=9,
+                    title="公告",
+                    message="会议",
+                    posted_at=None,
+                    created_at="2026-10-12T10:00:00Z",
+                )
+            ],
+            "files": [],
+        }[path.split("/")[-1]]
+
+    class File:
+        def json(self):
+            return dict(
+                id=7, display_name="附件.pdf", url="https://school.test/files/7"
+            )
+
+    monkeypatch.setattr(c, "all", all_rows)
+    monkeypatch.setattr(c, "call", lambda path: File())
+    a, n, f = list(c.course_resources(dict(id=1, name="课程")))
+    assert a["attachments"] == [f["id"]] and n["posted"] == "2026-10-12T10:00:00Z"
+
+
+def test_live_lazy_index_and_guard(s, monkeypatch):
+    from copy import deepcopy
+
+    rows = [deepcopy(x["signature"]) for x in s.items.values()]
+    for x in rows:
+        if x["kind"] == "f":
+            x["version"] = "new"
+
+    class Client:
+        reads = 0
+
+        def resources(self):
+            return deepcopy(rows)
+
+        def download(self, f):
+            self.reads += 1
+            return render("课程内容")
+
+    s.client = Client()
+    monkeypatch.setenv("ALLOW_SUBMIT", "false")
+    monkeypatch.setenv("API_KEY", "dummy")
+    s.sync()
+    assert s.client.reads == 0
+    s.items["f1"].pop("parts", None)
+    s.index(["f1"])
+    assert s.client.reads == 1
+    s.index(["f1"])
+    assert s.client.reads == 1
+    s.s["draft"] = dict(id="a0", version="x", rev=s.items["a0"]["rev"])
+    p = s.prepare("submit", ["a0"], dict(version="x"))
+    assert not s.public()["canSubmit"]
+    with pytest.raises(PermissionError):
+        s.confirm(**p)
+    assert not s.items["a0"]["submitted"]
+
+
+def test_429_recovery(monkeypatch):
+    import intelligence
+
+    monkeypatch.setenv("API_KEY", "dummy")
+    monkeypatch.setenv("MODEL", "qwen")
+    monkeypatch.setenv("API_BASE_URL", "https://example.test")
+    sleeps = []
+
+    class Reply:
+        headers = {"Retry-After": "3"}
+
+        def __init__(self, n):
+            self.status_code = n
+
+        def raise_for_status(self):
+            assert self.status_code == 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"days":3}'}}]}
+
+    sequence = iter([Reply(429), Reply(200)])
+    monkeypatch.setattr(requests, "post", lambda *a, **kw: next(sequence))
+    monkeypatch.setattr(intelligence.time, "sleep", sleeps.append)
+    assert intelligence.model("天数", "三天") == {"days": 3} and sleeps == [3]
+
+
+def test_missing_model_intent_clarifies(s, monkeypatch):
+    import skills
+
+    monkeypatch.setattr(skills, "ai", lambda: True)
+    monkeypatch.setattr(skills, "model", lambda *args: {})
+    assert route(s, "请处理一下", [])["op"] == "ask"
+
+
+def test_structure_and_filename(s, monkeypatch):
+    monkeypatch.setenv("API_KEY", "dummy")
+    result = check(
+        s.items["a0"], "123456_张三.pdf", render("研究背景\n方法比较\n实验结果")
+    )
+    assert all(r[1] == "通过" for r in result["results"])
+    assert (
+        check(s.items["a0"], "错误.pdf", render("只有研究背景"))["results"][2][1]
+        == "未通过"
+    )

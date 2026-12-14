@@ -42,67 +42,89 @@ class Canvas:
         return r.content
 
     def resources(self):
-        for c in self.all(
-            "courses", enrollment_state="active", enrollment_type="student"
-        ):
-            cid = c["id"]
-            base = f"courses/{cid}/"
+        from concurrent.futures import ThreadPoolExecutor
 
-            def row(k, x, name, **kw):
-                return dict(
-                    id=f"{k}{cid}-{x['id']}",
-                    cid=cid,
-                    remote=x["id"],
-                    course=c["name"],
-                    kind=k,
-                    name=name,
-                    version=x.get("updated_at"),
-                    url=x.get("html_url", ""),
-                    **kw,
-                )
+        courses = list(
+            self.all("courses", enrollment_state="active", enrollment_type="student")
+        )
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for rows in pool.map(
+                lambda course: list(self.course_resources(course)), courses
+            ):
+                yield from rows
 
-            for a in self.all(base + "assignments", **{"include[]": "submission"}):
-                s = a.get("submission") or {}
-                links = re.findall(r"/files/(\d+)", a.get("description") or "")
-                yield row(
-                    "a",
-                    a,
-                    a["name"],
-                    due=a.get("due_at"),
-                    submitted=s.get("submitted_at"),
-                    body=clean(a.get("description")),
-                    attachments=[f"f{cid}-{x}" for x in links],
-                    types=a.get("submission_types", []),
-                    extensions=a.get("allowed_extensions") or [],
+    def course_resources(self, c):
+        cid = c["id"]
+        base = f"courses/{cid}/"
+
+        def row(k, x, name, **kw):
+            return dict(
+                id=f"{k}{cid}-{x['id']}",
+                cid=cid,
+                remote=x["id"],
+                course=c["name"],
+                kind=k,
+                name=name,
+                version=x.get("updated_at"),
+                url=x.get("html_url", ""),
+                **kw,
+            )
+
+        linked = set()
+        for a in self.all(base + "assignments", **{"include[]": "submission"}):
+            s = a.get("submission") or {}
+            links = re.findall(r"/files/(\d+)", a.get("description") or "")
+            links = list(dict.fromkeys(links))
+            linked.update(links)
+            yield row(
+                "a",
+                a,
+                a["name"],
+                due=a.get("due_at"),
+                submitted=s.get("submitted_at"),
+                body=clean(a.get("description")),
+                attachments=[f"f{cid}-{x}" for x in links],
+                types=a.get("submission_types", []),
+                extensions=a.get("allowed_extensions") or [],
+            )
+            if s.get("grade") is not None:
+                g = row("g", a, a["name"], body=str(s["grade"]))
+                g.update(
+                    version=s.get("graded_at"),
+                    url=self.base + "/" + base + f"grades#submission_{a['id']}",
                 )
-                if s.get("grade") is not None:
-                    g = row("g", a, a["name"], body=str(s["grade"]))
-                    g.update(
-                        version=s.get("graded_at"),
-                        url=self.base + "/" + base + f"grades#submission_{a['id']}",
-                    )
-                    yield g
-            for a in self.all(base + "discussion_topics", only_announcements="true"):
-                yield row(
-                    "n",
-                    a,
-                    a["title"],
-                    body=clean(a["message"]),
-                    posted=a.get("posted_at"),
-                )
-            for f in self.all(base + "files"):
-                name = f["display_name"].replace("/", "_").replace(chr(92), "_")
-                w = re.search(r"(?:week\s*|第|W)(\d+)", name, re.I)
-                item = row(
-                    "f",
-                    f,
-                    name,
-                    week=int(w[1]) if w else 0,
-                    category="课件" if name.lower().endswith("pptx") else "讲义",
-                    download=f["url"],
-                )
-                item["url"] = self.base + "/" + base + "files/" + str(f["id"])
-                yield item
+                yield g
+        for a in self.all(base + "discussion_topics", only_announcements="true"):
+            yield row(
+                "n",
+                a,
+                a["title"],
+                body=clean(a["message"]),
+                posted=a.get("posted_at") or a.get("created_at"),
+            )
+        files = list(self.all(base + "files"))
+        for fid in sorted(linked - {str(f["id"]) for f in files}):
+            try:
+                extra = self.call("files/" + fid).json()
+                if extra.get("url") and not extra.get("locked_for_user"):
+                    files.append(extra)
+            except requests.HTTPError as exc:
+                if exc.response.status_code not in (403, 404):
+                    raise
+        for f in files:
+            name = f["display_name"].replace("/", "_").replace(chr(92), "_")
+            w = re.search(r"(?:week\s*|第|W)(\d+)", name, re.I)
+            item = row(
+                "f",
+                f,
+                name,
+                week=int(w[1]) if w else 0,
+                category="课件" if name.lower().endswith("pptx") else "讲义",
+                download=f.get("url", ""),
+                size=f.get("size"),
+            )
+            item["url"] = self.base + "/" + base + "files/" + str(f["id"])
+            yield item
 
     def submission(self, a):
         return self.call(

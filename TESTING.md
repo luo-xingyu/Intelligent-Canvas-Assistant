@@ -1,3 +1,5 @@
+最新真实环境验收见 [LIVE_TESTING.md](LIVE_TESTING.md)。下文为首轮演示测试记录。
+
 # 2026-12-14 原型验收记录
 
 WSL Python 3.13.2，运行 pytest，11:18:04（UTC+8）开始，9.44 秒，18 通过，0 失败、0 跳过。JUnit 明细在本机 data/results.xml。浏览器使用独立演示服务及 Chromium。所有网络写入均用模拟响应。

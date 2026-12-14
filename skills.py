@@ -9,12 +9,17 @@ def route(s, q, context):
     index = 0
     course = ""
     term = q
-    if ai():
+    if ai() and not re.search(
+        "未提交|没交|第[一二三四五六七八九0-9]|查看最新公告|加入待办|提交这份作业|近期布置|哪些材料|哪些课件",
+        q,
+    ):
         intent = model(
-            '识别意图，输出 {"op":"assignments|news|todo|delete|check|submit|search|download|merge|summary|ask","days":0,"index":0,"course":"","term":"检索词","missing":false}。index为上次结果序号从1起，0表示未指定。days为未来天数。',
+            '识别意图。assignments作业列表、news公告评分、todo设置待办、check自查、submit提交作业、search检索文件。course仅在明确给出课程名时填写。输出 {"op":"assignments|news|todo|delete|check|submit|search|download|merge|summary|ask","days":0,"index":0,"course":"","term":"检索词","missing":false}。index为上次结果序号从1起，0表示未指定。days为未来天数。',
             [q, [s.items[i]["name"] for i in context if i in s.items]],
         )
-        op = intent["op"]
+        op = intent.get("op") or intent.get("intent") or "ask"
+        if not isinstance(op, str):
+            op = "ask"
         days = int(intent.get("days") or 0)
         index = int(intent.get("index") or 0)
         course = intent.get("course") or ""
@@ -31,18 +36,23 @@ def route(s, q, context):
             ("未提交|没交|作业列表|截止|哪些作业", "assignments"),
             ("提交(?!格式|要求)", "submit"),
             ("课件|资料|查找|讲义|材料|找", "search"),
-            ("作业", "assignments"),
+            ("作业|任务", "assignments"),
         ]:
             if re.search(pattern, q):
                 op = key
                 break
-        days = 3 if "三天" in q or "3天" in q else 0
+        days = 3 if "三天" in q else 0
+        horizon = re.search(r"(\d+)天", q)
+        if horizon:
+            days = int(horizon[1])
         m = re.search("第([一二三四五六七八九]|[0-9]+)", q)
         if m:
             index = (
                 int(m[1]) if m[1].isdigit() else "一二三四五六七八九".index(m[1]) + 1
             )
         course = next((r["course"] for r in rows if r["course"] in q), "")
+    if course not in q:
+        course = ""
     if course:
         rows = [x for x in rows if course in x["course"]]
     if op == "assignments":
@@ -66,7 +76,13 @@ def route(s, q, context):
                 and now() <= date(x["due"]) < end
             )
         ]
-        rows.sort(key=lambda x: x["due"] or "z")
+        rows.sort(
+            key=lambda x: (
+                bool(x["submitted"]),
+                not x["due"] or date(x["due"]) < now(),
+                x["due"] or "z",
+            )
+        )
     elif op == "news":
         rows = [
             s.items[n["id"]]
@@ -78,7 +94,19 @@ def route(s, q, context):
         if "最新" in q:
             rows = rows[:1]
     elif op == "search":
-        hits = search([x for x in rows if x["kind"] == "f"], term)
+        hits = search(
+            s.index(
+                [
+                    x["id"]
+                    for x in rows
+                    if x["kind"] == "f"
+                    and re.search(
+                        r"\.(pdf|docx|pptx|txt|md|csv|png|jpg|jpeg)$", x["name"], re.I
+                    )
+                ]
+            ),
+            q + " " + term if term != q else q,
+        )
         return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)))
     elif op in ["check", "submit", "todo", "delete", "download", "merge", "summary"]:
         kind = (

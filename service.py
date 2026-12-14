@@ -1,4 +1,4 @@
-import json, os, secrets, re
+import json, os, secrets, re, requests
 from pathlib import Path
 from datetime import timedelta
 from dotenv import load_dotenv
@@ -28,9 +28,9 @@ def demo(start, updated):
             id="a" + str(i),
             due=(start + timedelta(days=days)).isoformat(),
             submitted=start.isoformat() if i == 3 else None,
-            body="格式：pdf；命名：学号_姓名[.]pdf；篇幅：正文6页以内，参考文献另计；内容：研究背景；内容：方法比较"
+            body="格式：pdf；命名：学号_姓名[.]pdf；篇幅：正文6页以内，参考文献另计；章节：研究背景；章节：方法比较"
             if not i
-            else "格式：pdf；内容：实验结果",
+            else "格式：pdf；章节：实验结果",
             attachments=["f4"] if not i else [],
             url="",
         )
@@ -60,7 +60,7 @@ def demo(start, updated):
             "过拟合：训练集表现好，测试集误差大。",
             "权重衰减是加入范数惩罚的正则化方法。",
             "用户访谈与可用性测试。",
-            "内容：实验结果",
+            "章节：实验结果",
         ]
     ):
         yield dict(
@@ -144,65 +144,41 @@ class Service:
             if (
                 old.get("signature") == signature
                 and not old.get("error")
-                and (x["kind"] != "f" or (self.root / old["rev"]).exists())
+                and (
+                    self.client or x["kind"] != "f" or (self.root / old["rev"]).exists()
+                )
             ):
                 if "download" in x:
                     old["download"] = x["download"]
                 continue
             x.update(signature=signature, rev=uid())
-            try:
-                if x["kind"] == "f":
+            if x["kind"] == "f":
+                if not self.client:
                     raw = (
-                        self.client.download(x)
-                        if self.client
-                        else render(x["text"])
+                        render(x["text"])
                         if x["name"].endswith("pdf")
                         else x["text"].encode()
                     )
                     (self.root / x["rev"]).write_bytes(raw)
                     x["parts"] = parse(x["name"], raw)
-                if x["kind"] in ("a", "n"):
-                    x.update(
-                        {
-                            k: v
-                            for k, v in extract(x, self.items).items()
-                            if k in ("rules", "deadline", "time", "place", "action")
-                        }
-                    )
-                    if x["kind"] == "a":
-                        if not isinstance(x.get("rules"), list) or not all(
-                            isinstance(row, list)
-                            and len(row) == 3
-                            and all(isinstance(t, str) for t in row)
-                            for row in x["rules"]
-                        ):
-                            x["rules"] = []
-                            raise ValueError("要求结构异常")
-                        x["missing"] = [
-                            k
-                            for k in x["attachments"]
-                            if not self.items.get(k, {}).get("parts")
-                        ]
-                    if x.get("extensions"):
-                        x.setdefault("rules", []).insert(
-                            0, ["格式", ",".join(x["extensions"]), "Canvas 格式限制"]
-                        )
-                    if (
-                        old.get("edited")
-                        and x["body"] == old["body"]
-                        and x["refs"] == old.get("refs")
-                    ):
-                        x.update(rules=old["rules"], edited=True)
-            except Exception as e:
-                if x["kind"] == "a":
-                    x.setdefault("rules", [])
-                x["error"] = (
-                    "文件解析或读取失败"
-                    if x["kind"] == "f"
-                    else "模型提取失败：" + type(e).__name__
-                )
+                else:
+                    x["indexed"] = False
+            if x["kind"] in ("a", "n"):
+                x["pending"] = True
+                if (
+                    old.get("edited")
+                    and x["body"] == old["body"]
+                    and x["refs"] == old.get("refs")
+                ):
+                    x.update(rules=old["rules"], edited=True, pending=False)
+                elif not self.client:
+                    self.analyze(x)
+            if x["kind"] == "n" and old and not old.get("posted") and x.get("posted"):
+                for event in self.s["news"]:
+                    if event["id"] == id and not event["before"]:
+                        event["at"] = x["posted"]
             if x["kind"] in ("n", "g") and any(
-                old.get(k) != x.get(k) for k in ("body", "version", "name", "posted")
+                old.get(k) != x.get(k) for k in ("body", "version", "name")
             ):
                 self.s["news"].insert(
                     0,
@@ -220,6 +196,62 @@ class Service:
         self.s["synced"] = now().isoformat()
         self.save()
 
+    def analyze(self, x):
+        if not x.get("pending"):
+            return x
+        if x["kind"] == "a":
+            self.index([k for k in x["attachments"] if k in self.items])
+            x["missing"] = [
+                k for k in x["attachments"] if not self.items.get(k, {}).get("parts")
+            ]
+        result = extract(x, self.items)
+        if x["kind"] == "a":
+            rules = result.get("rules")
+            if not isinstance(rules, list) or not all(
+                isinstance(row, list)
+                and len(row) == 3
+                and all(isinstance(t, str) for t in row)
+                for row in rules
+            ):
+                raise ValueError("模型清单格式异常，请重新提取")
+            if x.get("extensions"):
+                rules.insert(0, ["格式", ",".join(x["extensions"]), "Canvas 格式限制"])
+            x.update(rules=rules, deadline=result.get("deadline") or "")
+        else:
+            x.update({k: result.get(k) or "" for k in ("time", "place", "action")})
+        x["pending"] = False
+        return x
+
+    def index(self, ids):
+        files = [self.get(i, "f") for i in ids]
+        changed = False
+        for f in files:
+            if "parts" in f:
+                continue
+            changed = True
+            try:
+                if Path(f["name"]).suffix.lower() not in {
+                    ".pdf",
+                    ".pptx",
+                    ".docx",
+                    ".txt",
+                    ".md",
+                    ".csv",
+                    ".png",
+                    ".jpg",
+                    ".jpeg",
+                }:
+                    f["error"] = "仅支持下载原件"
+                    continue
+                f["parts"] = parse(f["name"], self.file(f["id"]))
+                f.pop("error", None)
+                f["indexed"] = True
+            except Exception as exc:
+                f["error"] = "读取或解析失败：" + type(exc).__name__
+        if changed:
+            self.save()
+        return files
+
     def public(self):
         return dict(
             items={
@@ -234,6 +266,7 @@ class Service:
             todos=self.s["todos"],
             synced=self.s.get("synced"),
             live=bool(self.client),
+            canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",
             model=os.getenv("MODEL") if ai() else "本地规则",
         )
 
@@ -245,7 +278,13 @@ class Service:
 
     def file(self, id):
         f = self.get(id, "f")
-        return (self.root / f["rev"]).read_bytes()
+        path = self.root / f["rev"]
+        if not path.exists() and self.client:
+            raw = self.client.download(f)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(raw)
+            tmp.replace(path)
+        return path.read_bytes()
 
     def prepare(self, op, ids, params):
         if op == "rules" and not params.get("rules"):
@@ -337,7 +376,7 @@ class Service:
                 for row in v["rules"]
             ):
                 raise ValueError("清单格式错误")
-            a.update(rules=v["rules"], edited=True, rev=uid())
+            a.update(rules=v["rules"], edited=True, rev=uid(), pending=False)
             result = {"状态": "清单已保存"}
         elif op == "submit":
             if v != self.s.get("draft"):
@@ -373,11 +412,13 @@ class Service:
         else:
             items = []
             notes = []
+            if op in ("merge", "summary"):
+                self.index(ids)
             for i in ids:
                 f = self.get(i, "f")
                 try:
                     raw = self.file(i)
-                except OSError:
+                except (OSError, requests.RequestException, ValueError):
                     raw = None
                 items.append((f, raw))
                 if op == "summary" and not f.get("parts"):

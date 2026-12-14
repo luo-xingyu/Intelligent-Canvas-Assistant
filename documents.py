@@ -25,6 +25,9 @@ def pages(name, raw):
                     rows, _ = reader()(p.get_pixmap(matrix=pdf.Matrix(2, 2)).tobytes())
                     t = "\n".join(row[1] for row in rows or [])
                 yield f"第{p.number + 1}页", t
+    elif ext in (".png", ".jpg", ".jpeg"):
+        rows, _ = reader()(raw)
+        yield "图片", "\n".join(row[1] for row in rows or [])
     elif ext == ".docx":
         d = Document(BytesIO(raw))
         head = ""

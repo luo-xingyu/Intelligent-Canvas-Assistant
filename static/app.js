@@ -72,7 +72,7 @@ function privacy() {
   modal(
     "<h2>模型与隐私</h2><p>" +
       esc(data.model) +
-      '</p>配置 API_KEY 后，同步会发送作业说明、要求附件、公告正文与发布时间；自查发送条件和草稿片段；检索与摘要发送相应课程片段；对话发送当前问题和上轮标题。令牌仅保存在本机 .env。缓存及草稿位于 data 目录。<hr><button onclick="closeBox()">知道了</button>',
+      '</p>配置 API_KEY 后，提取要求或预填待办时发送对应作业说明、要求附件或公告与发布时间；自查发送条件和草稿片段；检索与摘要发送相应课程片段；对话发送当前问题和上轮标题。令牌仅保存在本机 .env。缓存及草稿位于 data 目录。<hr><button onclick="closeBox()">知道了</button>',
   );
 }
 const fmt = (t) =>
@@ -136,10 +136,24 @@ function select(id) {
   show(0);
   if (innerWidth < 950) $("detail").scrollIntoView();
 }
+async function analyze(id, btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "提取中…";
+  }
+  try {
+    items[id] = await api("analyze", { id });
+    return items[id];
+  } finally {
+    if (btn) show(tab);
+  }
+}
 function assignments() {
   let rows = all("a").sort(
     (a, b) =>
       Number(!!a.submitted) - Number(!!b.submitted) ||
+      Number(!!a.due && Date.parse(a.due) < Date.now()) -
+        Number(!!b.due && Date.parse(b.due) < Date.now()) ||
       new Date(a.due || "2099") - new Date(b.due || "2099"),
   );
   let a = items[selected] || rows[0];
@@ -154,6 +168,8 @@ function assignments() {
  <div id="detail" class="panel"><div class="row"><small>${esc(a.course)}</small>${src(a)}</div><h2>${esc(a.name)}</h2>
  ${a.deadline && Date.parse(a.deadline) != Date.parse(a.due) ? '<p class="bad">日期冲突：说明 ' + esc(a.deadline) + " / 平台 " + esc(a.due) + "</p>" : ""}
  ${a.attachments.map((i) => (items[i] ? fileLink(items[i]) : "附件未收录")).join(" ")}<p class="bad">${esc(a.error)}${a.missing?.length ? " 附件解析不完整，请核对原文" : ""}</p>
+ <details><summary>查看作业说明</summary><p>${esc(a.body)}</p></details>
+ ${a.pending ? `<button class="primary" onclick="analyze('${a.id}',this)">提取说明和附件要求</button>` : ""}
  <div class="row"><strong>提交要求</strong><button onclick="rules()">修订清单</button></div>
  ${(a.rules || []).map(([k, v, s]) => `<div class="line"><em>${esc(k)}</em>　${esc(v)}<small>${esc(s)}</small></div>`).join("")}
  <hr><h3>提交前自查</h3><input id="upload" type="file" onchange="inspect(this.files[0])">
@@ -182,7 +198,15 @@ async function inspect(file) {
   f.append("id", selected);
   draft = null;
   $("checks").textContent = "正在核对…";
-  checked = await api("check", f);
+  const id = selected;
+  try {
+    if (items[id].pending) await analyze(id);
+    checked = await api("check", f);
+  } catch (e) {
+    show(tab);
+    throw e;
+  }
+  if (id !== selected || tab !== 0) return;
   draft = checked.draft;
   show(0);
   $("checks").scrollIntoView();
@@ -219,8 +243,12 @@ function news() {
       .join("") || "从公告中添加第一条待办。"
   }</div></div>`;
 }
-function todo(id) {
+async function todo(id) {
   let x = items[id];
+  if (x.pending) {
+    tell("正在提取公告事项…");
+    x = await analyze(id);
+  }
   modal(
     `<h2>${esc(x.name)}</h2>${["时间", "地点", "行动要求"].map((k, i) => k + '<input id="t' + i + '" value="' + esc(x[["time", "place", "action"][i]]) + '">').join("")}<button onclick="prepare('todo',['${id}'],{time:$('t0').value,place:$('t1').value,action:$('t2').value})">预览待办</button> <button onclick="closeBox()">取消</button>`,
   );
@@ -236,8 +264,24 @@ function filtered() {
 }
 function library() {
   let rows = filtered().filter((x) => !hits || hits.some((h) => h[0] == x.id));
+  if (hits)
+    rows.sort(
+      (a, b) =>
+        hits.findIndex((h) => h[0] === a.id) -
+        hits.findIndex((h) => h[0] === b.id),
+    );
   return `<div class="panel"><form class="bar" onsubmit="lookup(event)"><input class="grow" id="q" placeholder="哪些课件讲过梯度下降？" value="${esc(query)}"><button class="primary">搜索内容</button></form>
  <div class="bar">${keys.map((k, i) => `<select onchange="filters[${i}]=this.value;hits=null;show(2)"><option value="">全部${["课程", "周次", "类型"][i]}</option>${[...new Set(all("f").map((x) => x[k]))].map((v) => `<option value="${esc(v)}" ${filters[i] == v ? "selected" : ""}>${i == 1 ? "第 " + v + " 周" : esc(v)}</option>`).join("")}</select>`).join("")}<button onclick="chosen=[...new Set(chosen.concat(visible))];show(2)">全选结果</button></div></div>
+ ${
+   filtered().some((x) => x.error)
+     ? "<details><summary>部分文件未能解析</summary>" +
+       filtered()
+         .filter((x) => x.error)
+         .map((x) => esc(x.name + " " + x.error))
+         .join("<br>") +
+       "</details>"
+     : ""
+ }
  <div class="grid"><div>${((window.visible = rows.map((x) => x.id)), rows).map((x) => `<article><label><input type="checkbox" ${chosen.includes(x.id) ? "checked" : ""} onchange="toggle('${x.id}')"> ${esc(x.course)} · 第 ${x.week} 周 · ${x.category}</label><h3>${fileLink(x)}</h3>${esc(x.error)} ${x.url ? src(x) : ""}${snippets(x, hits)}</article>`).join("") || "没有匹配资料"}</div>
  <div class="panel" style="margin-top:12px"><h3>已选资料 · ${chosen.length}</h3>${chosen.map((i, j) => `<div class="line row">${j + 1}. W${items[i].week} ${esc(items[i].name)}<span>${j ? '<button onclick="move(' + j + ')">↑</button>' : ""} <button onclick="toggle('${i}')">×</button></span></div>`).join("")}<div class="bar"><button onclick="chosen.sort((a,b)=>items[a].week-items[b].week);show(2)">按周次排序</button><button onclick="chosen=[];show(2)">清空</button></div>压缩包内目录 <input id="folder" value="复习资料"><div class="bar">${["download", "merge", "summary"].map((op) => `<button onclick="prepare('${op}',chosen,{folder:$('folder').value,topic:query})">${ops[op]}</button>`).join("")}</div></div></div>`;
 }
@@ -261,10 +305,35 @@ function move(j) {
 async function lookup(e) {
   e.preventDefault();
   query = $("q").value;
-  hits = query
-    ? await api("search", { q: query, ids: filtered().map((x) => x.id) })
-    : null;
-  show(2);
+  hits = null;
+  if (query) {
+    const ids = filtered().map((x) => x.id);
+    if (!ids.length) {
+      hits = [];
+      show(2);
+      return;
+    }
+    const btn = e.submitter || $("q").nextElementSibling;
+    btn.disabled = true;
+    try {
+      const pending = ids.filter(
+        (i) =>
+          items[i].indexed === false &&
+          /\.(pdf|pptx|docx|txt|md|csv|png|jpg|jpeg)$/i.test(items[i].name),
+      );
+      for (const [j, id] of pending.entries()) {
+        btn.textContent = "建立索引 " + (j + 1) + "/" + pending.length;
+        const result = await api("index", { ids: [id] });
+        items[id] = result.items[id];
+      }
+      btn.textContent = "检索中…";
+      hits = await api("search", { q: query, ids });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "搜索内容";
+    }
+  }
+  if (tab === 2) show(2);
 }
 let pending;
 async function prepare(op, ids, params) {
@@ -274,8 +343,9 @@ async function prepare(op, ids, params) {
 function displayPreview() {
   let p = pending.preview;
   const op = p.op;
+  const blocked = op === "submit" && !data.canSubmit;
   modal(
-    `<h2>确认${ops[op]}</h2>${p.objects.map(esc).join("<br>")}<pre>${esc(explain(p.params))}</pre>${p.previous ? "<p>已有待办：" + esc(p.previous.time + " " + p.previous.place + " " + p.previous.action) + "</p>" : ""}${op == "submit" ? (data.live ? "将上传到真实课程，可能产生新提交记录。" : "仅模拟提交。") : ""}<div class="bar"><button class="primary" onclick="execute(this)">确认执行</button><button onclick="cancel()">取消</button></div>`,
+    `<h2>确认${ops[op]}</h2>${p.objects.map(esc).join("<br>")}<pre>${esc(explain(p.params))}</pre>${p.previous ? "<p>已有待办：" + esc(p.previous.time + " " + p.previous.place + " " + p.previous.action) + "</p>" : ""}${op == "submit" ? (blocked ? "只读预览 · 真实提交已关闭，不会上传文件。" : data.live ? "将上传到真实课程，可能产生新提交记录。" : "仅模拟提交。") : ""}<div class="bar"><button class="primary" ${blocked ? "disabled" : ""} onclick="execute(this)">确认执行</button><button onclick="cancel()">取消</button></div>`,
   );
 }
 $("box").oncancel = () => {

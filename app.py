@@ -32,8 +32,13 @@ def file(id):
     if s is None or id not in s.items:
         abort(404)
     f = s.get(id, "f")
+    with lock:
+        try:
+            raw = s.file(id)
+        except (requests.RequestException, OSError, ValueError):
+            abort(502, "文件读取失败，请同步后重试")
     return send_file(
-        BytesIO(s.file(id)),
+        BytesIO(raw),
         download_name=f["name"],
         mimetype="application/pdf"
         if f["name"].lower().endswith(".pdf")
@@ -80,8 +85,18 @@ def api(action):
             elif action == "state":
                 if first or not s.items:
                     s.sync()
+            elif action == "analyze":
+                x = s.items.get(d["id"])
+                if not x or x["kind"] not in ("a", "n"):
+                    raise PermissionError("无权访问")
+                s.analyze(x)
+                s.save()
+                return jsonify(s.public()["items"][x["id"]])
+            elif action == "index":
+                s.index(d["ids"])
             elif action == "check":
                 a = s.get(request.form["id"], "a")
+                s.analyze(a)
                 f = request.files["file"]
                 raw = f.read()
                 result = check(a, f.filename, raw)
@@ -97,7 +112,7 @@ def api(action):
                 s.save()
                 return jsonify(**result, draft=draft)
             elif action == "search":
-                return jsonify(search([s.get(i, "f") for i in d["ids"]], d["q"]))
+                return jsonify(search(s.index(d["ids"]), d["q"]))
             elif action == "parts":
                 return jsonify(s.get(d["id"], "f").get("parts", []))
             elif action == "chat":
