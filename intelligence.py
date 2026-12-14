@@ -182,7 +182,7 @@ def check(a, name, raw):
     return dict(results=results, parts=parts, error="" if parts else "文件解析失败")
 
 
-def search(files, q):
+def search(files, q, *, semantic=True):
     tokens = re.findall("[a-z0-9]+|(?=([一-龥]{2}))", q.lower())
     keys = set(filter(None, tokens)) | set(re.findall("[a-z0-9]+", q.lower()))
     for group in [
@@ -199,7 +199,7 @@ def search(files, q):
                 len(k) for k in keys | {q.lower()} if k in (f["name"] + t).lower()
             )
             rows.append([f["id"], l, t, score, ""])
-    if ai():
+    if semantic and ai():
         if len(rows) > 24:
             synonyms = model(
                 '为课程检索给出不超过六个同义表达，返回 {"terms":["术语"]}', q

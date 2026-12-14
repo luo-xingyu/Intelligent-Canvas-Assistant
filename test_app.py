@@ -467,3 +467,32 @@ def test_structure_and_filename(s, monkeypatch):
         check(s.items["a0"], "错误.pdf", render("只有研究背景"))["results"][2][1]
         == "未通过"
     )
+
+
+def test_chat_does_not_download_library_or_block_simple_queries(s,monkeypatch):
+    import skills
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    s.items["f1"].pop("parts")
+    s.save()
+    monkeypatch.setattr(Service,"index",lambda *args:pytest.fail("unexpected indexing"))
+    result=post("chat",staged=True,q="哪些课件讲过梯度下降",context=[]).json
+    assert result["remaining"]==["f1"] and "f0" in result["ids"]
+    assert post("rank",staged=True,ids=["f0"],q="梯度下降").json[0][0]=="f0"
+    assert post("rank",staged=True,ids=["a1"],q="x").status_code==403
+    waiting, release=Event(),Event()
+    def slow(*args):
+        waiting.set()
+        release.wait(5)
+        return {"op":"news"}
+    monkeypatch.setattr(skills,"model",slow)
+    monkeypatch.setattr(skills,"ai",lambda:True)
+    with ThreadPoolExecutor(2) as pool:
+        a=pool.submit(post,"chat",staged=True,q="有什么动态",context=[])
+        try:
+            assert waiting.wait(2)
+            with app.lock:
+                assert pool.submit(post,"chat",staged=True,q="查看最新公告",context=[]).result(2).json["ids"]==["n0"]
+        finally:
+            release.set()
+        assert a.result().status_code==200

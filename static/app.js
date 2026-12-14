@@ -42,9 +42,10 @@ function tell(msg) {
   $("toast").textContent = msg;
   timer = setTimeout(() => ($("toast").hidden = true), 3800);
 }
-async function api(action, obj = {}) {
+async function api(action, obj = {}, signal) {
   const form = obj instanceof FormData;
   const r = await fetch("/api/" + action, {
+    signal,
     method: "POST",
     headers: {
       "X-Canvas": "local",
@@ -52,6 +53,8 @@ async function api(action, obj = {}) {
     },
     body: form ? obj : JSON.stringify(obj),
   });
+  if (!r.headers.get("content-type")?.includes("application/json"))
+    throw Error("助手服务异常（" + r.status + "），请稍后重试。");
   const d = await r.json();
   if (!r.ok) throw Error(d.error || "请求失败");
   return d;
@@ -130,6 +133,7 @@ function show(i) {
     )
     .join("");
   $("view").innerHTML = [assignments, news, library, chat][i]();
+  if (i === 3) $("history").scrollTop = $("history").scrollHeight;
 }
 function select(id) {
   selected = id;
@@ -226,7 +230,7 @@ function report() {
   return `<h3>${esc(draft.name)}</h3>${esc(checked.error)}${checked.results.map(([k, s, e], j) => `<div class="line"><em class="${s == "通过" ? "" : "hot"}">${s}</em> ${esc(k)}<small>${esc(e)} ${checked.parts.some(([l]) => e.startsWith(l)) ? '<button onclick="locate(' + j + ')">定位</button>' : ""}</small></div>`).join("")}<details id="evidence"><summary>查看草稿原文</summary>${checked.parts.map(([l, t], j) => `<p id="part${j}">` + esc(l + " " + t) + "</p>").join("")}</details><button class="primary" onclick="submitDraft()">准备提交</button>`;
 }
 function submitDraft() {
-  prepare("submit", [selected], { version: draft.version });
+  return prepare("submit", [selected], { version: draft.version });
 }
 function news() {
   return `<div class="grid"><div><div class="row"><strong>课程动态</strong>${data.live ? "" : '<button onclick="sync(true)">模拟公告与评分更新</button>'}</div>${data.news
@@ -415,49 +419,177 @@ function explain(value) {
     )
     .join("\n");
 }
+let activeChat = null,
+  retryChat = null,
+  chatDraft = "",
+  expansion = null;
 function chat() {
-  return `<div class="panel"><h2>今天想处理什么？</h2><div class="bar">${["未来三天未提交的作业", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button onclick="ask(this.textContent)">${t}</button>`).join("")}</div><div id="history">${historyRows.join("")}</div><form class="bar" onsubmit="event.preventDefault();ask($('input').value)"><input class="grow" id="input" required placeholder="输入问题，或继续处理上一次结果"><button class="primary">发送 ↑</button></form></div>`;
+  const busy = activeChat ? "disabled" : "";
+  return `<div class="panel"><h2>今天想处理什么？</h2>
+ <div class="bar">${["未来三天未提交的作业", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button ${busy} onclick="ask(this.textContent)">${t}</button>`).join("")}</div>
+ <div id="history" role="log">${historyRows.join("")}
+ ${activeChat ? `<div class="bubble row" role="status"><span><i class="spinner"></i><span id="phase">${esc(activeChat.phase)}</span> · <span id="elapsed">0</span> 秒</span><button onclick="activeChat.controller.abort()">停止等待</button></div>` : ""}
+ ${!busy && retryChat ? '<button onclick="retryChat()">重试</button>' : ""}
+ ${!busy && expansion ? `<button onclick="expandSearch()">检索其余 ${expansion.remaining.length} 份资料</button>` : ""}
+ </div><form class="bar" onsubmit="event.preventDefault();ask($('input').value)"><input class="grow" id="input" value="${esc(chatDraft)}" oninput="chatDraft=this.value" required placeholder="输入问题，或继续处理上一次结果"><button class="primary" ${busy}>${busy ? "处理中…" : "发送 ↑"}</button></form></div>`;
 }
-async function ask(q) {
-  historyRows.push('<div class="bubble mine">' + esc(q) + "</div>");
+function redrawChat() {
+  if (tab !== 3) return;
   show(3);
-  let r = await api("chat", {
-    q: next && /^第/.test(q) ? next + q : q,
-    context,
-  });
-  context = r.ids;
-  next = ops[r.next] || (r.next == "check" ? "检查" : "");
+  if (!activeChat) $("input").focus({ preventScroll: true });
+}
+function progress(phase) {
+  activeChat.phase = phase;
+  if ($("phase")) $("phase").textContent = phase;
+}
+async function runChat(task, retry) {
+  if (activeChat) return;
+  retryChat = null;
+  const controller = new AbortController(),
+    start = Date.now();
+  activeChat = { controller, phase: "正在思考…" };
+  redrawChat();
+  const tick = setInterval(() => {
+    if ($("elapsed"))
+      $("elapsed").textContent = Math.floor((Date.now() - start) / 1000);
+  }, 1000);
+  async function request(action, body) {
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(120000),
+    ]);
+    const result = await api(action, body, signal);
+    signal.throwIfAborted();
+    return result;
+  }
+  try {
+    await task(request);
+  } catch (e) {
+    const msg = controller.signal.aborted
+      ? "已停止等待。"
+      : e.name === "TimeoutError"
+        ? "等待超时，请稍后重试。"
+        : e instanceof TypeError
+          ? "无法连接助手，请检查本机服务。"
+          : e.message;
+    historyRows.push('<div class="bubble" role="alert">' + esc(msg) + "</div>");
+    retryChat = retry;
+  } finally {
+    clearInterval(tick);
+    activeChat = null;
+    redrawChat();
+  }
+}
+function reply(r) {
+  context = r.ids.filter((id) => items[id]);
+  next = ops[r.next] || (r.next === "check" ? "检查" : "");
   historyRows.push(
     '<div class="bubble">' +
       esc(r.message || (!context.length ? "未找到相关结果" : "")) +
       context
         .map((id, i) => {
-          let x = items[id];
-          return `<div class="line">${i + 1}. ${esc(x.course + " · " + x.name)} ${x.kind == "a" ? fmt(x.due) + (x.submitted ? " 已提交" : " 未提交") : esc(x.body)} ${x.kind == "f" ? fileLink(x) : src(x)}${snippets(x, r.hits)}</div>`;
+          const x = items[id];
+          return `<div class="line">${i + 1}. ${esc(x.course + " · " + x.name)} ${x.kind === "a" ? fmt(x.due) + (x.submitted ? " 已提交" : " 未提交") : esc(x.body)} ${x.kind === "f" ? fileLink(x) : src(x)}${snippets(x, r.hits)}</div>`;
         })
         .join("") +
       "</div>",
   );
-  show(3);
-  $("history").scrollTop = $("history").scrollHeight;
-  if (!context.length) return;
-  let id = context[0];
-  if (r.op == "todo") todo(id);
-  if (r.op == "delete") prepare("delete", [id], {});
-  if (["check", "submit"].includes(r.op)) {
-    selected = id;
-    if (r.op == "submit" && draft?.id == id) submitDraft();
-    else {
-      select(id);
-      $("upload").scrollIntoView();
-      tell("请选择要自查的文件");
+}
+async function rank(r, request) {
+  progress("正在匹配资料并生成摘要…");
+  const hits = await request("rank", {
+    staged: true,
+    ids: r.scope,
+    q: r.query,
+  });
+  const failed = r.scope.filter((i) => items[i]?.error).length;
+  reply({
+    hits,
+    ids: [...new Set(hits.map((h) => h[0]))],
+    message:
+      (hits.length ? "检索结果" : "没有匹配内容") +
+      (failed ? " · " + failed + " 份未能解析" : ""),
+  });
+}
+function expandSearch() {
+  const r = expansion;
+  if (!r || activeChat) return;
+  expansion = null;
+  const task = async (request) => {
+    for (const [j, id] of r.remaining.entries()) {
+      if (items[id]?.indexed) continue;
+      progress(
+        "正在建立索引 " +
+          (j + 1) +
+          "/" +
+          r.remaining.length +
+          " · " +
+          items[id].name,
+      );
+      const state = await request("index", { ids: [id] });
+      items[id] = state.items[id];
     }
-  }
-  if (["merge", "download", "summary"].includes(r.op)) {
-    chosen = context.slice();
-    show(2);
-    prepare(r.op, chosen, { folder: "复习资料", topic: q });
-  }
+    await rank(r, request);
+  };
+  const retry = () => runChat(task, retry);
+  retry();
+}
+async function ask(q) {
+  q = q.trim();
+  if (activeChat || !q) return;
+  chatDraft = "";
+  expansion = null;
+  const input = {
+    q: next && /^第/.test(q) ? next + q : q,
+    context,
+    staged: true,
+  };
+  historyRows.push('<div class="bubble mine">' + esc(q) + "</div>");
+  const task = async (request) => {
+    const r = await request("chat", input);
+    if (r.scope) {
+      if (r.remaining.length) {
+        expansion = r;
+        reply({
+          ...r,
+          message:
+            "已查文件名和 " +
+            (r.scope.length - r.remaining.length) +
+            " 份已索引正文。其余资料首次检索需要下载和解析。",
+        });
+        return;
+      }
+      if (data.model !== "本地规则" && r.scope.length) {
+        await rank(r, request);
+        return;
+      }
+    }
+    const id = r.ids[0];
+    if (id && r.op === "todo" && items[id]?.pending) {
+      progress("正在提取公告时间和地点…");
+      items[id] = await request("analyze", { id });
+    }
+    reply(r);
+    if (!id || tab !== 3) return;
+    if (r.op === "todo") await todo(id);
+    if (r.op === "delete") await prepare("delete", [id], {});
+    if (["check", "submit"].includes(r.op)) {
+      selected = id;
+      if (r.op === "submit" && draft?.id === id) await submitDraft();
+      else {
+        select(id);
+        $("upload").scrollIntoView();
+        tell("请选择要自查的文件");
+      }
+    }
+    if (["merge", "download", "summary"].includes(r.op)) {
+      chosen = context.slice();
+      show(2);
+      await prepare(r.op, chosen, { folder: "复习资料", topic: q });
+    }
+  };
+  const retry = () => runChat(task, retry);
+  await retry();
 }
 $("today").textContent = new Date().toLocaleDateString("zh-CN", {
   weekday: "long",

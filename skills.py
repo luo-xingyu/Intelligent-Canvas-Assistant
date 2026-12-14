@@ -2,15 +2,17 @@ from intelligence import ai, model, now, date, search
 import re
 
 
-def route(s, q, context):
+def route(s, q, context, *, staged=False):
     rows = list(s.items.values())
     op = ""
     days = 0
     index = 0
     course = ""
     term = q
+    if re.fullmatch(r"(你好|您好|嗨|hello|hi|在吗|你能做什么)[！!？?。 ]*", q, re.I):
+        return dict(op="ask",ids=context,message="你好！我可以查未交作业、从公告创建待办，也可以按知识点找课件。")
     if ai() and not re.search(
-        "未提交|没交|第[一二三四五六七八九0-9]|查看最新公告|加入待办|提交这份作业|近期布置|哪些材料|哪些课件",
+        "未提交|没交|第[一二三四五六七八九0-9]|查看最新公告|加入待办|提交这份作业|近期布置|哪些材料|哪些课件|哪些作业|作业列表|最新公告|查公告|作业截止|最近的作业",
         q,
     ):
         intent = model(
@@ -94,19 +96,16 @@ def route(s, q, context):
         if "最新" in q:
             rows = rows[:1]
     elif op == "search":
-        hits = search(
-            s.index(
-                [
-                    x["id"]
-                    for x in rows
-                    if x["kind"] == "f"
-                    and re.search(
-                        r"\.(pdf|docx|pptx|txt|md|csv|png|jpg|jpeg)$", x["name"], re.I
-                    )
-                ]
-            ),
-            q + " " + term if term != q else q,
-        )
+        files = [x for x in rows if x["kind"] == "f" and re.search(
+            r"\.(pdf|docx|pptx|txt|md|csv|png|jpg|jpeg)$", x["name"], re.I)]
+        ids = [x["id"] for x in files]
+        query = q + " " + term if term != q else q
+        if staged:
+            # Immediate local matches; the user can expand the search to uncached documents.
+            hits = search(files, query, semantic=False)
+            return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)),
+                        scope=ids, query=query, remaining=[x["id"] for x in files if "parts" not in x])
+        hits = search(s.index(ids), query)
         return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)))
     elif op in ["check", "submit", "todo", "delete", "download", "merge", "summary"]:
         kind = (

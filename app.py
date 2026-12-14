@@ -1,6 +1,8 @@
 from flask import Flask, request, jsonify, send_file, abort
 from io import BytesIO
 from threading import RLock
+from copy import copy
+import json
 from service import Service, uid
 from intelligence import check, search
 from documents import render
@@ -69,12 +71,24 @@ def sample(i):
 @app.post("/api/<action>")
 def api(action):
     global s
-    with lock:
-        try:
+    try:
+        d = request.get_json(silent=True) or {}
+        if action in ("chat", "rank") and d.get("staged"):
+            # Service.save atomically replaces this file. A query can read the
+            # last completed snapshot even while a large scan holds the writer lock.
+            if s is None or not s.db.exists():
+                raise ValueError("请先同步课程")
+            snapshot = copy(s)
+            snapshot.s = json.loads(snapshot.db.read_text("utf8"))
+            snapshot.items = snapshot.s["items"]
+            if action == "rank":
+                files = [snapshot.get(i, "f") for i in d["ids"]]
+                return jsonify(search(files, d["q"]))
+            return jsonify(route(snapshot, d["q"], d["context"], staged=True))
+        with lock:
             first = s is None
             if first:
                 s = Service()
-            d = request.get_json(silent=True) or {}
             if action == "preview":
                 p = s.s["pending"].get(d["token"])
                 if not p or "result" in p:
@@ -128,18 +142,18 @@ def api(action):
             else:
                 raise ValueError("未知操作")
             return jsonify(s.public())
-        except PermissionError as e:
-            return jsonify(error=str(e)), 403
-        except requests.RequestException as e:
-            return jsonify(
-                error="连接失败，请核对平台记录与配置："
-                + type(e).__name__
-                + (str(e.response.status_code) if e.response is not None else "")
-            ), 502
-        except (ValueError, KeyError, TypeError, OSError) as e:
-            return jsonify(
-                error=str(e) if isinstance(e, ValueError) else "参数缺失或记录不可用"
-            ), 400
+    except PermissionError as e:
+        return jsonify(error=str(e)), 403
+    except requests.RequestException as e:
+        return jsonify(
+            error="连接失败，请核对平台记录与配置："
+            + type(e).__name__
+            + (str(e.response.status_code) if e.response is not None else "")
+        ), 502
+    except (ValueError, KeyError, TypeError, OSError) as e:
+        return jsonify(
+            error=str(e) if isinstance(e, ValueError) else "参数缺失或记录不可用"
+        ), 400
 
 
 if __name__ == "__main__":

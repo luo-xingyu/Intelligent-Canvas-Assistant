@@ -295,3 +295,31 @@ hr {
     padding: 18px;
   }
 }
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #bedad4;
+  border-top-color: #126d60;
+  border-radius: 50%;
+  margin-right: 9px;
+  vertical-align: -3px;
+  animation: thinking 0.8s linear infinite;
+}
+@keyframes thinking {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+#history [role="status"] {
+  color: #126d60;
+}
+#history [role="alert"] {
+  color: #9c4219;
+  background: #fff2df;
+}
