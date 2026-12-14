@@ -134,6 +134,8 @@ class Service:
             old = self.items.get(id, {})
             if id in attached:
                 x["category"] = "作业附件"
+            if x["kind"] == "f":
+                x.update(self.s.get("labels", {}).get(id, {}))
             if x["kind"] in ("a", "n"):
                 x["extractor"] = os.getenv("MODEL") if ai() else "local"
             if x["kind"] == "a":
@@ -150,6 +152,17 @@ class Service:
             ):
                 if "download" in x:
                     old["download"] = x["download"]
+                continue
+            if (
+                x["kind"] == "f"
+                and old
+                and all(
+                    old.get("signature", {}).get(k) == v
+                    for k, v in signature.items()
+                    if k not in ("module", "week", "category")
+                )
+            ):
+                old.update(x, signature=signature)
                 continue
             x.update(signature=signature, rev=uid())
             if x["kind"] == "f":
@@ -265,6 +278,7 @@ class Service:
             news=[n for n in self.s["news"] if n["id"] in self.items],
             todos=self.s["todos"],
             synced=self.s.get("synced"),
+            profile=self.root.name,
             live=bool(self.client),
             canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",
             model=os.getenv("MODEL") if ai() else "本地规则",
@@ -299,6 +313,7 @@ class Service:
             "merge": "f",
             "download": "f",
             "summary": "f",
+            "label": "f",
         }[op]
         targets = [self.get(i, kind) for i in ids]
         a = targets[0]
@@ -317,11 +332,27 @@ class Service:
             ):
                 raise ValueError("请重新自查文件")
             params = draft
-        if (
-            kind == "f"
-            and not re.fullmatch(r"[\w .-]{1,60}", params["folder"])
-            or kind == "f"
-            and params["folder"].strip() in (".", "..")
+        if op == "label":
+            if (
+                type(params.get("week")) is not int
+                or not 0 <= params["week"] <= 60
+                or params.get("category")
+                not in (
+                    "课件",
+                    "讲义",
+                    "作业附件",
+                    "实验资料",
+                    "阅读材料",
+                    "试题",
+                    "视频",
+                    "其他",
+                )
+            ):
+                raise ValueError("请指定有效的周次和资料类型")
+            params = {"week": params["week"], "category": params["category"]}
+        elif kind == "f" and (
+            not re.fullmatch(r"[\w .-]{1,60}", params["folder"])
+            or params["folder"].strip() in ("", ".", "..")
         ):
             raise ValueError("请填写有效目录名")
         token = uid()
@@ -332,6 +363,9 @@ class Service:
             revs=[x["rev"] for x in targets],
             objects=[x["course"] + " · " + x["name"] for x in targets],
             previous=self.s["todos"].get(ids[0]),
+            labels=[[x["week"], x["category"]] for x in targets]
+            if kind == "f"
+            else None,
         )
         self.s["pending"][token] = json.loads(json.dumps(p))
         self.save()
@@ -356,7 +390,16 @@ class Service:
             "previous"
         ]:
             raise ValueError("记录已更新，请重新确认")
-        if op == "todo":
+        if p.get("labels") and p["labels"] != [
+            [self.items[i]["week"], self.items[i]["category"]] for i in ids
+        ]:
+            raise ValueError("分类已更新，请重新确认")
+        if op == "label":
+            for i in ids:
+                self.s.setdefault("labels", {})[i] = v
+                self.items[i].update(v)
+            result = {"状态": f"已更新 {len(ids)} 份资料的本地分类"}
+        elif op == "todo":
             todos[a["id"]] = dict(
                 time=v["time"],
                 place=v["place"],

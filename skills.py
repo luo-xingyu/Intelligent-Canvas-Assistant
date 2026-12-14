@@ -9,16 +9,81 @@ def route(s, q, context, *, staged=False):
     index = 0
     course = ""
     term = q
+    intent = {}
+    context = [i for i in context if i in s.items]
+    needs_rules = bool(
+        re.search("要求|交什么|交哪些|提交什么|交哪些东西|要交啥|需要提交|交付物", q)
+    )
+    pending = bool(
+        re.search(
+            "未交|未提交|没交|未完成|没完成|没有完成|没提交|没有提交|还要交|待交|待提交",
+            q,
+        )
+    )
+    answer = bool(
+        re.search(
+            "解释|对比|比较|区别|为什么|原理|怎么理解|什么是|讲解|总结|概括|关系|说明一下|举例|根据.*回答",
+            q,
+        )
+    )
+    ordinal = re.search(r"第([一二三四五六七八九]|[0-9]+)(?!周)", q)
+    if ordinal:
+        n = ordinal[1]
+        index = int(n) if n.isdigit() else "一二三四五六七八九".index(n) + 1
+    if (
+        context
+        and all(i.startswith("a") for i in context)
+        and (index or re.search("它|这个|这份|该作业|这项", q))
+        and not re.search("检查|自查|帮我提交|确认提交", q)
+        and (needs_rules or re.search("截止|交了吗|什么时候交|什么时候到期", q))
+    ):
+        selected = context[index - 1 : index] if index else context
+        if not selected:
+            return dict(
+                op="ask", ids=context, message="序号不在上次列表中，请重新指定。"
+            )
+        return dict(
+            op="assignments",
+            ids=selected,
+            steps=["requirements"] if needs_rules else [],
+        )
+    if (
+        answer
+        and context
+        and all(i.startswith("f") for i in context)
+        and re.search("这些|上述|它们|刚才|继续|再|其中|这份", q)
+    ):
+        return dict(op="answer", ids=context, steps=["answer"])
+    if (
+        needs_rules
+        and context
+        and all(i.startswith("a") for i in context)
+        and re.search("这几|它们|其中|分别|上面|上述", q)
+        and not pending
+    ):
+        return dict(op="assignments", ids=context, steps=["requirements"])
+
     if re.fullmatch(r"(你好|您好|嗨|hello|hi|在吗|你能做什么)[！!？?。 ]*", q, re.I):
-        return dict(op="ask",ids=context,message="你好！我可以查未交作业、从公告创建待办，也可以按知识点找课件。")
-    if ai() and not re.search(
-        "未提交|没交|第[一二三四五六七八九0-9]|查看最新公告|加入待办|提交这份作业|近期布置|哪些材料|哪些课件|哪些作业|作业列表|最新公告|查公告|作业截止|最近的作业",
-        q,
+        return dict(
+            op="ask",
+            ids=context,
+            message="你好！我可以查未交作业、从公告创建待办，也可以按知识点找课件。",
+        )
+    if (
+        ai()
+        and not pending
+        and not (needs_rules and "作业" in q)
+        and not re.search(
+            "未提交|没交|第[一二三四五六七八九0-9]|查看最新公告|加入待办|提交这份作业|近期布置|哪些材料|哪些课件|哪些作业|作业列表|最新公告|查公告|作业截止|最近的作业",
+            q,
+        )
     ):
         intent = model(
-            '识别意图。assignments作业列表、news公告评分、todo设置待办、check自查、submit提交作业、search检索文件。course仅在明确给出课程名时填写。输出 {"op":"assignments|news|todo|delete|check|submit|search|download|merge|summary|ask","days":0,"index":0,"course":"","term":"检索词","missing":false}。index为上次结果序号从1起，0表示未指定。days为未来天数。',
+            '识别意图并规划步骤。steps 是按顺序执行的后续动作数组，作业需要说明时加requirements，资料综合问答加answer，公告转待办加todo，搜索后要合并、摘要或下载时加merge、summary或download；只选用户明确要求的动作。assignments作业列表、news公告评分、todo设置待办、check自查、submit提交作业、search检索文件。course仅在明确给出课程名时填写。输出 {"op":"assignments|news|todo|delete|check|submit|search|download|merge|summary|ask","days":0,"index":0,"course":"","term":"检索词","steps":[],"unsubmitted":false}。index为上次结果序号从1起，0表示未指定。days为未来天数。',
             [q, [s.items[i]["name"] for i in context if i in s.items]],
         )
+        if not isinstance(intent, dict):
+            intent = {}
         op = intent.get("op") or intent.get("intent") or "ask"
         if not isinstance(op, str):
             op = "ask"
@@ -26,6 +91,11 @@ def route(s, q, context, *, staged=False):
         index = int(intent.get("index") or 0)
         course = intent.get("course") or ""
         term = intent.get("term") or q
+        if not isinstance(term, str):
+            term = q
+        if not isinstance(course, str):
+            course = ""
+        pending = pending or intent.get("unsubmitted") is True
     else:
         for pattern, key in [
             ("删除", "delete"),
@@ -36,6 +106,10 @@ def route(s, q, context, *, staged=False):
             ("摘要", "summary"),
             ("公告|通知|评分", "news"),
             ("未提交|没交|作业列表|截止|哪些作业", "assignments"),
+            (
+                "作业.*要求|需要提交|未完成|没有完成|没完成|没提交|待交|未交|要交什么",
+                "assignments",
+            ),
             ("提交(?!格式|要求)", "submit"),
             ("课件|资料|查找|讲义|材料|找", "search"),
             ("作业|任务", "assignments"),
@@ -53,10 +127,32 @@ def route(s, q, context, *, staged=False):
                 int(m[1]) if m[1].isdigit() else "一二三四五六七八九".index(m[1]) + 1
             )
         course = next((r["course"] for r in rows if r["course"] in q), "")
+    steps = intent.get("steps", [])
+    if not isinstance(steps, list):
+        steps = []
+    if pending and not re.search("检查|自查|提交这", q):
+        op = "assignments"
+    if needs_rules and "作业" in q and op not in ("check", "search", "submit"):
+        op = "assignments"
+    if op in ("ask", "", "answer") and answer:
+        op = "search"
+    if (
+        answer
+        and (not ai() or op == "summary")
+        and not re.search("生成.*摘要|导出|下载|合并", q)
+    ):
+        op = "search"
+    if op in ("merge", "summary", "download") and re.search(
+        "找到|找出|搜索|查找|检索", q
+    ):
+        steps = [*steps, op]
+        op = "search"
     if course not in q:
         course = ""
     if course:
         rows = [x for x in rows if course in x["course"]]
+    if op == "assignments" and re.search("已提交|已交", q) and not pending:
+        rows = [x for x in rows if x.get("submitted")]
     if op == "assignments":
         end = now().replace(hour=0, minute=0, second=0, microsecond=0)
         from datetime import timedelta
@@ -70,7 +166,7 @@ def route(s, q, context, *, staged=False):
             x
             for x in rows
             if x["kind"] == "a"
-            and not (x["submitted"] and re.search("未|没", q))
+            and not (x["submitted"] and pending)
             and (
                 not days
                 and "本周" not in q
@@ -85,6 +181,12 @@ def route(s, q, context, *, staged=False):
                 x["due"] or "z",
             )
         )
+        return dict(
+            op=op,
+            ids=[x["id"] for x in rows],
+            steps=["requirements"] if needs_rules or "requirements" in steps else [],
+            message=f"找到 {len(rows)} 项{'未交' if pending else ''}作业，按临近截止、已逾期和已提交分组排序。",
+        )
     elif op == "news":
         rows = [
             s.items[n["id"]]
@@ -95,16 +197,45 @@ def route(s, q, context, *, staged=False):
         ]
         if "最新" in q:
             rows = rows[:1]
+        if (
+            "todo" in steps
+            and len(rows) == 1
+            and rows[0]["kind"] == "n"
+            and "待办" in q
+        ):
+            op = "todo"
     elif op == "search":
-        files = [x for x in rows if x["kind"] == "f" and re.search(
-            r"\.(pdf|docx|pptx|txt|md|csv|png|jpg|jpeg)$", x["name"], re.I)]
+        files = [
+            x
+            for x in rows
+            if x["kind"] == "f"
+            and re.search(
+                r"\.(pdf|docx|pptx|txt|md|csv|png|jpg|jpeg)$", x["name"], re.I
+            )
+        ]
         ids = [x["id"] for x in files]
         query = q + " " + term if term != q else q
         if staged:
             # Immediate local matches; the user can expand the search to uncached documents.
             hits = search(files, query, semantic=False)
-            return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)),
-                        scope=ids, query=query, remaining=[x["id"] for x in files if "parts" not in x])
+            follow = ["answer"] if answer or "answer" in steps else []
+            for k, word in [
+                ("merge", "合并"),
+                ("summary", "摘要"),
+                ("download", "下载"),
+            ]:
+                if k in steps and word in q:
+                    follow.append(k)
+                    break
+            return dict(
+                op=op,
+                steps=follow,
+                hits=hits,
+                ids=list(dict.fromkeys(h[0] for h in hits)),
+                scope=ids,
+                query=query,
+                remaining=[x["id"] for x in files if "parts" not in x],
+            )
         hits = search(s.index(ids), query)
         return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)))
     elif op in ["check", "submit", "todo", "delete", "download", "merge", "summary"]:
@@ -118,6 +249,13 @@ def route(s, q, context, *, staged=False):
         candidates = [x for x in rows if x["kind"] == kind]
         if op == "delete":
             candidates = [x for x in candidates if x["id"] in s.s["todos"]]
+        if op == "todo" and "最新" in q:
+            latest = next(
+                (n["id"] for n in s.s["news"] if s.items.get(n["id"]) in candidates),
+                None,
+            )
+            if latest:
+                return dict(op="todo", ids=[latest])
         sel = context[index - 1 : index] if index else context
         rows = [x for x in candidates if x["name"] in q] or [
             s.items[i] for i in sel if s.items.get(i) in candidates
@@ -134,6 +272,12 @@ def route(s, q, context, *, staged=False):
                 if kind != "n"
                 or "会议" not in q
                 or re.search("会议|展示|会场", x["name"] + x["body"])
+            ]
+        if not rows and kind == "f" and re.search("全部|所有", q):
+            rows = [
+                x
+                for x in candidates
+                if not re.search("课件|讲义|作业附件", q) or x["category"] in q
             ]
         if not rows or (len(rows) > 1 and kind != "f"):
             return dict(

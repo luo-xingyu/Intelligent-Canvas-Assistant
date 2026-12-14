@@ -53,6 +53,39 @@ class Canvas:
             ):
                 yield from rows
 
+    def optional(self, path, **params):
+        try:
+            return list(self.all(path, **params))
+        except requests.HTTPError as e:
+            if e.response.status_code not in (403, 404):
+                raise
+            return []
+
+    def course_metadata(self, base):
+        modules = {}
+        for m in self.optional(base + "modules", **{"include[]": "items"}):
+            entries = m.get("items") or []
+            if len(entries) < m.get("items_count", 0):
+                entries = self.optional(base + f"modules/{m['id']}/items")
+            for entry in entries:
+                if entry.get("type") == "File":
+                    modules.setdefault(entry.get("content_id"), []).append(
+                        m["name"] + " · " + entry.get("title", "")
+                    )
+        comments = {}
+        for sub in self.optional(
+            base + "students/submissions",
+            **{"student_ids[]": "self", "include[]": "submission_comments"},
+        ):
+            messages = [
+                c.get("comment", "")
+                for c in sub.get("submission_comments", [])
+                if c.get("author_id") != sub.get("user_id") and c.get("comment")
+            ]
+            if messages:
+                comments[sub["assignment_id"]] = "\n".join(messages)
+        return modules, comments
+
     def course_resources(self, c):
         cid = c["id"]
         base = f"courses/{cid}/"
@@ -70,6 +103,7 @@ class Canvas:
                 **kw,
             )
 
+        modules, comments = self.course_metadata(base)
         linked = set()
         for a in self.all(base + "assignments", **{"include[]": "submission"}):
             s = a.get("submission") or {}
@@ -87,8 +121,16 @@ class Canvas:
                 types=a.get("submission_types", []),
                 extensions=a.get("allowed_extensions") or [],
             )
-            if s.get("grade") is not None:
-                g = row("g", a, a["name"], body=str(s["grade"]))
+            feedback = comments.get(a["id"], "")
+            if s.get("grade") is not None or feedback:
+                grade = str(s["grade"]) if s.get("grade") is not None else "尚未评分"
+                g = row(
+                    "g",
+                    a,
+                    a["name"],
+                    body=grade + ("\n反馈：" + feedback if feedback else ""),
+                    feedback=feedback,
+                )
                 g.update(
                     version=s.get("graded_at"),
                     url=self.base + "/" + base + f"grades#submission_{a['id']}",
@@ -113,13 +155,32 @@ class Canvas:
                     raise
         for f in files:
             name = f["display_name"].replace("/", "_").replace(chr(92), "_")
-            w = re.search(r"(?:week\s*|第|W)(\d+)", name, re.I)
+            module = " / ".join(modules.get(f["id"], []))
+            label = module + " " + name
+            w = re.search(
+                r"(?:week\s*|(?:^|[^A-Za-z])W\s*)(\d{1,2})(?!\d)|第\s*(\d{1,2})\s*周",
+                label,
+                re.I,
+            )
+            category = "其他"
+            for pattern, kind in [
+                ("实验|lab", "实验资料"),
+                ("试题|试卷|exam", "试题"),
+                ("阅读|论文|paper", "阅读材料"),
+                ("课件|幻灯|slides?|pptx?$", "课件"),
+                ("讲义|lecture|notes?|pdf$", "讲义"),
+                ("视频|mp4$", "视频"),
+            ]:
+                if re.search(pattern, label, re.I):
+                    category = kind
+                    break
             item = row(
                 "f",
                 f,
                 name,
-                week=int(w[1]) if w else 0,
-                category="课件" if name.lower().endswith("pptx") else "讲义",
+                week=int(w[1] or w[2]) if w else 0,
+                category=category,
+                module=module,
                 download=f.get("url", ""),
                 size=f.get("size"),
             )

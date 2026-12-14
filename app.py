@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_file, abort
+from flask import Response, Flask, request, jsonify, send_file, abort
 from io import BytesIO
 from threading import RLock
 from copy import copy
@@ -7,6 +7,8 @@ from service import Service, uid
 from intelligence import check, search
 from documents import render
 from skills import route
+from guidance import events
+import zipfile
 from pathlib import Path
 import requests
 
@@ -59,6 +61,22 @@ def export(token):
     )
 
 
+@app.get("/export/<token>/<int:index>")
+def export_entry(token, index):
+    if s is None or s.s["pending"].get(token, {}).get("result", {}).get("zip") != token:
+        abort(404)
+    with zipfile.ZipFile(s.root / (token + ".zip")) as z:
+        files = z.infolist()
+        if index >= len(files):
+            abort(404)
+        return send_file(
+            BytesIO(z.read(files[index])),
+            mimetype="application/octet-stream",
+            as_attachment=True,
+            download_name=Path(files[index].filename).name,
+        )
+
+
 @app.get("/sample/<int:i>")
 def sample(i):
     return send_file(
@@ -73,7 +91,7 @@ def api(action):
     global s
     try:
         d = request.get_json(silent=True) or {}
-        if action in ("chat", "rank") and d.get("staged"):
+        if action in ("chat", "rank", "answer") and d.get("staged"):
             # Service.save atomically replaces this file. A query can read the
             # last completed snapshot even while a large scan holds the writer lock.
             if s is None or not s.db.exists():
@@ -81,6 +99,14 @@ def api(action):
             snapshot = copy(s)
             snapshot.s = json.loads(snapshot.db.read_text("utf8"))
             snapshot.items = snapshot.s["items"]
+            if action == "answer":
+                for i in d["ids"]:
+                    snapshot.get(i, "f")
+                return Response(
+                    events(snapshot, d["q"], d["ids"]),
+                    mimetype="application/x-ndjson",
+                    headers={"Cache-Control": "no-store"},
+                )
             if action == "rank":
                 files = [snapshot.get(i, "f") for i in d["ids"]]
                 return jsonify(search(files, d["q"]))
@@ -89,6 +115,12 @@ def api(action):
             first = s is None
             if first:
                 s = Service()
+            if action == "manifest":
+                token = d["token"]
+                if s.s["pending"].get(token, {}).get("result", {}).get("zip") != token:
+                    raise PermissionError("请先确认导出")
+                with zipfile.ZipFile(s.root / (token + ".zip")) as z:
+                    return jsonify([Path(x).name for x in z.namelist()])
             if action == "preview":
                 p = s.s["pending"].get(d["token"])
                 if not p or "result" in p:

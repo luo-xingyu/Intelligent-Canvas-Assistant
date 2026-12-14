@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id),
     );
 const tabs = ["作业中心", "通知与待办", "课程资料", "对话助手"],
   ops = {
+    label: "设置本地分类",
     todo: "保存待办",
     delete: "删除待办",
     rules: "保存清单",
@@ -75,7 +76,7 @@ function privacy() {
   modal(
     "<h2>模型与隐私</h2><p>" +
       esc(data.model) +
-      '</p>配置 API_KEY 后，提取要求或预填待办时发送对应作业说明、要求附件或公告与发布时间；自查发送条件和草稿片段；检索与摘要发送相应课程片段；对话发送当前问题和上轮标题。令牌仅保存在本机 .env。缓存及草稿位于 data 目录。<hr><button onclick="closeBox()">知道了</button>',
+      '</p>配置 API_KEY 后，提取要求或预填待办时发送对应作业说明、要求附件或公告与发布时间；自查发送条件和草稿片段；检索与摘要发送相应课程片段；对话发送当前问题和上轮标题；综合问答附带最多 12 条相关片段。最近 60 条对话以纯文本保存在此浏览器，可在对话页清空。令牌仅保存在本机 .env。缓存及草稿位于 data 目录。<hr><button onclick="closeBox()">知道了</button>',
   );
 }
 const fmt = (t) =>
@@ -106,18 +107,37 @@ function original(id) {
       '</pre><button onclick="closeBox()">关闭</button>',
   );
 }
-async function sync(update = false, init = false) {
-  tell("正在读取课程…");
-  data = await api(init ? "state" : "sync", { update });
+let syncing = false;
+async function sync(update = false, init = false, auto = false) {
+  if (syncing) return;
+  syncing = true;
+  const previous = data;
+  if (!auto) tell("正在读取课程…");
+  try {
+    data = await api(init ? "state" : "sync", { update });
+  } finally {
+    syncing = false;
+  }
+
   items = data.items;
+  if (init) loadConversation();
+  if (data.profile) notifyUpdates(init ? data : previous);
   chosen = chosen.filter((i) => items[i]);
   context = context.filter((i) => items[i]);
-  hits = null;
+  if (!auto) hits = null;
+  if (inlineId && !items[inlineId]) inlineId = null;
   $("stamp").textContent = "上次同步 " + fmt(data.synced);
   $("mode").textContent =
     (data.live ? "● Canvas 在线" : "● 演示课程") + " · " + data.model;
   $("toast").hidden = true;
-  show(tab);
+  if (
+    !auto ||
+    (!activeChat &&
+      !$("box").open &&
+      tab <= 1 &&
+      !document.querySelector("input:focus,textarea:focus"))
+  )
+    show(tab);
   if (init && location.hash.startsWith("#review=")) {
     pending = await api("preview", { token: location.hash.slice(8) });
     displayPreview();
@@ -133,7 +153,14 @@ function show(i) {
     )
     .join("");
   $("view").innerHTML = [assignments, news, library, chat][i]();
-  if (i === 3) $("history").scrollTop = $("history").scrollHeight;
+  if (i === 3) {
+    const history = $("history"),
+      card = history.querySelector(".review-card");
+    history.scrollTop =
+      card && !activeChat
+        ? card.getBoundingClientRect().top - history.getBoundingClientRect().top
+        : history.scrollHeight;
+  }
 }
 function select(id) {
   selected = id;
@@ -227,16 +254,16 @@ function locate(j) {
   target.style.background = "#fff0dc";
 }
 function report() {
-  return `<h3>${esc(draft.name)}</h3>${esc(checked.error)}${checked.results.map(([k, s, e], j) => `<div class="line"><em class="${s == "通过" ? "" : "hot"}">${s}</em> ${esc(k)}<small>${esc(e)} ${checked.parts.some(([l]) => e.startsWith(l)) ? '<button onclick="locate(' + j + ')">定位</button>' : ""}</small></div>`).join("")}<details id="evidence"><summary>查看草稿原文</summary>${checked.parts.map(([l, t], j) => `<p id="part${j}">` + esc(l + " " + t) + "</p>").join("")}</details><button class="primary" onclick="submitDraft()">准备提交</button>`;
+  return `<h3>${esc(draft.name)}</h3>${esc(checked.error)}${checked.results.map(([k, s, e], j) => `<div class="line"><em class="${s == "通过" ? "" : "hot"}">${s}</em> ${esc(k)}<small>${k === "截止时间" && Date.parse(e) ? fmt(e) : esc(e)} ${esc(checked.advice?.[j])} ${checked.parts.some(([l]) => e.startsWith(l)) ? '<button onclick="locate(' + j + ')">定位</button>' : ""}</small></div>`).join("")}<details id="evidence"><summary>查看草稿原文</summary>${checked.parts.map(([l, t], j) => `<p id="part${j}">` + esc(l + " " + t) + "</p>").join("")}</details><button class="primary" onclick="submitDraft()">准备提交</button>`;
 }
 function submitDraft() {
-  return prepare("submit", [selected], { version: draft.version });
+  return prepare("submit", [draft.id], { version: draft.version });
 }
 function news() {
   return `<div class="grid"><div><div class="row"><strong>课程动态</strong>${data.live ? "" : '<button onclick="sync(true)">模拟公告与评分更新</button>'}</div>${data.news
     .map((n) => {
       let x = items[n.id];
-      return `<article><small>${esc(x.course)} · ${x.kind == "g" ? "评分" : "公告"}${n.before ? "更新" : "发布"} · ${fmt(n.before ? n.at : x.posted || x.version || n.at)}</small><h3>${esc(x.name)}</h3>${n.before ? "<del>" + esc(n.before) + "</del>" : ""}<p>${esc(n.body)}</p>${esc(x.error)}<div class="row">${src(x)}${x.kind == "n" && n.body == x.body ? '<button class="primary" onclick="todo(\'' + x.id + "')\">" + (data.todos[x.id] ? "更新待办" : "设置待办") + "</button>" : ""}</div></article>`;
+      return `<article><small>${esc(x.course)} · ${x.kind == "g" ? "评分" : "公告"}${n.before ? "更新" : "发布"} · ${fmt(n.before ? n.at : x.posted || x.version || n.at)}</small><h3>${esc(x.name)}</h3>${n.before ? "<del>" + esc(n.before) + "</del>" : ""}<p class="notice-body">${esc(n.body)}</p>${esc(x.error)}<div class="row">${src(x)}${x.kind == "n" && n.body == x.body ? '<button class="primary" onclick="todo(\'' + x.id + "')\">" + (data.todos[x.id] ? "更新待办" : "设置待办") + "</button>" : ""}</div></article>`;
     })
     .join("")}</div><div class="panel"><h2>我的待办</h2>${
     Object.values(data.todos)
@@ -275,7 +302,7 @@ function library() {
         hits.findIndex((h) => h[0] === b.id),
     );
   return `<div class="panel"><form class="bar" onsubmit="lookup(event)"><input class="grow" id="q" placeholder="哪些课件讲过梯度下降？" value="${esc(query)}"><button class="primary">搜索内容</button></form>
- <div class="bar">${keys.map((k, i) => `<select onchange="filters[${i}]=this.value;hits=null;show(2)"><option value="">全部${["课程", "周次", "类型"][i]}</option>${[...new Set(all("f").map((x) => x[k]))].map((v) => `<option value="${esc(v)}" ${filters[i] == v ? "selected" : ""}>${i == 1 ? "第 " + v + " 周" : esc(v)}</option>`).join("")}</select>`).join("")}<button onclick="chosen=[...new Set(chosen.concat(visible))];show(2)">全选结果</button></div></div>
+ <div class="bar">${keys.map((k, i) => `<select onchange="filters[${i}]=this.value;hits=null;show(2)"><option value="">全部${["课程", "周次", "类型"][i]}</option>${[...new Set(all("f").map((x) => x[k]))].map((v) => `<option value="${esc(v)}" ${filters[i] == v ? "selected" : ""}>${i == 1 ? (v ? "第 " + v + " 周" : "周次未标注") : esc(v)}</option>`).join("")}</select>`).join("")}<button onclick="chosen=[...new Set(chosen.concat(visible))];show(2)">全选结果</button></div></div>
  ${
    filtered().some((x) => x.error)
      ? "<details><summary>部分文件未能解析</summary>" +
@@ -286,15 +313,15 @@ function library() {
        "</details>"
      : ""
  }
- <div class="grid"><div>${((window.visible = rows.map((x) => x.id)), rows).map((x) => `<article><label><input type="checkbox" ${chosen.includes(x.id) ? "checked" : ""} onchange="toggle('${x.id}')"> ${esc(x.course)} · 第 ${x.week} 周 · ${x.category}</label><h3>${fileLink(x)}</h3>${esc(x.error)} ${x.url ? src(x) : ""}${snippets(x, hits)}</article>`).join("") || "没有匹配资料"}</div>
- <div class="panel" style="margin-top:12px"><h3>已选资料 · ${chosen.length}</h3>${chosen.map((i, j) => `<div class="line row">${j + 1}. W${items[i].week} ${esc(items[i].name)}<span>${j ? '<button onclick="move(' + j + ')">↑</button>' : ""} <button onclick="toggle('${i}')">×</button></span></div>`).join("")}<div class="bar"><button onclick="chosen.sort((a,b)=>items[a].week-items[b].week);show(2)">按周次排序</button><button onclick="chosen=[];show(2)">清空</button></div>压缩包内目录 <input id="folder" value="复习资料"><div class="bar">${["download", "merge", "summary"].map((op) => `<button onclick="prepare('${op}',chosen,{folder:$('folder').value,topic:query})">${ops[op]}</button>`).join("")}</div></div></div>`;
+ <div class="grid"><div>${((window.visible = rows.map((x) => x.id)), rows).map((x) => `<article><label><input type="checkbox" ${chosen.includes(x.id) ? "checked" : ""} onchange="toggle('${x.id}')"> ${esc(x.course)} · ${x.week ? "第 " + x.week + " 周" : "周次未标注"} · ${esc(x.category)}</label><small style="display:block">${esc(x.module)}</small><h3>${fileLink(x)}</h3>${esc(x.error)} ${x.url ? src(x) : ""}${snippets(x, hits)}</article>`).join("") || "没有匹配资料"}</div>
+ <div class="panel" style="margin-top:12px"><h3>已选资料 · ${chosen.length}</h3>${chosen.map((i, j) => `<div class="line row">${j + 1}. W${items[i].week} ${esc(items[i].name)}<span>${j ? '<button onclick="move(' + j + ')">↑</button>' : ""} <button onclick="toggle('${i}')">×</button></span></div>`).join("")}<div class="bar"><button onclick="editLabels()">设置周次和类型</button><button onclick="chosen.sort((a,b)=>items[a].week-items[b].week);show(2)">按周次排序</button><button onclick="chosen=[];show(2)">清空</button></div>压缩包内目录 <input id="folder" value="复习资料"><div class="bar">${["download", "merge", "summary"].map((op) => `<button onclick="prepare('${op}',chosen,{folder:$('folder').value,topic:query})">${ops[op]}</button>`).join("")}</div></div></div>`;
 }
 function snippets(x, rows) {
   return (rows || [])
     .filter((h) => h[0] == x.id)
     .map(
       ([, l, t, s, b]) =>
-        `<div class="line"><strong>${esc(b)}</strong><p>${esc(t)}</p><small>${esc(l)} · ${fileLink(x, l)}</small></div>`,
+        `<div class="line"><strong>${esc(b)}</strong><p>${esc(t)}</p><small>${esc(l)} · ${fileLink(x, l)} ${l ? `<button data-loc="${esc(l)}" data-piece="${esc(t)}" onclick="excerpt('${x.id}',this.dataset.loc,this.dataset.piece)">定位片段</button>` : ""}</small></div>`,
     )
     .join("");
 }
@@ -386,11 +413,16 @@ async function execute(b) {
       ? '<button onclick="closeBox();show(1)">查看待办</button> '
       : "");
   historyRows.push(msg);
+  saveConversation();
+  if (r.zip && window.showDirectoryPicker)
+    msg += `<button onclick="saveDirectory('${r.zip}',this)">选择目录并保存文件</button> `;
   show(tab);
   modal(msg + '<button onclick="closeBox()">关闭</button>');
 }
 function explain(value) {
   const labels = {
+    category: "资料类型",
+    week: "周次",
     time: "时间",
     place: "地点",
     action: "行动",
@@ -425,10 +457,11 @@ let activeChat = null,
   expansion = null;
 function chat() {
   const busy = activeChat ? "disabled" : "";
-  return `<div class="panel"><h2>今天想处理什么？</h2>
- <div class="bar">${["未来三天未提交的作业", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button ${busy} onclick="ask(this.textContent)">${t}</button>`).join("")}</div>
+  return `<div class="panel"><div class="row"><h2>今天想处理什么？</h2><button onclick="clearConversation()" ${busy}>清空对话</button></div>
+ <div class="bar">${["未来三天未提交的作业", "未交作业及提交要求", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button ${busy} onclick="ask(this.textContent)">${t}</button>`).join("")}</div>
  <div id="history" role="log">${historyRows.join("")}
- ${activeChat ? `<div class="bubble row" role="status"><span><i class="spinner"></i><span id="phase">${esc(activeChat.phase)}</span> · <span id="elapsed">0</span> 秒</span><button onclick="activeChat.controller.abort()">停止等待</button></div>` : ""}
+ ${inlineId ? card(inlineId) : ""}
+ ${activeChat ? `<div class="answer" id="stream">${esc(activeChat.partial)}</div><div class="bubble row" role="status"><span><i class="spinner"></i><span id="phase">${esc(activeChat.phase)}</span> · <span id="elapsed">0</span> 秒</span><button onclick="activeChat.controller.abort()">停止等待</button></div>` : ""}
  ${!busy && retryChat ? '<button onclick="retryChat()">重试</button>' : ""}
  ${!busy && expansion ? `<button onclick="expandSearch()">检索其余 ${expansion.remaining.length} 份资料</button>` : ""}
  </div><form class="bar" onsubmit="event.preventDefault();ask($('input').value)"><input class="grow" id="input" value="${esc(chatDraft)}" oninput="chatDraft=this.value" required placeholder="输入问题，或继续处理上一次结果"><button class="primary" ${busy}>${busy ? "处理中…" : "发送 ↑"}</button></form></div>`;
@@ -477,6 +510,7 @@ async function runChat(task, retry) {
   } finally {
     clearInterval(tick);
     activeChat = null;
+    saveConversation();
     redrawChat();
   }
 }
@@ -489,7 +523,7 @@ function reply(r) {
       context
         .map((id, i) => {
           const x = items[id];
-          return `<div class="line">${i + 1}. ${esc(x.course + " · " + x.name)} ${x.kind === "a" ? fmt(x.due) + (x.submitted ? " 已提交" : " 未提交") : esc(x.body)} ${x.kind === "f" ? fileLink(x) : src(x)}${snippets(x, r.hits)}</div>`;
+          return `<div class="line">${i + 1}. ${esc(x.course + " · " + (x.kind === "f" && x.week ? "第" + x.week + "周 · " : "") + x.name)} ${x.kind === "a" ? fmt(x.due) + (x.submitted ? " 已提交" : " 未提交") : esc(x.body)} ${x.kind === "f" ? fileLink(x) : src(x)}${snippets(x, r.hits)}</div>`;
         })
         .join("") +
       "</div>",
@@ -530,6 +564,7 @@ function expandSearch() {
       items[id] = state.items[id];
     }
     await rank(r, request);
+    await followSearch(r);
   };
   const retry = () => runChat(task, retry);
   retry();
@@ -539,6 +574,7 @@ async function ask(q) {
   if (activeChat || !q) return;
   chatDraft = "";
   expansion = null;
+  inlineId = null;
   const input = {
     q: next && /^第/.test(q) ? next + q : q,
     context,
@@ -547,6 +583,16 @@ async function ask(q) {
   historyRows.push('<div class="bubble mine">' + esc(q) + "</div>");
   const task = async (request) => {
     const r = await request("chat", input);
+    if (r.op === "answer") {
+      await composeAnswer(q, r.ids);
+      return;
+    }
+    if (r.steps?.includes("requirements")) {
+      reply(r);
+      redrawChat();
+      await requirements(context, request);
+      return;
+    }
     if (r.scope) {
       if (r.remaining.length) {
         expansion = r;
@@ -557,12 +603,30 @@ async function ask(q) {
             (r.scope.length - r.remaining.length) +
             " 份已索引正文。其余资料首次检索需要下载和解析。",
         });
+        redrawChat();
+        if (
+          !context.length &&
+          r.steps?.includes("answer") &&
+          data.model !== "本地规则" &&
+          r.scope.length > r.remaining.length
+        ) {
+          await rank(
+            { ...r, scope: r.scope.filter((i) => !r.remaining.includes(i)) },
+            request,
+          );
+        }
+        await followSearch(r);
         return;
       }
       if (data.model !== "本地规则" && r.scope.length) {
         await rank(r, request);
+        await followSearch(r);
         return;
       }
+    }
+    if (r.op === "ask" && !r.next) {
+      historyRows.push('<div class="bubble">' + esc(r.message) + "</div>");
+      return;
     }
     const id = r.ids[0];
     if (id && r.op === "todo" && items[id]?.pending) {
@@ -570,6 +634,7 @@ async function ask(q) {
       items[id] = await request("analyze", { id });
     }
     reply(r);
+    if (r.scope) await followSearch(r);
     if (!id || tab !== 3) return;
     if (r.op === "todo") await todo(id);
     if (r.op === "delete") await prepare("delete", [id], {});
@@ -577,14 +642,11 @@ async function ask(q) {
       selected = id;
       if (r.op === "submit" && draft?.id === id) await submitDraft();
       else {
-        select(id);
-        $("upload").scrollIntoView();
-        tell("请选择要自查的文件");
+        inlineId = id;
       }
     }
     if (["merge", "download", "summary"].includes(r.op)) {
       chosen = context.slice();
-      show(2);
       await prepare(r.op, chosen, { folder: "复习资料", topic: q });
     }
   };

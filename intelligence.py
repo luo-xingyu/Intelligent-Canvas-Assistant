@@ -1,4 +1,5 @@
 import os, re, json, requests, time
+from collections import Counter
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from documents import parse
@@ -103,6 +104,7 @@ def check(a, name, raw):
     except Exception:
         parts = []
     results = []
+    advice = {}
 
     def add(k, ok, e):
         results.append([k, "无法确定" if ok is None else "通过" if ok else "未通过", e])
@@ -117,11 +119,11 @@ def check(a, name, raw):
     decisions = {}
     if parts and semantic and ai():
         response = model(
-            '逐项判断要求。返回 {"results":[{"pass":true或false或null,"quote":"原文短句"}]}，顺序和数量与要求一致。明确缺少必需章节返回false，证据不足返回null。',
+            '逐项判断要求。返回 {"results":[{"pass":true或false或null,"quote":"逐字摘录原句","reason":"具体已覆盖内容或缺少的要点和修订建议"}]}，顺序和数量与要求一致。明确缺少必需章节返回false，证据不足返回null。',
             [semantic, parts],
         )
         answers = response.get("results", [response])
-        if len(answers) == len(semantic):
+        if isinstance(answers, list) and len(answers) == len(semantic):
             decisions = dict(zip(semantic, answers))
     for k, v, src in a.get("rules", []):
         label = k + " · " + v + "｜" + src
@@ -160,17 +162,28 @@ def check(a, name, raw):
             )
         elif ai() and k == "内容":
             result = decisions.get(v, {})
+            if not isinstance(result, dict):
+                result = {}
+            quote = result.get("quote")
+            quote = quote.strip() if isinstance(quote, str) else ""
             hit = next(
-                (l for l, t in parts if result.get("quote") and result["quote"] in t),
+                (
+                    (l, t)
+                    for l, t in parts
+                    if len(quote) >= 2
+                    and re.sub(r"\s+", "", quote) in re.sub(r"\s+", "", t)
+                ),
                 None,
             )
+            verdict = result.get("pass")
+            if result.get("reason"):
+                advice[str(len(results))] = str(result["reason"])
             add(
                 label,
-                result.get("pass")
-                if (hit and isinstance(result.get("pass"), bool))
-                or result.get("pass") is False
+                verdict
+                if isinstance(verdict, bool) and (hit or verdict is False)
                 else None,
-                hit + " " + result["quote"] if hit else "未找到可核对证据",
+                " ".join(hit) if hit else "未找到可核对证据",
             )
         else:
             hit = next(((l, t) for l, t in parts if v in t), None)
@@ -179,10 +192,21 @@ def check(a, name, raw):
                 True if hit else False if k == "章节" else None,
                 " ".join(hit) if hit else "未匹配原文",
             )
-    return dict(results=results, parts=parts, error="" if parts else "文件解析失败")
+    return dict(
+        results=results,
+        advice=advice,
+        parts=parts,
+        error="" if parts else "文件解析失败",
+    )
 
 
 def search(files, q, *, semantic=True):
+    q = (
+        re.sub(
+            r"哪些课件|哪些材料|找出|帮我|根据课件|讲过|解释了|课程资料", "", q
+        ).strip()
+        or q
+    )
     tokens = re.findall("[a-z0-9]+|(?=([一-龥]{2}))", q.lower())
     keys = set(filter(None, tokens)) | set(re.findall("[a-z0-9]+", q.lower()))
     for group in [
@@ -192,13 +216,19 @@ def search(files, q, *, semantic=True):
     ]:
         if any(k in q for k in group):
             keys.update(group)
+    keys.add(q.lower().strip())
+    keys.discard("")
     rows = []
     for f in files:
-        for l, t in f.get("parts", []) or [["", ""]]:
-            score = sum(
-                len(k) for k in keys | {q.lower()} if k in (f["name"] + t).lower()
-            )
-            rows.append([f["id"], l, t, score, ""])
+        title = f["name"].lower()
+        title_score = sum(len(k) for k in keys if k in title)
+        for index, (loc, text) in enumerate(f.get("parts", []) or [["", ""]]):
+            body = text.lower()
+            score = sum(len(k) for k in keys if k in body)
+            # A title match identifies the file, not every page in it.
+            if index == 0:
+                score += title_score
+            rows.append([f["id"], loc, text, score, ""])
     if semantic and ai():
         if len(rows) > 24:
             synonyms = model(
@@ -211,7 +241,19 @@ def search(files, q, *, semantic=True):
                     if isinstance(term, str) and term and term.lower() in r[2].lower()
                 )
         if rows:
-            batch = sorted(rows, key=lambda r: -r[3])[:24]
+            ordered = sorted(rows, key=lambda r: -r[3])
+            counts = Counter()
+            batch = []
+            deferred = []
+            for row in ordered:
+                if counts[row[0]] >= 4:
+                    deferred.append(row)
+                else:
+                    batch.append(row)
+                    counts[row[0]] += 1
+                if len(batch) == 24:
+                    break
+            batch += deferred[: 24 - len(batch)]
             matches = model(
                 '按语义检索。返回 {"hits":[[从0开始的片段序号,相关度1至10,"依据原文的一句摘要"]]}，仅列相关项。',
                 [q, [r[1:3] for r in batch]],

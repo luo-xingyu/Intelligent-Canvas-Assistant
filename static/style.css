@@ -323,3 +323,79 @@ hr {
   color: #9c4219;
   background: #fff2df;
 }
+.review-card {
+  border-left: 4px solid #238777;
+  background: #f6fbfa;
+  padding: 16px 20px;
+  margin: 12px 0;
+  border-radius: 10px;
+}
+.review-card input {
+  margin: 10px 0;
+}
+.review-card #checks {
+  margin-top: 12px;
+}
+.review-card #checks small,
+.requirement small {
+  display: block;
+  margin-top: 4px;
+}
+.requirement {
+  padding: 7px 0;
+}
+.requirement small {
+  color: #51657a;
+}
+#history {
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.answer,
+.archived,
+.notice-body {
+  white-space: pre-wrap;
+}
+.answer:not(:empty) {
+  line-height: 1.85;
+  padding: 10px;
+}
+.highlight {
+  background: #fff1c8;
+  padding: 12px;
+}
+dialog input[type="checkbox"] {
+  width: auto;
+}
+.upload-label {
+  position: relative;
+  display: inline-block;
+  color: #11624e;
+  cursor: pointer;
+  margin: 8px 0;
+  padding: 7px 13px;
+  border: 1px dashed #6caa9e;
+  border-radius: 8px;
+  background: white;
+}
+.upload-label:focus-within {
+  outline: 2px solid #126d60;
+}
+.upload-label #upload {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+#history:has(.review-card) {
+  max-height: 60vh;
+}
+.review-card .line {
+  padding: 7px 0;
+}
+.review-card .row {
+  margin-bottom: 6px;
+}

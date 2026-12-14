@@ -202,8 +202,10 @@ def test_canvas_http_contract(s, monkeypatch):
             pass
 
     def http(method, url, **kwargs):
-        calls.append(url)
+        calls.append((method, url))
         assert kwargs["headers"]["Authorization"] == "Bearer fixture"
+        if url.endswith(("/modules", "/students/submissions")):
+            return Response([])
         if url.endswith("courses"):
             return Response([dict(id=1, name="课")])
         if url.endswith("/assignments"):
@@ -257,7 +259,9 @@ def test_canvas_http_contract(s, monkeypatch):
     )
     p = s.prepare("submit", ["a1-2"], f.json["draft"])
     assert s.confirm(**p)["id"] == 88 and s.confirm(**p)["id"] == 88
-    assert sum(u.endswith("/submissions") for u in calls) == 1
+    assert (
+        sum(method == "POST" and u.endswith("/submissions") for method, u in calls) == 1
+    )
 
 
 @pytest.mark.parametrize(
@@ -335,9 +339,10 @@ def test_mcp_review(s, monkeypatch):
     import connector, asyncio
 
     monkeypatch.setattr(connector, "call", lambda op, params: post(op, **params).json)
-    assert {"query", "prepare"} == {
+    assert {"query", "prepare", "read_material"} == {
         t.name for t in asyncio.run(connector.mcp.list_tools())
     }
+    assert connector.read_material("f0", "第1页")["parts"][0][0] == "第1页"
     assert connector.query("查看最新公告", [])["sources"][0]["id"] == "n0"
     r = connector.prepare(
         "todo", ["n0"], dict(time="周一", place="线上", action="会议")
@@ -373,6 +378,8 @@ def test_attachment_and_posted_fallback(monkeypatch):
                 )
             ],
             "files": [],
+            "modules": [],
+            "submissions": [],
         }[path.split("/")[-1]]
 
     class File:
@@ -469,30 +476,158 @@ def test_structure_and_filename(s, monkeypatch):
     )
 
 
-def test_chat_does_not_download_library_or_block_simple_queries(s,monkeypatch):
+def test_chat_does_not_download_library_or_block_simple_queries(s, monkeypatch):
     import skills
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+
     s.items["f1"].pop("parts")
     s.save()
-    monkeypatch.setattr(Service,"index",lambda *args:pytest.fail("unexpected indexing"))
-    result=post("chat",staged=True,q="哪些课件讲过梯度下降",context=[]).json
-    assert result["remaining"]==["f1"] and "f0" in result["ids"]
-    assert post("rank",staged=True,ids=["f0"],q="梯度下降").json[0][0]=="f0"
-    assert post("rank",staged=True,ids=["a1"],q="x").status_code==403
-    waiting, release=Event(),Event()
+    monkeypatch.setattr(
+        Service, "index", lambda *args: pytest.fail("unexpected indexing")
+    )
+    result = post("chat", staged=True, q="哪些课件讲过梯度下降", context=[]).json
+    assert result["remaining"] == ["f1"] and "f0" in result["ids"]
+    assert post("rank", staged=True, ids=["f0"], q="梯度下降").json[0][0] == "f0"
+    assert post("rank", staged=True, ids=["a1"], q="x").status_code == 403
+    waiting, release = Event(), Event()
+
     def slow(*args):
         waiting.set()
         release.wait(5)
-        return {"op":"news"}
-    monkeypatch.setattr(skills,"model",slow)
-    monkeypatch.setattr(skills,"ai",lambda:True)
+        return {"op": "news"}
+
+    monkeypatch.setattr(skills, "model", slow)
+    monkeypatch.setattr(skills, "ai", lambda: True)
     with ThreadPoolExecutor(2) as pool:
-        a=pool.submit(post,"chat",staged=True,q="有什么动态",context=[])
+        a = pool.submit(post, "chat", staged=True, q="有什么动态", context=[])
         try:
             assert waiting.wait(2)
             with app.lock:
-                assert pool.submit(post,"chat",staged=True,q="查看最新公告",context=[]).result(2).json["ids"]==["n0"]
+                assert pool.submit(
+                    post, "chat", staged=True, q="查看最新公告", context=[]
+                ).result(2).json["ids"] == ["n0"]
         finally:
             release.set()
-        assert a.result().status_code==200
+        assert a.result().status_code == 200
+
+
+def test_followup_plans(s, monkeypatch):
+    r = route(
+        s,
+        "帮我看看最近有哪些作业还没有完成，按照紧急程度排序，并告诉我每个作业需要提交什么",
+        [],
+        staged=True,
+    )
+    assert r["steps"] == ["requirements"] and r["ids"] == ["a0", "a1", "a2"]
+    assert route(s, "第二个作业什么时候交", r["ids"])["ids"] == ["a1"]
+    assert route(s, "帮我检查第二个作业", r["ids"])["ids"] == ["a1"]
+    assert route(s, "把最新公告加入待办", [])["ids"] == ["n0"]
+    assert route(s, "再对比它们", ["f1", "f2"])["op"] == "answer"
+    import skills
+
+    monkeypatch.setattr(skills, "ai", lambda: True)
+    monkeypatch.setattr(
+        skills,
+        "model",
+        lambda *args: dict(
+            op="assignments", unsubmitted=True, steps=["requirements", "submit"]
+        ),
+    )
+    r = route(s, "梳理我的任务", [])
+    assert r["steps"] == ["requirements"] and len(r["ids"]) == 3
+
+
+def test_stream_evidence_and_permission(s, monkeypatch):
+    import json, guidance
+
+    monkeypatch.setattr(
+        guidance, "stream_answer", lambda question, refs: iter(["通过", "〔1〕"])
+    )
+    result = post("answer", staged=True, q="正则化", ids=["f2"])
+    chunks = [json.loads(row) for row in result.data.splitlines()]
+    assert chunks[0]["refs"][0]["location"] == "第1页"
+    assert chunks[1:] == [{"text": "通过"}, {"text": "〔1〕"}, {"done": True}]
+    assert post("answer", staged=True, q="x", ids=["a0"]).status_code == 403
+
+
+def test_module_and_feedback(s, monkeypatch):
+    from canvas import Canvas
+
+    c = Canvas.__new__(Canvas)
+    c.base = "https://school.test"
+    rows = {
+        "modules": [
+            dict(
+                name="Week 8", items=[dict(type="File", content_id=7, title="Lecture")]
+            )
+        ],
+        "submissions": [
+            dict(
+                assignment_id=3,
+                user_id=1,
+                submission_comments=[
+                    dict(author_id=1, comment="自己"),
+                    dict(author_id=2, comment="反馈内容"),
+                ],
+            )
+        ],
+        "assignments": [dict(id=3, name="报告", submission=dict(grade="A"))],
+        "discussion_topics": [],
+        "files": [
+            dict(id=7, display_name="slides.pdf", url="https://school.test/file")
+        ],
+    }
+    monkeypatch.setattr(c, "all", lambda path, **params: rows[path.split("/")[-1]])
+    a, g, f = list(c.course_resources(dict(id=1, name="课程")))
+    assert g["feedback"] == "反馈内容" and "自己" not in g["body"]
+    assert f["week"] == 8 and f["category"] == "课件"
+
+
+def test_native_export_requires_confirmation(s):
+    p = s.prepare("download", ["f0"], {"folder": "资料"})
+    assert post("manifest", token=p["token"]).status_code == 403
+    r = s.confirm(**p)
+    names = post("manifest", token=r["zip"]).json
+    assert len(names) == 2 and names[0].endswith(".pdf")
+    client = app.app.test_client()
+    assert client.get("/export/" + r["zip"] + "/0").data == s.file("f0")
+    assert client.get("/export/" + r["zip"] + "/3").status_code == 404
+
+
+def test_semantic_advice_and_no_invented_quote(s, monkeypatch):
+    import intelligence
+
+    monkeypatch.setattr(intelligence, "ai", lambda: True)
+    monkeypatch.setattr(
+        intelligence,
+        "model",
+        lambda *args: {
+            "results": [
+                {"pass": True, "quote": "引用 证据", "reason": "原文已覆盖"},
+                {"pass": True, "quote": "不存在"},
+            ]
+        },
+    )
+    a = dict(
+        s.items["a0"], rules=[["内容", "判断一", "说明"], ["内容", "判断二", "说明"]]
+    )
+    result = check(a, "a.txt", "引用证据".encode())
+    assert result["results"][1][1] == "通过" and result["results"][2][1] == "无法确定"
+    assert result["advice"]["1"] == "原文已覆盖"
+
+
+def test_local_metadata_survives_sync(s):
+    p = s.prepare("label", ["f0", "f1"], {"week": 7, "category": "实验资料"})
+    assert s.items["f0"]["week"] != 7
+    old = s.prepare("merge", ["f0", "f1"], {"folder": "合集"})
+    s.confirm(**p)
+    s.sync()
+    assert s.items["f0"]["week"] == 7 and s.items["f1"]["category"] == "实验资料"
+    with pytest.raises(ValueError):
+        s.confirm(**old)
+
+
+def test_filename_does_not_flood_results():
+    f = dict(id="f0", name="优化讲义.pdf", parts=[["第1页", "甲"], ["第2页", "乙"]])
+    assert len(search([f], "优化讲义", semantic=False)) == 1
