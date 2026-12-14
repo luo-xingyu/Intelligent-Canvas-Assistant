@@ -1,0 +1,144 @@
+from flask import Flask, request, jsonify, send_file, abort
+from io import BytesIO
+from threading import RLock
+from service import Service, uid
+from intelligence import check, search
+from documents import render
+from skills import route
+from pathlib import Path
+import requests
+
+app = Flask(__name__)
+app.config.update(
+    MAX_CONTENT_LENGTH=50 * 1024 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
+)
+s = None
+lock = RLock()
+
+
+@app.before_request
+def guard():
+    if request.method == "POST" and request.headers.get("X-Canvas") != "local":
+        abort(403)
+
+
+@app.get("/")
+def home():
+    return app.send_static_file("index.html")
+
+
+@app.get("/file/<id>")
+def file(id):
+    if s is None or id not in s.items:
+        abort(404)
+    f = s.get(id, "f")
+    return send_file(
+        BytesIO(s.file(id)),
+        download_name=f["name"],
+        mimetype="application/pdf"
+        if f["name"].lower().endswith(".pdf")
+        else "application/octet-stream",
+    )
+
+
+@app.get("/zip/<token>")
+def export(token):
+    if s is None or token not in s.s["pending"]:
+        abort(404)
+    return send_file(
+        (s.root / (token + ".zip")).resolve(),
+        as_attachment=True,
+        download_name="Canvas.zip",
+    )
+
+
+@app.get("/sample/<int:i>")
+def sample(i):
+    return send_file(
+        BytesIO(render("研究背景\n实验结果" + ("" if i == 1 else "\n方法比较"))),
+        download_name="错误.pdf" if i == 0 else "学号_姓名.pdf",
+        as_attachment=True,
+    )
+
+
+@app.post("/api/<action>")
+def api(action):
+    global s
+    with lock:
+        try:
+            first = s is None
+            if first:
+                s = Service()
+            d = request.get_json(silent=True) or {}
+            if action == "preview":
+                p = s.s["pending"].get(d["token"])
+                if not p or "result" in p:
+                    raise ValueError("确认已失效")
+                return jsonify(token=d["token"], preview=p)
+            if action == "sync":
+                s.sync(d.get("update"))
+            elif action == "state":
+                if first or not s.items:
+                    s.sync()
+            elif action == "check":
+                a = s.get(request.form["id"], "a")
+                f = request.files["file"]
+                raw = f.read()
+                result = check(a, f.filename, raw)
+                draft = dict(
+                    id=a["id"],
+                    rev=a["rev"],
+                    version=uid(),
+                    name=Path(f.filename).name,
+                    size=len(raw),
+                )
+                (s.root / draft["version"]).write_bytes(raw)
+                s.s["draft"] = draft
+                s.save()
+                return jsonify(**result, draft=draft)
+            elif action == "search":
+                return jsonify(search([s.get(i, "f") for i in d["ids"]], d["q"]))
+            elif action == "parts":
+                return jsonify(s.get(d["id"], "f").get("parts", []))
+            elif action == "chat":
+                return jsonify(route(s, d["q"], d["context"]))
+            elif action == "prepare":
+                return jsonify(s.prepare(d["op"], d["ids"], d["params"]))
+            elif action == "cancel":
+                if "result" not in s.s["pending"].get(d["token"], {}):
+                    s.s["pending"].pop(d["token"], None)
+                    s.save()
+            elif action == "confirm":
+                return jsonify(s.confirm(d["token"], d["preview"]))
+            else:
+                raise ValueError("未知操作")
+            return jsonify(s.public())
+        except PermissionError as e:
+            return jsonify(error=str(e)), 403
+        except requests.RequestException as e:
+            return jsonify(
+                error="连接失败，请核对平台记录与配置："
+                + type(e).__name__
+                + (str(e.response.status_code) if e.response is not None else "")
+            ), 502
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            return jsonify(
+                error=str(e) if isinstance(e, ValueError) else "参数缺失或记录不可用"
+            ), 400
+
+
+if __name__ == "__main__":
+    import sys, webbrowser
+    from werkzeug.serving import make_server
+
+    server = make_server("127.0.0.1", 5178, app, threaded=True)
+    url = "http://127.0.0.1:5178"
+    print(url, flush=True)
+    if "--open" in sys.argv:
+        import subprocess, shutil
+
+        if shutil.which("cmd.exe"):
+            subprocess.Popen(["cmd.exe", "/c", "start", "", url])
+        else:
+            webbrowser.open(url)
+    server.serve_forever()

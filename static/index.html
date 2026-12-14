@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>知课 · Canvas 助手</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <aside>
+    <h2><b class="logo">◈</b> 知课</h2>
+    <small>CANVAS ASSISTANT</small>
+    <nav id="nav"></nav>
+    <div class="bottom">
+      <div id="mode"></div>
+      <button onclick="privacy()">模型与隐私 ↗</button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <div>
+        <small id="today"></small>
+        <h1 id="title">作业中心</h1>
+      </div>
+      <div>
+        <small id="stamp"></small> <button onclick="sync()">↻ 同步</button>
+      </div>
+    </header>
+    <section id="view">正在读取课程…</section>
+  </main>
+  <dialog id="box"></dialog>
+  <div id="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</html>

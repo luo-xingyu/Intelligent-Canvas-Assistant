@@ -1,0 +1,416 @@
+import json, os, secrets, re
+from pathlib import Path
+from datetime import timedelta
+from dotenv import load_dotenv
+from documents import render, parse, bundle
+from intelligence import now, date, ai, extract, model
+from canvas import Canvas
+
+load_dotenv()
+
+
+def uid():
+    return secrets.token_hex(12)
+
+
+def demo(start, updated):
+    courses = ["人工智能导论", "机器学习", "人机交互技术"]
+    for i, (title, days) in enumerate(
+        zip(
+            ["Survey 调研报告", "梯度下降实验", "交互原型设计", "模型评估练习"],
+            [1, 2, 5, -2],
+        )
+    ):
+        yield dict(
+            kind="a",
+            course=courses[i % 3],
+            name=title,
+            id="a" + str(i),
+            due=(start + timedelta(days=days)).isoformat(),
+            submitted=start.isoformat() if i == 3 else None,
+            body="格式：pdf；命名：学号_姓名[.]pdf；篇幅：正文6页以内，参考文献另计；内容：研究背景；内容：方法比较"
+            if not i
+            else "格式：pdf；内容：实验结果",
+            attachments=["f4"] if not i else [],
+            url="",
+        )
+    yield dict(
+        kind="n",
+        id="n0",
+        course=courses[2],
+        name="课程项目展示会",
+        posted=start.isoformat(),
+        body=(start + timedelta(days=3)).strftime("%Y-%m-%d 15:00")
+        + "｜"
+        + ("线上会议室" if updated else "东中院 203")
+        + "｜携带演示文件",
+        url="",
+    )
+    yield dict(
+        kind="g",
+        id="g0",
+        course=courses[0],
+        name="模型评估练习",
+        body="95 · 补充实验已计入" if updated else "88 · 请补充实验",
+        url="",
+    )
+    for i, t in enumerate(
+        [
+            "梯度下降沿负梯度方向逐步更新参数。",
+            "过拟合：训练集表现好，测试集误差大。",
+            "权重衰减是加入范数惩罚的正则化方法。",
+            "用户访谈与可用性测试。",
+            "内容：实验结果",
+        ]
+    ):
+        yield dict(
+            kind="f",
+            course=courses[[1, 1, 1, 2, 0][i]],
+            id="f" + str(i),
+            name=[
+                "优化基础.pdf",
+                "课堂讲义.pdf",
+                "课堂讲义.pdf",
+                "用户研究.pdf",
+                "提交说明.txt",
+            ][i],
+            week=i + 1,
+            category=["课件", "讲义", "讲义", "课件", "作业附件"][i],
+            text=t,
+            url="",
+        )
+
+
+class Service:
+    def __init__(self, path=None, client=None):
+        self.client = client or (Canvas() if os.getenv("MODE") == "live" else None)
+        self.root = Path(
+            path
+            or (
+                "data/live-"
+                + re.sub(r"[^A-Za-z0-9.-]", "_", self.client.base)
+                + "-"
+                + str(self.client.call("users/self/profile").json()["id"])
+                if self.client
+                else "data/demo"
+            )
+        )
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.db = self.root / "state.json"
+        self.s = (
+            json.loads(self.db.read_text("utf8"))
+            if self.db.exists()
+            else dict(
+                start=now().isoformat(),
+                items={},
+                news=[],
+                todos={},
+                pending={},
+                updated=False,
+            )
+        )
+        self.items = self.s["items"]
+
+    def save(self):
+        tmp = self.db.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.s, ensure_ascii=False), "utf8")
+        tmp.replace(self.db)
+
+    def sync(self, update=False):
+        if update and not self.client:
+            self.s["updated"] = True
+        rows = list(
+            self.client.resources()
+            if self.client
+            else demo(date(self.s["start"]), self.s["updated"])
+        )
+        active = {x["id"] for x in rows}
+        attached = {fid for x in rows for fid in x.get("attachments", [])}
+        for id in list(self.items):
+            if id not in active:
+                del self.items[id]
+        for x in sorted(rows, key=lambda x: x["kind"] != "f"):
+            id = x["id"]
+            old = self.items.get(id, {})
+            if id in attached:
+                x["category"] = "作业附件"
+            if x["kind"] in ("a", "n"):
+                x["extractor"] = os.getenv("MODEL") if ai() else "local"
+            if x["kind"] == "a":
+                x["refs"] = [self.items.get(k, {}).get("rev") for k in x["attachments"]]
+                if not self.client and old:
+                    x["submitted"] = old["submitted"]
+            signature = {k: v for k, v in x.items() if k != "download"}
+            if (
+                old.get("signature") == signature
+                and not old.get("error")
+                and (x["kind"] != "f" or (self.root / old["rev"]).exists())
+            ):
+                if "download" in x:
+                    old["download"] = x["download"]
+                continue
+            x.update(signature=signature, rev=uid())
+            try:
+                if x["kind"] == "f":
+                    raw = (
+                        self.client.download(x)
+                        if self.client
+                        else render(x["text"])
+                        if x["name"].endswith("pdf")
+                        else x["text"].encode()
+                    )
+                    (self.root / x["rev"]).write_bytes(raw)
+                    x["parts"] = parse(x["name"], raw)
+                if x["kind"] in ("a", "n"):
+                    x.update(
+                        {
+                            k: v
+                            for k, v in extract(x, self.items).items()
+                            if k in ("rules", "deadline", "time", "place", "action")
+                        }
+                    )
+                    if x["kind"] == "a":
+                        if not isinstance(x.get("rules"), list) or not all(
+                            isinstance(row, list)
+                            and len(row) == 3
+                            and all(isinstance(t, str) for t in row)
+                            for row in x["rules"]
+                        ):
+                            x["rules"] = []
+                            raise ValueError("要求结构异常")
+                        x["missing"] = [
+                            k
+                            for k in x["attachments"]
+                            if not self.items.get(k, {}).get("parts")
+                        ]
+                    if x.get("extensions"):
+                        x.setdefault("rules", []).insert(
+                            0, ["格式", ",".join(x["extensions"]), "Canvas 格式限制"]
+                        )
+                    if (
+                        old.get("edited")
+                        and x["body"] == old["body"]
+                        and x["refs"] == old.get("refs")
+                    ):
+                        x.update(rules=old["rules"], edited=True)
+            except Exception as e:
+                if x["kind"] == "a":
+                    x.setdefault("rules", [])
+                x["error"] = (
+                    "文件解析或读取失败"
+                    if x["kind"] == "f"
+                    else "模型提取失败：" + type(e).__name__
+                )
+            if x["kind"] in ("n", "g") and any(
+                old.get(k) != x.get(k) for k in ("body", "version", "name", "posted")
+            ):
+                self.s["news"].insert(
+                    0,
+                    dict(
+                        id=id,
+                        at=x.get("version")
+                        or (x.get("posted") if not old else None)
+                        or now().isoformat(),
+                        before=old.get("body", ""),
+                        body=x["body"],
+                    ),
+                )
+            self.items[id] = x
+        self.s["news"].sort(key=lambda n: date(n["at"]), reverse=True)
+        self.s["synced"] = now().isoformat()
+        self.save()
+
+    def public(self):
+        return dict(
+            items={
+                k: {
+                    a: b
+                    for a, b in v.items()
+                    if a not in ("signature", "download", "parts")
+                }
+                for k, v in self.items.items()
+            },
+            news=[n for n in self.s["news"] if n["id"] in self.items],
+            todos=self.s["todos"],
+            synced=self.s.get("synced"),
+            live=bool(self.client),
+            model=os.getenv("MODEL") if ai() else "本地规则",
+        )
+
+    def get(self, id, kind):
+        x = self.items.get(id)
+        if not x or x["kind"] != kind:
+            raise PermissionError("无权访问该资源")
+        return x
+
+    def file(self, id):
+        f = self.get(id, "f")
+        return (self.root / f["rev"]).read_bytes()
+
+    def prepare(self, op, ids, params):
+        if op == "rules" and not params.get("rules"):
+            raise ValueError("请至少保留一条要求")
+        if not ids:
+            raise ValueError("请先选择对象")
+        kind = {
+            "todo": "n",
+            "delete": "n",
+            "submit": "a",
+            "rules": "a",
+            "merge": "f",
+            "download": "f",
+            "summary": "f",
+        }[op]
+        targets = [self.get(i, kind) for i in ids]
+        a = targets[0]
+        if kind != "f" and len(ids) != 1:
+            raise ValueError("请选择一项")
+        if op == "todo" and not all(
+            params.get(k, "").strip() for k in ["time", "place", "action"]
+        ):
+            raise ValueError("请补齐时间、地点和行动要求")
+        if op == "submit":
+            draft = self.s.get("draft", {})
+            if (
+                draft.get("id") != a["id"]
+                or draft.get("version") != params.get("version")
+                or draft.get("rev") != a["rev"]
+            ):
+                raise ValueError("请重新自查文件")
+            params = draft
+        if (
+            kind == "f"
+            and not re.fullmatch(r"[\w .-]{1,60}", params["folder"])
+            or kind == "f"
+            and params["folder"].strip() in (".", "..")
+        ):
+            raise ValueError("请填写有效目录名")
+        token = uid()
+        p = dict(
+            op=op,
+            ids=ids,
+            params=params,
+            revs=[x["rev"] for x in targets],
+            objects=[x["course"] + " · " + x["name"] for x in targets],
+            previous=self.s["todos"].get(ids[0]),
+        )
+        self.s["pending"][token] = json.loads(json.dumps(p))
+        self.save()
+        return dict(token=token, preview=p)
+
+    def confirm(self, token, preview):
+        p = self.s["pending"].get(token)
+        if not p:
+            raise PermissionError("确认已失效")
+        if "result" in p:
+            if preview != {k: v for k, v in p.items() if k != "result"}:
+                raise ValueError("参数已改变，请重新确认")
+            return p["result"]
+        if preview != p:
+            raise ValueError("参数已改变，请重新确认")
+        op = p["op"]
+        ids = p["ids"]
+        a = self.items[ids[0]]
+        v = p["params"]
+        todos = self.s["todos"]
+        if [self.items[i]["rev"] for i in ids] != p["revs"] or todos.get(ids[0]) != p[
+            "previous"
+        ]:
+            raise ValueError("记录已更新，请重新确认")
+        if op == "todo":
+            todos[a["id"]] = dict(
+                time=v["time"],
+                place=v["place"],
+                action=v["action"],
+                id=(p["previous"] or {}).get("id", uid()),
+                source=a["id"],
+                url=a["url"],
+                name=a["name"],
+            )
+            result = todos[a["id"]]
+        elif op == "delete":
+            todos.pop(a["id"])
+            result = {"状态": "已删除"}
+        elif op == "rules":
+            if not all(
+                len(row) == 3 and all(isinstance(t, str) for t in row)
+                for row in v["rules"]
+            ):
+                raise ValueError("清单格式错误")
+            a.update(rules=v["rules"], edited=True, rev=uid())
+            result = {"状态": "清单已保存"}
+        elif op == "submit":
+            if v != self.s.get("draft"):
+                raise ValueError("文件版本已变，请重新确认")
+            if self.client:
+                if (
+                    os.getenv("ALLOW_SUBMIT") != "true"
+                    or "online_upload" not in a["types"]
+                ):
+                    raise PermissionError("未启用真实提交或作业不接受文件")
+                current = self.client.submission(a)
+                if current.get("submitted_at") != a["submitted"]:
+                    raise ValueError("平台记录已变化，请同步核对后重新确认")
+                if token in self.s.get("attempts", []):
+                    raise ValueError("上次提交结果不明，请核对平台后重新准备")
+                self.s.setdefault("attempts", []).append(token)
+                self.save()
+                receipt = self.client.submit(
+                    a, v["name"], (self.root / v["version"]).read_bytes()
+                )
+                if not receipt.get("submitted_at"):
+                    raise ValueError("平台未返回提交时间，请核对记录")
+            else:
+                receipt = dict(
+                    id=uid(),
+                    submitted_at=now().isoformat(),
+                    workflow_state="模拟已提交",
+                )
+            result = {
+                k: receipt.get(k) for k in ["id", "submitted_at", "workflow_state"]
+            }
+            a.update(submitted=result["submitted_at"], rev=uid())
+        else:
+            items = []
+            notes = []
+            for i in ids:
+                f = self.get(i, "f")
+                try:
+                    raw = self.file(i)
+                except OSError:
+                    raw = None
+                items.append((f, raw))
+                if op == "summary" and not f.get("parts"):
+                    items[-1] = (f, None)
+                if op == "summary" and f.get("parts"):
+                    t = (
+                        model(
+                            '依据材料和主题返回 {"summary":"简明摘要，标注位置"}',
+                            [v.get("topic"), f["parts"]],
+                        )["summary"]
+                        if ai()
+                        else "\n".join(l + " " + t[:160] for l, t in f["parts"][:4])
+                    )
+                    notes.append(
+                        "## "
+                        + f["name"]
+                        + " W"
+                        + str(f["week"])
+                        + " "
+                        + f["url"]
+                        + "\n"
+                        + t
+                    )
+            if op == "summary" and ai() and notes:
+                notes.insert(
+                    0,
+                    model(
+                        '综合各文件返回 {"summary":"跨文件主题总结，注明来源"}', notes
+                    )["summary"],
+                )
+            data, ok, errors = bundle(items, v["folder"], op, "\n\n".join(notes))
+            (self.root / (token + ".zip")).write_bytes(data)
+            result = {"成功": ok, "失败": errors, "zip": token}
+        p["result"] = result
+        self.save()
+        return result

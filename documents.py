@@ -1,0 +1,109 @@
+import unicodedata
+from io import BytesIO
+from pathlib import Path
+import zipfile
+import pymupdf as pdf
+from docx import Document
+from pptx import Presentation
+from functools import lru_cache
+
+
+@lru_cache
+def reader():
+    from rapidocr_onnxruntime import RapidOCR
+
+    return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+
+
+def pages(name, raw):
+    ext = Path(name).suffix.lower()
+    if ext == ".pdf":
+        with pdf.open(stream=raw, filetype="pdf") as doc:
+            for p in doc:
+                t = p.get_text(sort=True).strip()
+                if not t:
+                    rows, _ = reader()(p.get_pixmap(matrix=pdf.Matrix(2, 2)).tobytes())
+                    t = "\n".join(row[1] for row in rows or [])
+                yield f"第{p.number + 1}页", t
+    elif ext == ".docx":
+        d = Document(BytesIO(raw))
+        head = ""
+        for i, p in enumerate(d.paragraphs, 1):
+            if p.style.name.startswith("Heading"):
+                head = p.text
+            yield f"{head} · 第{i}段", p.text
+        for i, t in enumerate(d.tables, 1):
+            yield (
+                f"表{i}",
+                "\n".join(" ".join(c.text for c in row.cells) for row in t.rows),
+            )
+    elif ext == ".pptx":
+        for i, s in enumerate(Presentation(BytesIO(raw)).slides, 1):
+            yield f"第{i}张", "\n".join(x.text for x in s.shapes if x.has_text_frame)
+    elif ext in {".txt", ".md", ".csv"}:
+        for i, line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
+            yield f"第{i}段", line
+    else:
+        raise ValueError("不支持此格式")
+
+
+def parse(name, raw):
+    parts = []
+    for loc, t in pages(name, raw):
+        t = unicodedata.normalize("NFKC", t).strip()
+        for i in range(0, len(t), 450):
+            if t[i : i + 500].strip():
+                parts.append([loc, t[i : i + 500]])
+    if not parts:
+        raise ValueError("无可读文本")
+    return parts
+
+
+def render(t):
+    d = pdf.open()
+    for i, line in enumerate(
+        [s[j : j + 36] for s in t.splitlines() for j in range(0, max(1, len(s)), 36)]
+    ):
+        if i % 37 == 0:
+            p = d.new_page()
+        p.insert_text((38, 55 + 20 * (i % 37)), line, fontname="china-s", fontsize=13)
+    return d.tobytes()
+
+
+def bundle(items, folder, mode, summary=""):
+    buf = BytesIO()
+    out = pdf.open()
+    toc = []
+    errors = []
+    ok = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i, (f, raw) in enumerate(items, 1):
+            title = f"{i:02} {f['course']} W{f['week']} {f['name']}"
+            if raw is None:
+                errors.append(title)
+                continue
+            z.writestr(folder + "/" + str(i).zfill(2) + "-" + f["name"], raw)
+            try:
+                if mode == "merge":
+                    data = (
+                        raw
+                        if f["name"].lower().endswith(".pdf")
+                        else render("\n".join(a + " " + b for a, b in f["parts"]))
+                    )
+                    with pdf.open(stream=data, filetype="pdf") as src:
+                        start = len(out) + 1
+                        out.insert_pdf(src)
+                        toc.append([1, title, start])
+                ok.append(title)
+            except Exception:
+                errors.append(title)
+        if toc:
+            out.set_toc(toc)
+            z.writestr(folder + "/合集.pdf", out.tobytes())
+        z.writestr(
+            folder + "/目录.txt",
+            "\n".join(f"{p} 页  {t}" for _, t, p in toc) or "\n".join(ok),
+        )
+        if summary:
+            z.writestr(folder + "/摘要.md", summary)
+    return buf.getvalue(), ok, errors

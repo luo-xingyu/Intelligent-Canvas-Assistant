@@ -1,0 +1,297 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f5f7fb;
+  color: #1b2942;
+  font:
+    15px/1.65 "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+}
+aside {
+  background: #17243b;
+  color: white;
+  width: 214px;
+  position: fixed;
+  inset: 0 auto 0 0;
+  padding: 34px 20px;
+  display: flex;
+  flex-direction: column;
+}
+aside h2 {
+  font-size: 25px;
+  margin: 0 10px;
+}
+.logo {
+  color: #8be2cd;
+  font-size: 31px;
+}
+aside small {
+  letter-spacing: 2px;
+  margin-left: 10px;
+  color: #a5b3ca;
+  font-size: 10px;
+}
+nav {
+  margin-top: 50px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #d9e0ea;
+  border-radius: 9px;
+  background: white;
+  padding: 8px 14px;
+  max-width: 100%;
+}
+button,
+a {
+  cursor: pointer;
+}
+button:hover {
+  border-color: #448876;
+  background: #effaf7;
+  color: #11624e;
+}
+aside button {
+  background: none;
+  border: none;
+  color: #c6d0e1;
+  text-align: left;
+  width: 100%;
+  padding: 12px;
+  margin: 4px 0;
+}
+aside button.active {
+  background: #304360;
+  color: white;
+}
+nav b {
+  display: inline-block;
+  width: 33px;
+  font-size: 19px;
+  color: #94daca;
+}
+.bottom {
+  margin-top: auto;
+}
+#mode {
+  font-size: 13px;
+  padding: 12px;
+  color: #96e3cd;
+}
+main {
+  margin-left: 214px;
+  padding: 38px 4%;
+  max-width: 1550px;
+}
+header,
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 5px 0 12px;
+}
+h1 {
+  font-size: 30px;
+}
+h3 {
+  font-size: 17px;
+}
+small,
+.muted {
+  color: #66758b;
+  font-size: 13px;
+}
+header {
+  margin-bottom: 20px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1.12fr;
+  gap: 24px;
+  align-items: start;
+}
+.panel,
+article,
+dialog {
+  background: white;
+  border: 1px solid #dfe5ee;
+  border-radius: 15px;
+  padding: 23px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+article {
+  padding: 18px;
+  margin: 12px 0;
+}
+article.pick {
+  border: 1.5px solid #278573;
+  background: #f4fcf9;
+  box-shadow: 0 3px 10px #1231;
+}
+article[onclick] {
+  cursor: pointer;
+}
+em,
+.tag {
+  display: inline-block;
+  font-size: 13px;
+  font-style: normal;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #e6f4ef;
+  color: #126555;
+}
+.hot {
+  color: #a04716;
+  background: #fff0dc;
+}
+.bad {
+  color: #ac3737;
+}
+a {
+  color: #176b67;
+  text-decoration: none;
+}
+.primary {
+  background: #126d60;
+  color: white;
+  border-color: #126d60;
+}
+.bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 13px 0;
+}
+.bar input[type="text"],
+.grow {
+  flex: 1;
+  min-width: 120px;
+}
+.line {
+  padding: 12px 0;
+  border-bottom: 1px solid #e9edf3;
+}
+.line:last-child {
+  border: none;
+}
+.line small {
+  display: block;
+}
+details {
+  margin: 15px 0;
+}
+summary {
+  cursor: pointer;
+}
+dialog {
+  width: 580px;
+  max-width: 94vw;
+  max-height: 88vh;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #11213977;
+}
+dialog input,
+textarea {
+  width: 100%;
+  margin: 5px 0 12px;
+}
+pre {
+  white-space: pre-wrap;
+  font: inherit;
+  background: #f4f7fa;
+  padding: 16px;
+  border-radius: 8px;
+}
+#toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #192b45;
+  color: white;
+  padding: 12px 22px;
+  border-radius: 12px;
+  z-index: 8;
+}
+.bubble {
+  margin: 12px 0;
+  padding: 12px;
+  background: #f2f5fa;
+  border-radius: 10px;
+}
+.mine {
+  background: #e3f4ef;
+  margin-left: 15%;
+}
+#history {
+  max-height: 55vh;
+  overflow: auto;
+}
+input[type="file"] {
+  width: 100%;
+}
+input[type="checkbox"] {
+  accent-color: #187464;
+}
+button:disabled {
+  opacity: 0.5;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #e0e6ee;
+  margin: 20px 0;
+}
+@media (max-width: 950px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    position: static;
+    width: auto;
+    padding: 10px;
+  }
+  aside h2,
+  aside small {
+    display: none;
+  }
+  nav,
+  .bottom {
+    display: flex;
+    margin: 0;
+  }
+  nav button,
+  aside button {
+    padding: 6px;
+    text-align: center;
+    font-size: 14px;
+  }
+  nav b {
+    display: none;
+  }
+  .bottom > * {
+    flex: 1;
+  }
+  main {
+    margin: 0;
+    padding: 18px;
+  }
+}
