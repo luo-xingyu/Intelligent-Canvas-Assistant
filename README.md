@@ -26,6 +26,10 @@
   ./ZhiKe-Linux-x86_64.AppImage
   ```
 
+Linux 桌面窗口使用系统 GTK 3、WebKit2GTK 和 Python GI。缺少这些组件时会在默认浏览器打开。没有 FUSE 时可运行 `./ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run`。
+
+在安装包所在目录下载同一版本的 `SHA256SUMS.txt`；Linux 可用 `sha256sum --ignore-missing -c SHA256SUMS.txt`，Windows 可用 `Get-FileHash .\ZhiKe-Windows-x64-Setup.exe` 核对摘要。
+
 ## 快速上手
 
 1. **连接 Canvas**：在 Canvas 的「账户 → 设置」创建访问令牌，在知课「设置」中填写并测试连接。

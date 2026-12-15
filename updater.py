@@ -12,15 +12,39 @@ def target():
     if platform.machine().lower() not in ("amd64", "x86_64"):
         return None
     if sys.platform == "win32":
-        return "ZhiKe-x64.msi"
-    if sys.platform != "linux":
-        return None
-    if os.getenv("APPIMAGE"):
-        return "ZhiKe-x86_64.AppImage"
-    if shutil.which("dpkg"):
-        return "ZhiKe-amd64.deb"
-    if shutil.which("rpm"):
-        return "ZhiKe-x86_64.rpm"
+        return "ZhiKe-Windows-x64-Setup.exe"
+    if sys.platform == "linux" and os.getenv("APPIMAGE"):
+        return "ZhiKe-Linux-x86_64.AppImage"
+    return None
+
+
+def expected_digest(asset, sums, base, private):
+    digest = asset.get("digest")
+    if digest:
+        if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+            raise ValueError("发行摘要格式无效")
+        return digest[7:].lower()
+    if not sums or sums["browser_download_url"] != base + "SHA256SUMS.txt":
+        raise ValueError("缺少官方校验信息")
+    if private:
+        text = github(
+            "api",
+            "--hostname",
+            "github.com",
+            f"repos/{REPO}/releases/assets/{int(sums['id'])}",
+            "-H",
+            "Accept: application/octet-stream",
+        ).decode()
+    else:
+        r = requests.get(sums["browser_download_url"], timeout=30)
+        r.raise_for_status()
+        text = r.content.decode()
+    entries = re.findall(
+        r"^([a-fA-F0-9]{64}) [ *]" + re.escape(asset["name"]) + r"\r?$", text, re.M
+    )
+    if len(entries) != 1:
+        raise ValueError("校验清单缺少唯一匹配的安装包")
+    return entries[0].lower()
 
 
 def github(*args, timeout=30):
@@ -71,20 +95,23 @@ def check(current, install=None):
         return dict(message="已是最新版本 " + current)
     file = target()
     asset = next((a for a in release.get("assets", []) if a["name"] == file), None)
+    sums = next(
+        (a for a in release.get("assets", []) if a["name"] == "SHA256SUMS.txt"), None
+    )
     if install is None:
         return dict(
             newer=True,
             message="可更新至 " + name,
             version=name,
-            file=file if asset and asset.get("digest") else None,
+            file=file if asset and (asset.get("digest") or sums) else None,
         )
     if not asset or install != name:
         raise ValueError("发行版已变化，请重新检查")
-    url = f"https://github.com/{REPO}/releases/download/{name}/{file}"
-    if asset["browser_download_url"] != url or not re.fullmatch(
-        "sha256:[0-9a-f]{64}", asset.get("digest") or ""
-    ):
-        raise ValueError("缺少官方校验信息")
+    base = f"https://github.com/{REPO}/releases/download/{name}/"
+    url = base + file
+    if asset["browser_download_url"] != url:
+        raise ValueError("安装包来源无效")
+    expected = expected_digest(asset, sums, base, private)
     folder = Path(tempfile.mkdtemp(prefix="zhike-update-"))
     path = folder / file
     digest = hashlib.sha256()
@@ -114,36 +141,22 @@ def check(current, install=None):
                 for chunk in r.iter_content(1024 * 512):
                     out.write(chunk)
                     digest.update(chunk)
-        if (
-            "sha256:" + digest.hexdigest() != asset["digest"]
-            or path.stat().st_size != asset["size"]
-        ):
+        if digest.hexdigest() != expected or path.stat().st_size != asset["size"]:
             raise ValueError("安装包校验失败")
-        if file.endswith(".msi"):
-            args = ["msiexec.exe", "/i", str(path)]
-        elif file.endswith(".AppImage"):
-            old = Path(os.environ["APPIMAGE"])
-            with tempfile.NamedTemporaryFile(dir=old.parent, delete=False) as tmp:
-                with path.open("rb") as src:
-                    shutil.copyfileobj(src, tmp)
-            os.chmod(tmp.name, 0o755)
-            os.replace(tmp.name, old)
-            shutil.rmtree(folder)
-            return dict(message="已更新 AppImage，请退出知课后重新打开。")
-        elif shutil.which("pkexec"):
-            args = (
-                ["pkexec", "apt", "install", "-y", str(path)]
-                if file.endswith(".deb")
-                else ["pkexec", "dnf", "install", "-y", str(path)]
-            )
-            if not shutil.which(args[1]):
-                raise ValueError("请从发行页下载适合本机的版本")
-        else:
-            args = ["xdg-open", str(path)]
-        subprocess.Popen(args)
-        return dict(
-            message="安装包已校验，已请求系统安装。请在系统窗口完成授权并重启知课。"
-        )
+        if file.endswith(".exe"):
+            subprocess.Popen([str(path)])
+            return dict(message="已校验安装包。请退出知课并跟随安装向导完成升级。")
+        old = Path(os.environ["APPIMAGE"])
+        with tempfile.NamedTemporaryFile(dir=old.parent, delete=False) as tmp:
+            replacement = Path(tmp.name)
+        try:
+            shutil.copyfile(path, replacement)
+            replacement.chmod(0o755)
+            os.replace(replacement, old)
+        finally:
+            replacement.unlink(missing_ok=True)
+        shutil.rmtree(folder)
+        return dict(message="已更新 AppImage，请退出知课后重新打开。")
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise

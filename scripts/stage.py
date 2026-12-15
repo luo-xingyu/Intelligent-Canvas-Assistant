@@ -1,0 +1,56 @@
+"""Release payload allowlist. Never copy a developer profile or virtual environment."""
+
+from pathlib import Path
+import shutil
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+MODULES = """app canvas school downloads updater codex_bridge connections connector
+desktop documents filters guidance intelligence reader student retrieval service skills workflows""".split()
+
+
+def payload(dest, windows=False):
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in [*(f"{module}.py" for module in MODULES), "VERSION", ".env.example"]:
+        shutil.copy2(ROOT / name, dest)
+    static = ROOT / "static"
+    if (static / "dist/index.html").is_file():
+        shutil.copytree(static / "dist", dest / "static/dist")
+    else:
+        shutil.copytree(static, dest / "static", ignore=shutil.ignore_patterns("dist"))
+    native = dest / "native/windows"
+    native.mkdir(parents=True)
+    if windows:
+        shutil.copy2(ROOT / "tray.ps1", dest)
+        for file in (
+            "ZhiKe.exe",
+            "Microsoft.Web.WebView2.Core.dll",
+            "Microsoft.Web.WebView2.WinForms.dll",
+            "WebView2Loader.dll",
+            "handoff.js",
+            "LICENSE.txt",
+            "NOTICE.txt",
+        ):
+            shutil.copy2(ROOT / "native/windows" / file, native)
+    else:
+        shutil.copy2(ROOT / "native/linux_window.py", dest / "native")
+    shutil.copy2(ROOT / "native/windows/lecture.js", native)
+
+
+def prune(folder):
+    for path in list(folder.rglob("*")):
+        if (
+            path.name in {"tests", "__pycache__", ".local-browsers", "test"}
+            and path.is_dir()
+        ):
+            shutil.rmtree(path)
+        elif path.suffix in {".pyc", ".pyo"} or path.name == "direct_url.json":
+            path.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    import sys
+
+    directory = Path(sys.argv[1])
+    payload(directory / "app")
+    prune(directory)

@@ -140,7 +140,7 @@ def test_record_batch(tmp_path, monkeypatch):
 @pytest.mark.parametrize("valid", [False, True])
 def test_update_verified_only(monkeypatch, tmp_path, valid):
     data = b"test"
-    file = "ZhiKe-x64.msi"
+    file = "ZhiKe-Windows-x64-Setup.exe"
     url = f"https://github.com/{updater.REPO}/releases/download/v2.0.0/{file}"
     release = dict(
         tag_name="v2.0.0",
@@ -169,7 +169,7 @@ def test_update_verified_only(monkeypatch, tmp_path, valid):
     assert updater.check("1.0.0")["file"] == file
     if valid:
         updater.check("1.0.0", "v2.0.0")
-        assert commands[0][:2] == ["msiexec.exe", "/i"]
+        assert commands == [[str(tmp_path / file)]]
     else:
         with pytest.raises(ValueError):
             updater.check("1.0.0", "v2.0.0")
@@ -182,3 +182,66 @@ def test_private_release(monkeypatch):
         updater, "github", lambda *args: b'{"tag_name":"v1.0.0","assets":[]}'
     )
     assert "最新版本" in updater.check("1.0.0")["message"]
+
+
+@pytest.mark.parametrize(
+    "platform,arch,image,name",
+    [
+        ("win32", "AMD64", False, "ZhiKe-Windows-x64-Setup.exe"),
+        ("linux", "x86_64", True, "ZhiKe-Linux-x86_64.AppImage"),
+        ("linux", "x86_64", False, None),
+        ("linux", "aarch64", True, None),
+        ("darwin", "x86_64", True, None),
+    ],
+)
+def test_release_target(monkeypatch, platform, arch, image, name):
+    monkeypatch.setattr(updater.sys, "platform", platform)
+    monkeypatch.setattr(updater.platform, "machine", lambda: arch)
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    if image:
+        monkeypatch.setenv("APPIMAGE", "/tmp/zhike")
+    assert updater.target() == name
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_appimage_sums_and_atomic_update(monkeypatch, tmp_path, valid):
+    file = "ZhiKe-Linux-x86_64.AppImage"
+    dest = tmp_path / "installed.AppImage"
+    dest.write_bytes(b"old")
+    monkeypatch.setenv("APPIMAGE", str(dest))
+    monkeypatch.setattr(updater, "target", lambda: file)
+    base = f"https://github.com/{updater.REPO}/releases/download/v2.0.0/"
+    assets = [
+        dict(name=n, browser_download_url=base + n, size=3)
+        for n in (file, "SHA256SUMS.txt")
+    ]
+    sums = hashlib.sha256(b"new").hexdigest() + "  " + file + "\n"
+    replies = {
+        updater.URL: Reply(payload=dict(tag_name="v2.0.0", assets=assets)),
+        base + file: Reply(data=b"new" if valid else b"bad"),
+        base + "SHA256SUMS.txt": Reply(data=sums.encode()),
+    }
+    monkeypatch.setattr(requests, "get", lambda url, **kwargs: replies[url])
+    assert updater.check("1.0.0")["file"] == file
+    if valid:
+        updater.check("1.0.0", "v2.0.0")
+        assert dest.read_bytes() == b"new"
+        if updater.os.name != "nt":
+            assert dest.stat().st_mode & 0o100
+    else:
+        with pytest.raises(ValueError):
+            updater.check("1.0.0", "v2.0.0")
+        assert dest.read_bytes() == b"old"
+
+
+def test_checksum_manifest_requires_exact_unambiguous_filename(monkeypatch):
+    base = "https://example.invalid/"
+    file = "ZhiKe-Linux-x86_64.AppImage"
+    sums = {"browser_download_url": base + "SHA256SUMS.txt", "id": 123}
+    line = "a" * 64 + "  " + file
+    for text in [line + ".bak", line + "\n" + line]:
+        monkeypatch.setattr(updater, "github", lambda *args: text.encode())
+        with pytest.raises(ValueError):
+            updater.expected_digest({"name": file}, sums, base, True)
+    monkeypatch.setattr(updater, "github", lambda *args: (line + "\r\n").encode())
+    assert updater.expected_digest({"name": file}, sums, base, True) == "a" * 64

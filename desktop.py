@@ -7,6 +7,7 @@ from intelligence import date, now
 
 WIN = sys.platform == "win32"
 WSL = bool(os.getenv("WSL_DISTRO_NAME")) and not WIN
+APP_DIR = Path(__file__).resolve().parent
 URL = "http://127.0.0.1:5178"
 DEFAULT = dict(enabled=False, login=False, minutes=15, hours=48)
 tray = None
@@ -23,12 +24,20 @@ def winpath(path):
 def login(enabled):
     if WIN or WSL:
         target = winpath(Path.cwd() / ("start-wsl.cmd" if WSL else "start.cmd"))
+        args = "--background"
+        if WIN and (APP_DIR / "runtime/pythonw.exe").is_file():
+            target = str(APP_DIR / "runtime/pythonw.exe")
+            args = f'"{APP_DIR / "app.py"}" --background'
         script = """$ErrorActionPreference='Stop';$p=Join-Path ([Environment]::GetFolderPath('Startup')) 'ZhiKeCanvas.lnk';"""
         if enabled:
             script += (
                 "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$l.TargetPath='"
                 + target.replace("'", "''")
-                + "';$l.Arguments='--background';$l.WindowStyle=7;$l.Save()"
+                + "';$l.Arguments='"
+                + args.replace("'", "''")
+                + "';$l.WorkingDirectory='"
+                + str(winpath(Path.cwd())).replace("'", "''")
+                + "';$l.WindowStyle=7;$l.Save()"
             )
         else:
             script += "Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue"
@@ -68,14 +77,16 @@ def login(enabled):
 
 def open_page(updates=False):
     if WIN or WSL:
-        executable = Path.cwd() / "native/windows/ZhiKe.exe"
+        executable = APP_DIR / "native/windows/ZhiKe.exe"
         if not executable.exists():
             raise FileNotFoundError("缺少桌面组件，请运行 scripts/build_native.py")
         args = [str(executable)]
     else:
         args = [
-            sys.executable,
-            str(Path(__file__).resolve().parent / "native/linux_window.py"),
+            "/usr/bin/python3"
+            if Path("/usr/bin/python3").is_file()
+            else sys.executable,
+            str(APP_DIR / "native/linux_window.py"),
         ]
     if updates:
         args.append("--updates")
@@ -94,7 +105,7 @@ def start_tray(callback):
                 "-WindowStyle",
                 "Hidden",
                 "-File",
-                winpath(Path.cwd() / "tray.ps1"),
+                winpath(APP_DIR / "tray.ps1"),
             ],
             stdin=sp.PIPE,
             stdout=sp.PIPE,

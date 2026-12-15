@@ -1,0 +1,138 @@
+name: Desktop release
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-22.04
+    outputs:
+      built: ${{ steps.frontend.outputs.built }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate version
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+      - uses: actions/setup-node@v4
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: 22
+      - id: frontend
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          test -f ../static/dist/index.html
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.frontend.outputs.built == 'true'
+        with:
+          name: web
+          path: static/dist/
+          if-no-files-found: error
+
+  build-windows:
+    needs: build-frontend
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.build-frontend.outputs.built == 'true'
+        with:
+          name: web
+          path: static/dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/build_windows.py
+      - name: Build and test installer
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $nsis /WX /INPUTCHARSET UTF8 "/DVERSION=$(Get-Content VERSION)" scripts/installer.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test_installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: dist/ZhiKe-Windows-x64-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  build-linux:
+    needs: build-frontend
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.build-frontend.outputs.built == 'true'
+        with:
+          name: web
+          path: static/dist
+      - uses: astral-sh/setup-uv@v6
+      - name: Build AppImage
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools python3-gi gir1.2-webkit2-4.1 xvfb xauth
+          export APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime"
+          curl -fL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$APPIMAGE_RUNTIME"
+          bash scripts/build_linux.sh
+      - name: Test Ubuntu runtime and GTK
+        run: |
+          dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run --self-test
+          dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract >/dev/null
+          xvfb-run -a /usr/bin/python3 tests/e2e/linux_shell.py squashfs-root/app
+      - name: Test Fedora runtime and GTK
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo fedora:latest bash -ec '
+            dnf install -y python3-gobject gobject-introspection gtk3 webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth
+            useradd -m student
+            su student -c "dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run --self-test"
+            su student -c "xvfb-run -a python3 tests/e2e/linux_shell.py squashfs-root/app"
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: dist/ZhiKe-Linux-x86_64.AppImage
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    runs-on: ubuntu-22.04
+    needs: [build-windows, build-linux]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum ZhiKe-Windows-x64-Setup.exe ZhiKe-Linux-x86_64.AppImage > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist/ZhiKe-Windows-x64-Setup.exe
+            dist/ZhiKe-Linux-x86_64.AppImage
+            dist/SHA256SUMS.txt
+          body: |
+            精简桌面运行时，支持下载校验和应用内升级。
+            - Windows x64：运行 Setup.exe 安装或升级。
+            - Linux x86-64：为 AppImage 添加执行权限后运行。

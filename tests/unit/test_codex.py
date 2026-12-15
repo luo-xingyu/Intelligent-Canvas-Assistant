@@ -51,3 +51,9 @@ def test_read_only_question(tmp_path, monkeypatch):
     refs = [dict(name="通知", location="公告", text="材料" * 900)]
     assert bridge.answer("截止时间？", refs, "demo") == "明天 [1]"
     assert not folders[0].exists() and "demo" not in bridge.running
+
+
+def test_windowless_backend_starts_mcp_with_standard_streams(monkeypatch, tmp_path):
+    monkeypatch.delenv("ZHIKE_START", raising=False)
+    monkeypatch.setattr(bridge.sys, "executable", str(tmp_path / "pythonw.exe"))
+    assert bridge.server()["command"] == str(tmp_path / "python.exe")

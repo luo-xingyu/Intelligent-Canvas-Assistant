@@ -409,7 +409,7 @@ async function checkRelease(manual = false) {
     localStorage.lastUpdate = Date.now();
     if (r.newer || manual)
       modal(
-        `<h2>${esc(r.message)}</h2>${r.file?`<p>${esc(r.file)} · 下载安装前请保存工作。安装包将与 GitHub 发布摘要核对。</p><button class="primary" onclick="installRelease('${r.version}',this)">下载并安装</button> `:""}<a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases" target="_blank">查看发行版 ↗</a>　<button onclick="closeBox()">关闭</button>`,
+        `<h2>${esc(r.message)}</h2>${r.file?`<p>${esc(r.file)} · 下载安装前请保存工作。安装包将与 GitHub 发布摘要核对。</p><button class="primary" onclick="installRelease('${r.version}',this)">下载并安装</button> `:""}<a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases" target="_blank">前往 GitHub Releases 手动下载 ↗</a>　<button onclick="closeBox()">关闭</button>`,
       );
   } catch (e) {
     if (manual) tell(e.message || "无法检查更新，请稍后重试");

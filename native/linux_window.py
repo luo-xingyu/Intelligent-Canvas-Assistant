@@ -1,240 +1,183 @@
-"""Linux desktop shell. Campus websites use a separate, persistent web profile."""
+"""GTK shell. Run with system Python so GI matches the host WebKit ABI."""
 
 import base64
+import json
+import logging
+import os
+from pathlib import Path
 import re
 import sys
 import tempfile
-from pathlib import Path
-
-import requests
-from PySide6.QtCore import QUrl, QTimer, Qt, QThread, Signal
-from PySide6.QtWidgets import (
-    QApplication,
-    QMainWindow,
-    QMessageBox,
-    QFileDialog,
-    QLabel,
-)
-from PySide6.QtWebEngineCore import (
-    QWebEnginePage,
-    QWebEngineScript,
-    QWebEngineProfile,
-    QWebEngineSettings,
-)
-from PySide6.QtWebEngineWidgets import QWebEngineView
+import threading
+from urllib.request import ProxyHandler, Request, build_opener
+import webbrowser
 
 LOCAL = "http://127.0.0.1:5178"
 PAN = "https://pan.sjtu.edu.cn"
 CANVAS = "https://oc.sjtu.edu.cn"
-windows = set()
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def post(action, **data):
-    session = requests.Session()
-    session.trust_env = False
-    r = session.post(
+    req = Request(
         LOCAL + "/api/" + action,
-        json=data,
-        headers={"X-Canvas": "local"},
-        timeout=180,
-        allow_redirects=False,
+        json.dumps(data).encode(),
+        {"Content-Type": "application/json", "X-Canvas": "local"},
     )
-    r.raise_for_status()
-    return r
+    return build_opener(ProxyHandler({})).open(req, timeout=180)
 
 
-class FileLoader(QThread):
-    ready = Signal(str)
+def destination(route):
+    video = re.fullmatch(r"/native/video/(\d+)/(\d+)", route)
+    upload = re.fullmatch(r"/native/upload/(f\d+(?:-\d+)?|[a-f0-9]{24})", route)
+    if video:
+        return f"{CANVAS}/courses/{video[1]}/external_tools/{video[2]}", None
+    if route == "/native/recordings":
+        return (
+            CANVAS + "/accounts/1/external_tools/3136?launch_type=global_navigation",
+            None,
+        )
+    if route == "/native/pan" or upload:
+        return PAN + "/", upload[1] if upload else None
+    raise ValueError("未知校园入口")
 
-    def __init__(self, key):
-        super().__init__()
-        self.key = key
-        self.temp = tempfile.TemporaryDirectory(prefix="zhike-")
 
-    def run(self):
+def prepare_upload(key, folder):
+    with post("cloudFile", key=key) as response:
+        name = base64.b64decode(response.headers["X-ZhiKe-Name"]).decode()
+        if Path(name).name != name or name in ("", ".", ".."):
+            raise ValueError("文件名无效")
+        path = Path(folder) / name
+        path.write_bytes(response.read())
+        return path
+
+
+def launch(window, route):
+    if route in ("/native/local", "/native/cloud"):
+        paths = window.create_file_dialog(webview.FileDialog.FOLDER)
+        if paths:
+            value = base64.b64encode(str(paths[0]).encode()).decode()
+            window.evaluate_js(f"setDirectory('{route[8:]}','{value}')")
+        return
+    try:
+        url, key = destination(route)
+    except ValueError:
+        return
+    temp = None
+    path = None
+    if key:
+        temp = tempfile.TemporaryDirectory(prefix="zhike-")
         try:
-            response = post("cloudFile", key=self.key)
-            name = base64.b64decode(response.headers["X-ZhiKe-Name"]).decode()
-            if Path(name).name != name or name in ("", ".", ".."):
-                raise ValueError()
-            file = Path(self.temp.name) / name
-            file.write_bytes(response.content)
-            self.ready.emit(str(file))
-        except (requests.RequestException, ValueError, OSError, KeyError):
-            self.ready.emit("")
-
-
-def is_pan(url):
-    return (
-        url.scheme() == "https"
-        and url.host() == "pan.sjtu.edu.cn"
-        and url.port(443) == 443
-    )
-
-
-class Page(QWebEnginePage):
-    def __init__(self, owner):
-        super().__init__(local_profile if owner.home else campus_profile, owner)
-        self.owner = owner
-
-    def acceptNavigationRequest(self, url, kind, main):
-        if not main:
-            return True
-        if self.owner.home:
-            if url.toString().startswith(LOCAL + "/native/"):
-                path = url.path()
-                if path in ("/native/local", "/native/cloud"):
-                    QTimer.singleShot(0, lambda: self.directory(path[8:]))
-                else:
-                    QTimer.singleShot(0, lambda: launch(path))
-                return False
-            if url.toString().startswith(LOCAL + "/"):
-                return True
-            if url.scheme() == "https":
-                QTimer.singleShot(0, lambda: Window(url.toString()))
-            return False
-        return url.scheme() in ("https", "about", "blob")
-
-    def directory(self, key):
-        path = QFileDialog.getExistingDirectory(self.owner, "选择课程资料目录")
-        if path:
-            value = base64.b64encode(path.encode()).decode()
-            self.runJavaScript(f"setDirectory('{key}','{value}')")
-
-    def createWindow(self, kind):
-        return Window("").page
-
-    def chooseFiles(self, mode, old, types):
-        win = self.owner
-        if (
-            win.path
-            and is_pan(self.url())
-            and mode
-            in (
-                self.FileSelectionMode.FileSelectOpen,
-                self.FileSelectionMode.FileSelectOpenMultiple,
-            )
-        ):
-            if (
-                QMessageBox.question(
-                    win,
-                    "交大云盘",
-                    "使用 " + Path(win.path).name + " 上传到当前云盘目录？",
-                )
-                == QMessageBox.Yes
-            ):
-                path = win.path
-                win.path = None
-                win.label.setText("请在云盘传输列表中查看上传结果")
-                return [path]
-            return []
-        return super().chooseFiles(mode, old, types)
-
-
-def download(item):
-    path, _ = QFileDialog.getSaveFileName(None, "保存文件", item.downloadFileName())
-    if path:
-        item.setDownloadDirectory(str(Path(path).parent))
-        item.setDownloadFileName(Path(path).name)
-        item.accept()
-    else:
-        item.cancel()
-
-
-class Window(QMainWindow):
-    def __init__(self, url, home=False, key=None):
-        super().__init__()
-        windows.add(self)
-        self.home = home
-        self.path = None
-        self.loader = None
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(1280, 850)
-        self.setWindowTitle("知课 · Canvas 助手" if home else "知课 · 校园服务")
-        self.view = QWebEngineView(self)
-        self.page = Page(self)
-        self.view.setPage(self.page)
-        self.setCentralWidget(self.view)
-        self.page.settings().setAttribute(
-            QWebEngineSettings.FullScreenSupportEnabled, True
-        )
-        self.page.settings().setAttribute(QWebEngineSettings.PdfViewerEnabled, True)
-        self.page.fullScreenRequested.connect(self.fullscreen)
-        if not home:
-            script = QWebEngineScript()
-            script.setName("lecture-notes")
-            script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
-            script.setRunsOnSubFrames(True)
-            script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
-            script.setSourceCode((Path(__file__).parent / "windows/lecture.js").read_text("utf8"))
-            self.page.scripts().insert(script)
-            self.bar = self.addToolBar("校园服务")
-            self.bar.addAction("返回", self.view.back)
-            self.bar.addAction("刷新", self.view.reload)
-            self.label = QLabel("正在准备文件…" if key else "请通过学校页面登录")
-            self.bar.addWidget(self.label)
-            if key:
-                self.loader = FileLoader(key)
-                self.loader.ready.connect(self.prepared)
-                self.loader.start()
-        if url:
-            self.view.load(QUrl(url))
-        self.show()
-
-    def prepared(self, path):
-        self.path = path
-        self.label.setText(
-            "进入目标文件夹，点击云盘「上传文件」选择 " + Path(path).name
-            if path
-            else "读取文件失败，请检查资料权限"
-        )
-
-    def fullscreen(self, req):
-        req.accept()
-        if not self.home:
-            self.bar.setVisible(not req.toggleOn())
-        if req.toggleOn():
-            self.showFullScreen()
-        else:
-            self.showNormal()
-
-    def closeEvent(self, event):
-        if self.loader and self.loader.isRunning():
-            event.ignore()
-            self.hide()
-            if not getattr(self, "waiting", False):
-                self.waiting = True
-                self.loader.finished.connect(self.close)
+            path = prepare_upload(key, temp.name)
+        except (OSError, ValueError, KeyError):
+            temp.cleanup()
+            window.evaluate_js("tell('文件准备失败，请检查课程权限')")
             return
-        if self.loader:
-            self.loader.temp.cleanup()
-        windows.discard(self)
-        super().closeEvent(event)
+    child = webview.create_window("知课 · 校园服务", url, width=1180, height=820)
+    if temp:
+        child.events.closed += temp.cleanup
+
+    def bind():
+        nonlocal path
+        view = gtk_backend.BrowserView.instances.get(child.uid)
+        if not view:
+            return False
+
+        def choose(widget, request):
+            nonlocal path
+            if not path or not (widget.get_uri() or "").startswith(PAN + "/"):
+                return False
+            dialog = Gtk.MessageDialog(
+                transient_for=child.native,
+                modal=True,
+                buttons=Gtk.ButtonsType.YES_NO,
+                text=f"上传 {path.name} 到当前云盘目录？",
+            )
+            answer = dialog.run()
+            dialog.destroy()
+            if answer == Gtk.ResponseType.YES:
+                request.select_files([str(path)])
+                path = None
+            else:
+                request.cancel()
+            return True
+
+        if path:
+            view.webview.connect("run-file-chooser", choose)
+        script = (ROOT / "native/windows/lecture.js").read_text("utf8")
+        view.manager.add_script(
+            WebKit2.UserScript.new(
+                script,
+                WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                WebKit2.UserScriptInjectionTime.END,
+                None,
+                None,
+            )
+        )
+        view.webview.run_javascript(script, None, None, None)
+        return False
+
+    GLib.idle_add(bind)
 
 
-def launch(path):
-    m = re.fullmatch(r"/native/video/(\d+)/(\d+)", path)
-    upload = re.fullmatch(r"/native/upload/(f\d+(?:-\d+)?|[a-f0-9]{24})", path)
-    if m:
-        Window(f"{CANVAS}/courses/{m[1]}/external_tools/{m[2]}")
-    elif path == "/native/recordings":
-        Window(CANVAS + "/accounts/1/external_tools/3136?launch_type=global_navigation")
-    elif path == "/native/pan" or upload:
-        Window(PAN + "/", key=upload[1] if upload else None)
+def connect(window):
+    view = gtk_backend.BrowserView.instances[window.uid].webview
+
+    def intercept(widget, decision, kind):
+        if kind != WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            return False
+        url = decision.get_navigation_action().get_request().get_uri()
+        if url.startswith(LOCAL + "/native/"):
+            decision.ignore()
+            threading.Thread(
+                target=launch, args=(window, url[len(LOCAL) :]), daemon=True
+            ).start()
+            return True
+        if url.startswith("https://"):
+            decision.ignore()
+            webbrowser.open(url)
+            return True
+        return False
+
+    view.connect("decide-policy", intercept)
+
+
+def main():
+    global webview, gtk_backend, GLib, Gtk, WebKit2
+    cache = (
+        Path(os.getenv("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "zhike"
+    )
+    cache.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=cache / "desktop.log", level=logging.WARNING)
+    # Only pure Python shell dependencies; GI comes from the distribution.
+    for vendor in (ROOT / "gtk", ROOT / ".venv/gtk"):
+        if vendor.is_dir():
+            sys.path.insert(0, str(vendor))
+    try:
+        if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
+            raise RuntimeError("没有可用图形会话")
+        import webview
+        from webview.platforms import gtk as gtk_backend
+        from gi.repository import GLib, Gtk, WebKit2
+
+        if not Gtk.init_check()[0]:
+            raise RuntimeError("GTK 无法连接显示器")
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        url = LOCAL + "/?desktop=1" + ("#updates" if "--updates" in sys.argv else "")
+        window = webview.create_window("知课", url, width=1280, height=850)
+        window.events.before_show += connect
+        webview.start(
+            gui="gtk", private_mode=False, storage_path=str(cache / "webview")
+        )
+    except Exception:
+        logging.exception("GTK / WebKit2GTK 不可用，使用默认浏览器")
+        webbrowser.open(LOCAL)
+        return
+    try:
+        post("windowClosed").close()
+    except OSError:
+        logging.exception("关闭通知失败")
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    app.setApplicationName("ZhiKe")
-    local_profile = QWebEngineProfile("assistant", app)
-    campus_profile = QWebEngineProfile("campus", app)
-    for profile in (local_profile, campus_profile):
-        profile.downloadRequested.connect(download)
-    Window(
-        LOCAL + "/?desktop=1" + ("#updates" if "--updates" in sys.argv else ""), True
-    )
-    app.exec()
-    try:
-        post("windowClosed")
-    except requests.RequestException:
-        pass
+    main()

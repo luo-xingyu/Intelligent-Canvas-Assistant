@@ -1,122 +1,75 @@
 Unicode True
-; makensis starts in the directory containing this script.
 !cd ".."
-!define /file VERSION "VERSION"
+!include "MUI2.nsh"
+!ifndef VERSION
+!error "Pass /DVERSION=<version> from VERSION"
+!endif
+Name "知课"
+OutFile "dist/ZhiKe-Windows-x64-Setup.exe"
+InstallDir "$LOCALAPPDATA\ZhiKe"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "ZhiKe"
 VIAddVersionKey "LegalCopyright" "ZhiKe contributors"
-SetCompressor /SOLID lzma
-Name "ZhiKe Canvas Assistant"
-OutFile "dist/ZhiKe-Setup.exe"
-InstallDir "$LOCALAPPDATA\ZhiKeCanvas"
-RequestExecutionLevel user
-Page instfiles
-Section
+!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhiKe"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+Section "ZhiKe"
+ SetShellVarContext current
  SetOutPath "$INSTDIR"
- File "school.py" "downloads.py" "updater.py" "codex_bridge.py" "student.py" "reader.py" "connections.py" "app.py" "canvas.py" "connector.py" "desktop.py" "documents.py" "filters.py" "guidance.py" "intelligence.py" "retrieval.py" "service.py" "setup_rag.py" "skills.py" "workflows.py"
- File "VERSION" ".env.example" "requirements.txt" "README.md" "start.cmd" "start-wsl.cmd" "start.sh" "tray.ps1"
- SetOutPath "$INSTDIR\native\windows"
- File "native/windows/*"
- SetOutPath "$INSTDIR\static"
- File /r "static/*"
+ ; Extract first; never remove the working installation on a failed upgrade.
+ SetOutPath "$INSTDIR\program.new"
+ File /r "build/windows/*"
  SetOutPath "$INSTDIR"
- IfSilent +2
- CreateShortcut "$SMPROGRAMS\ZhiKe Canvas.lnk" "$INSTDIR\start.cmd"
+ IfFileExists "$INSTDIR\program\VERSION" 0 activate
+ ClearErrors
+ Rename "$INSTDIR\program" "$INSTDIR\program.old"
+ IfErrors busy
+ activate:
+ ClearErrors
+ Rename "$INSTDIR\program.new" "$INSTDIR\program"
+ IfErrors rollback
+ RMDir /r "$INSTDIR\program.old"
+ Goto shortcuts
+ rollback:
+ Rename "$INSTDIR\program.old" "$INSTDIR\program"
+ busy:
+ RMDir /r "$INSTDIR\program.new"
+ MessageBox MB_OK "请退出知课和后台服务后重新安装。" /SD IDOK
+ Abort
+ shortcuts:
+ SetOverwrite off
+ File /oname=.env ".env.example"
+ SetOverwrite on
  WriteUninstaller "$INSTDIR\Uninstall.exe"
+ CreateShortcut "$DESKTOP\知课.lnk" "$INSTDIR\program\runtime\pythonw.exe" '"$INSTDIR\program\app.py" --open' "$INSTDIR\program\native\windows\ZhiKe.exe"
+ CreateShortcut "$SMPROGRAMS\知课.lnk" "$INSTDIR\program\runtime\pythonw.exe" '"$INSTDIR\program\app.py" --open' "$INSTDIR\program\native\windows\ZhiKe.exe"
+ WriteRegStr HKCU "${REGKEY}" "DisplayName" "知课 (ZhiKe)"
+ WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
+ WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
+ WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\program\native\windows\ZhiKe.exe"
+ WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+ WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+ WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
+ WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
 SectionEnd
+
 Section "Uninstall"
- Delete "$INSTDIR\VERSION"
- Delete "$INSTDIR\school.py"
- Delete "$INSTDIR\static\school.js"
- Delete "$INSTDIR\downloads.py"
- Delete "$INSTDIR\updater.py"
- Delete "$INSTDIR\codex_bridge.py"
- Delete "$INSTDIR\static\codex.js"
- Delete "$INSTDIR\native\windows\lecture.js"
- Delete "$INSTDIR\student.py"
- Delete "$INSTDIR\reader.py"
- Delete "$INSTDIR\static\app.js"
- Delete "$INSTDIR\static\campus.js"
- Delete "$INSTDIR\static\companion.js"
- Delete "$INSTDIR\static\files.js"
- Delete "$INSTDIR\static\icons.js"
- Delete "$INSTDIR\static\index.html"
- Delete "$INSTDIR\static\LUCIDE-LICENSE.txt"
- Delete "$INSTDIR\static\mentor.js"
- Delete "$INSTDIR\static\settings.js"
- Delete "$INSTDIR\static\student.css"
- Delete "$INSTDIR\static\study.js"
- Delete "$INSTDIR\static\style.css"
- Delete "$INSTDIR\static\tasks.js"
- Delete "$INSTDIR\static\zhike.svg"
- Delete "$INSTDIR\static\math\auto-render.min.js"
- Delete "$INSTDIR\static\math\katex.min.css"
- Delete "$INSTDIR\static\math\katex.min.js"
- Delete "$INSTDIR\static\math\LICENSE"
- Delete "$INSTDIR\static\math\fonts\KaTeX_AMS-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Caligraphic-Bold.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Caligraphic-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Fraktur-Bold.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Fraktur-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Main-Bold.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Main-BoldItalic.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Main-Italic.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Main-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Math-BoldItalic.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Math-Italic.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_SansSerif-Bold.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_SansSerif-Italic.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_SansSerif-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Script-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Size1-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Size2-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Size3-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Size4-Regular.woff2"
- Delete "$INSTDIR\static\math\fonts\KaTeX_Typewriter-Regular.woff2"
- RMDir "$INSTDIR\static\math\fonts"
- RMDir "$INSTDIR\static\math"
- Delete "$INSTDIR\connections.py"
- Delete "$INSTDIR\static\settings.js"
- Delete "$SMPROGRAMS\ZhiKe Canvas.lnk"
+ SetShellVarContext current
+ Delete "$DESKTOP\知课.lnk"
+ Delete "$SMPROGRAMS\知课.lnk"
  Delete "$SMSTARTUP\ZhiKeCanvas.lnk"
- Delete "$INSTDIR\app.py"
- Delete "$INSTDIR\canvas.py"
- Delete "$INSTDIR\connector.py"
- Delete "$INSTDIR\desktop.py"
- Delete "$INSTDIR\documents.py"
- Delete "$INSTDIR\filters.py"
- Delete "$INSTDIR\guidance.py"
- Delete "$INSTDIR\intelligence.py"
- Delete "$INSTDIR\retrieval.py"
- Delete "$INSTDIR\service.py"
- Delete "$INSTDIR\setup_rag.py"
- Delete "$INSTDIR\skills.py"
- Delete "$INSTDIR\workflows.py"
- Delete "$INSTDIR\.env.example"
- Delete "$INSTDIR\requirements.txt"
- Delete "$INSTDIR\README.md"
- Delete "$INSTDIR\start.cmd"
- Delete "$INSTDIR\start-wsl.cmd"
- Delete "$INSTDIR\start.sh"
- Delete "$INSTDIR\tray.ps1"
- Delete "$INSTDIR\static\campus.js"
- Delete "$INSTDIR\static\app.js"
- Delete "$INSTDIR\static\companion.js"
- Delete "$INSTDIR\static\index.html"
- Delete "$INSTDIR\static\style.css"
- Delete "$INSTDIR\static\tasks.js"
- Delete "$INSTDIR\native\windows\handoff.js"
- Delete "$INSTDIR\native\windows\LICENSE.txt"
- Delete "$INSTDIR\native\windows\Microsoft.Web.WebView2.Core.dll"
- Delete "$INSTDIR\native\windows\Microsoft.Web.WebView2.WinForms.dll"
- Delete "$INSTDIR\native\windows\NOTICE.txt"
- Delete "$INSTDIR\native\windows\WebView2Loader.dll"
- Delete "$INSTDIR\native\windows\ZhiKe.exe"
- RMDir "$INSTDIR\native\windows"
- RMDir "$INSTDIR\native"
- RMDir "$INSTDIR\static"
+ DeleteRegKey HKCU "${REGKEY}"
+ RMDir /r "$INSTDIR\program"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
 SectionEnd

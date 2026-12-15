@@ -25,8 +25,11 @@ def server():
     # AppImage mount points disappear after exit. Register the stable launcher.
     if os.getenv("ZHIKE_START"):
         return {"command": os.environ["ZHIKE_START"], "args": ["--mcp"]}
+    python = Path(sys.executable)
+    if python.name.lower() == "pythonw.exe":
+        python = python.with_name("python.exe")
     return {
-        "command": sys.executable,
+        "command": str(python),
         "args": [str(Path(__file__).resolve().with_name("connector.py"))],
     }
 

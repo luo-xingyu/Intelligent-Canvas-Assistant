@@ -1,7 +1,6 @@
 # 本地开发
 
 ## 环境
-
 在仓库根目录使用 Python 3.12 建立虚拟环境。以下命令使用 Bash；
 Windows 可用 PowerShell，并将激活命令换成 `.venv\Scripts\Activate.ps1`。
 
@@ -13,7 +12,6 @@ python -m playwright install chromium
 ```
 
 ## 启动
-
 ```sh
 python app.py
 ```
@@ -24,10 +22,11 @@ Flask 同时提供 API 和静态前端。访问 http://127.0.0.1:5178，
 桌面启动：Windows 运行 `start.cmd`，Linux 或 WSL 运行 `sh start.sh`。
 Windows 和 WSL 需要 .NET Framework x64 编译器及 WebView2 Runtime。
 首次构建自动从 NuGet 获取 SDK；WSL 需要启用 Windows 互操作。
-原生 Linux 启动脚本会安装 PySide6，需要图形桌面。
+原生 Linux 的启动脚本安装 pywebview。桌面窗口使用系统 Python、PyGObject、
+GTK 3 和 WebKit2GTK 4.1（兼容 4.0）。未安装时使用默认浏览器，
+诊断信息保存在 `$XDG_DATA_HOME/zhike/desktop.log`（默认 `~/.local/share`）。
 
 ## 测试
-
 ```sh
 python -m pytest
 python tests/e2e/smoke_server.py
@@ -43,13 +42,19 @@ python tests/e2e/browser_codex.py
 其他单项脚本位于 `tests/e2e/browser_*.py`。仅在 5181 端口运行隔离演示服务。
 
 ## 打包
-
 版本取自根目录 `VERSION`，产物写入 `dist/`。
 
-- Windows / WSL：`python scripts/build_native.py` 编译桌面壳。
-- Windows：安装 NSIS 3，创建 `dist/`，编译桌面壳后运行 `makensis scripts/installer.nsi`。
-- Windows 自带运行时构建：用 Python 3.12 x64 创建干净的 `.winenv`，
-  仅安装 `requirements.txt`。将匹配的官方 Windows embeddable ZIP 放在
-  `data/build/python.zip`，执行 `.winenv\Scripts\python.exe scripts\build_windows.py`。
-- Linux x86-64：安装 uv、mksquashfs 和 nfpm，设置 `APPIMAGE_RUNTIME`
-  为 type-2 runtime 绝对路径，执行 `bash scripts/build_linux.sh`。
+Windows x64：安装 Python 3.12 和 NSIS 3，在 PowerShell 中执行：
+
+```powershell
+python scripts/build_windows.py
+makensis "/DVERSION=$(Get-Content VERSION)" scripts/installer.nsi
+```
+
+Linux x86-64：在 Ubuntu 22.04 安装 uv、binutils 和 squashfs-tools。
+将 AppImage 官方 type-2 runtime 的绝对路径赋给 `APPIMAGE_RUNTIME`，
+执行 `bash scripts/build_linux.sh`，再运行 `dist/ZhiKe-Linux-x86_64.AppImage --self-test`。
+无 FUSE 时在参数前加 `--appimage-extract-and-run`。
+
+GitHub Actions 手动运行仅构建、验收并生成 SHA256SUMS.txt。
+推送与 VERSION 一致的 vX.Y.Z 标签才会发布两个安装包和校验清单。
