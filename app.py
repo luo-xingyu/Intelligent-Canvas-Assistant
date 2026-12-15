@@ -2,7 +2,7 @@ from flask import Response, Flask, request, jsonify, send_file, abort
 from io import BytesIO
 from threading import RLock
 from copy import copy
-import json
+import json, base64
 from service import Service, uid
 from intelligence import check, search
 from documents import render
@@ -12,12 +12,85 @@ import zipfile
 from pathlib import Path
 import requests
 
+import connections, student, reader
+import desktop, workflows, re, time, threading, subprocess
+
 app = Flask(__name__)
 app.config.update(
     MAX_CONTENT_LENGTH=50 * 1024 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
 )
 s = None
 lock = RLock()
+
+
+server = None
+
+
+def command(action):
+    if action == "open":
+        desktop.open_page(True)
+    elif action == "exit" and server:
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    elif action == "snooze" and s:
+        with lock:
+            desktop.snooze(s)
+
+
+def clock_worker():
+    # Network sync and model calls can hold the writer lock for minutes.
+    while True:
+        if s is not None:
+            try:
+                desktop.remind_todos(s, command, lock)
+            except OSError:
+                app.logger.warning("无法保存待办提醒状态")
+        time.sleep(3)
+
+
+def worker():
+    global s
+    while True:
+        delay = 5
+        try:
+            with lock:
+                if s is None:
+                    obj = Service()
+                    obj.sync()
+                    obj.s.pop("nextSync", None)
+                    s = obj
+                desktop.tick(s, command)
+                workflows.schedule(s)
+                job = next(
+                    (
+                        j
+                        for j in s.s.get("jobs", {}).values()
+                        if j["status"] in ("等待", "运行中")
+                    ),
+                    None,
+                )
+                if job:
+                    workflows.advance(s, job)
+                    delay = 0.2
+        except Exception as exc:
+            app.logger.warning("后台任务异常: %s", type(exc).__name__)
+            delay = 60
+        time.sleep(delay)
+
+
+def dashboard(state):
+    return dict(
+        skills=workflows.registry(state),
+        tools=workflows.TOOLS,
+        jobs=list(reversed(list(state.get("jobs", {}).values()))),
+        desktop=state.get("desktop", desktop.DEFAULT),
+        error=state.get("desktopError", ""),
+        snooze=state.get("snooze", ""),
+    )
+
+
+@app.get("/health")
+def health():
+    return jsonify(service="zhike", ready=s is not None)
 
 
 @app.before_request
@@ -41,12 +114,25 @@ def file(id):
             raw = s.file(id)
         except (requests.RequestException, OSError, ValueError):
             abort(502, "文件读取失败，请同步后重试")
+    mime = {
+        ".mp3": "audio/mpeg",
+        ".ogg": "audio/ogg",
+        ".m4a": "audio/mp4",
+        ".wav": "audio/wav",
+        ".mp4": "video/mp4",
+        ".m4v": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".ogv": "video/ogg",
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }.get(Path(f["name"]).suffix.lower(), "application/octet-stream")
     return send_file(
-        BytesIO(raw),
-        download_name=f["name"],
-        mimetype="application/pdf"
-        if f["name"].lower().endswith(".pdf")
-        else "application/octet-stream",
+        BytesIO(raw), download_name=f["name"], mimetype=mime, conditional=True
     )
 
 
@@ -91,6 +177,70 @@ def api(action):
     global s
     try:
         d = request.get_json(silent=True) or {}
+        if action == "gradeGroups" and s:
+            return jsonify(student.grade_groups(s, str(d["cid"])))
+        if action == "agentConfig":
+            return jsonify(student.agent_config())
+        if action == "release":
+            return jsonify(student.releases())
+        if s and action in (
+            "queue",
+            "storage",
+            "calendar",
+            "tutor",
+            "read",
+            "mathText",
+        ):
+            obj = s
+            if action == "queue":
+                return jsonify(student.queue(obj, d))
+            if action == "calendar":
+                return jsonify(student.calendar(obj))
+            if action == "mathText":
+                return jsonify(html=reader.markdown(d["text"][:32000]))
+            if action == "read":
+                f = obj.get(d["id"], "f")
+                try:
+                    return jsonify(
+                        reader.preview(f["name"], obj.file(f["id"]), d.get("member"))
+                    )
+                except (ValueError, PermissionError):
+                    raise
+                except Exception:
+                    raise ValueError("无法解析此文件，请下载原件查看")
+            if action == "storage":
+                with lock:
+                    return jsonify(student.storage(obj, d))
+            return jsonify(student.tutor(obj, d, lock))
+        if action == "connections":
+            if not d:
+                return jsonify(connections.public())
+            values = connections.candidate(d)
+            if d.get("test"):
+                return jsonify(message=connections.probe(values))
+            if values.get("MODE") == "live":
+                connections.probe(values)
+            with lock:
+                connections.save(values)
+                if "MODE" in values:
+                    s = None
+            return jsonify(ok=True)
+        if action == "videoTools":
+            if not s or not s.client:
+                raise ValueError("请先连接 Canvas")
+            return jsonify(s.client.video_tools(str(d["cid"])))
+        if action == "dashboard" and s and s.db.exists():
+            return jsonify(dashboard(json.loads(s.db.read_text("utf8"))))
+        if action == "generate":
+            return jsonify(workflows.generate(d["q"]))
+        if action == "chat" and re.match(
+            r"^(请|帮我|请帮我)?(创建|生成|新建|设计)(一个)?(技能|skill)", d["q"], re.I
+        ):
+            return jsonify(op="skill", draft=workflows.generate(d["q"]), ids=[])
+        if action == "chat" and s and re.match(r"^(运行|执行)(技能)?", d["q"]):
+            name = re.sub(r"^(运行|执行)(技能)?", "", d["q"]).strip(" ：:「」")
+            if name in workflows.registry(s.s):
+                return jsonify(op="run", name=name, ids=[])
         if action in ("chat", "rank", "answer") and d.get("staged"):
             # Service.save atomically replaces this file. A query can read the
             # last completed snapshot even while a large scan holds the writer lock.
@@ -109,12 +259,117 @@ def api(action):
                 )
             if action == "rank":
                 files = [snapshot.get(i, "f") for i in d["ids"]]
-                return jsonify(search(files, d["q"]))
+                return jsonify(search(files, d["q"], root=snapshot.root))
             return jsonify(route(snapshot, d["q"], d["context"], staged=True))
         with lock:
             first = s is None
             if first:
                 s = Service()
+            if action == "windowClosed":
+                keep = s.s.get("desktop", {}).get("enabled") or any(
+                    x["enabled"] and x["minutes"]
+                    for x in s.s.get("skills", {}).values()
+                )
+                response = jsonify(background=bool(keep))
+                if not keep:
+                    response.call_on_close(lambda: command("exit"))
+                return response
+            if action == "cloudFile":
+                key = d["key"]
+                if re.fullmatch(r"f[0-9]+(?:-[0-9]+)?", key):
+                    name = s.get(key, "f")["name"]
+                    content = BytesIO(s.file(key))
+                elif (
+                    re.fullmatch(r"[a-f0-9]{24}", key)
+                    and s.s["pending"].get(key, {}).get("result", {}).get("zip") == key
+                ):
+                    name = "Canvas-" + key[:8] + ".zip"
+                    content = (s.root / (key + ".zip")).resolve()
+                else:
+                    raise PermissionError("请重新选择已授权的资料或已生成的压缩包")
+                response = send_file(
+                    content,
+                    as_attachment=True,
+                    download_name=name,
+                    mimetype="application/octet-stream",
+                    conditional=False,
+                )
+                response.headers["X-ZhiKe-Name"] = base64.b64encode(
+                    name.encode("utf8")
+                ).decode("ascii")
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            if action == "settings":
+                try:
+                    return jsonify(desktop.configure(s, d, command))
+                except subprocess.SubprocessError as exc:
+                    raise ValueError("桌面设置失败，请核对系统权限") from exc
+            if action == "snooze":
+                desktop.snooze(s)
+                return jsonify(ok=True)
+            if action == "exit":
+                response = jsonify(ok=True)
+                response.call_on_close(lambda: command("exit"))
+                return response
+            if action == "skill":
+                workflows.manage(s, d)
+                return jsonify(dashboard(s.s))
+            if action == "run":
+                return jsonify(workflows.enqueue(s, d))
+            if action == "job":
+                j = s.s["jobs"][d["id"]]
+                if d["op"] == "retry" and j["status"] == "失败":
+                    j.update(status="等待", error="")
+                elif d["op"] == "cancel" and j["status"] not in ("完成", "已取消"):
+                    j["status"] = "已取消"
+                    if j.get("token"):
+                        s.s["pending"].pop(j["token"], None)
+                else:
+                    raise ValueError("任务状态已改变，请刷新")
+                s.save()
+                return jsonify(j)
+            if action == "retry":
+                p = s.s["pending"][d["token"]]
+                return jsonify(
+                    s.prepare(p["op"], p["result"]["failedIds"], p["params"])
+                )
+            if action == "dashboard":
+                return jsonify(dashboard(s.s))
+            if action == "filePreview":
+                f = s.get(d["id"], "f")
+                ext = Path(f["name"]).suffix.lower()
+                if ext == ".zip":
+                    with zipfile.ZipFile(BytesIO(s.file(d["id"]))) as z:
+                        return jsonify([["压缩包目录", "\n".join(z.namelist()[:500])]])
+                if ext in (".docx", ".pptx"):
+                    from documents import pages
+                    from itertools import islice
+
+                    return jsonify(list(islice(pages(f["name"], s.file(d["id"])), 300)))
+                if ext in (
+                    ".md",
+                    ".csv",
+                    ".txt",
+                    ".py",
+                    ".js",
+                    ".java",
+                    ".c",
+                    ".cpp",
+                    ".h",
+                    ".json",
+                    ".xml",
+                    ".sql",
+                    ".ipynb",
+                    ".log",
+                    ".ts",
+                    ".html",
+                    ".css",
+                ):
+                    raw = s.file(d["id"])[:512000]
+                    return jsonify(
+                        [["文本预览 · 最多 500 KB", raw.decode("utf-8-sig", "replace")]]
+                    )
+                return jsonify([])
             if action == "manifest":
                 token = d["token"]
                 if s.s["pending"].get(token, {}).get("result", {}).get("zip") != token:
@@ -127,7 +382,7 @@ def api(action):
                     raise ValueError("确认已失效")
                 return jsonify(token=d["token"], preview=p)
             if action == "sync":
-                s.sync(d.get("update"))
+                s.sync(d.get("update"), verify=d.get("verify") is True)
             elif action == "state":
                 if first or not s.items:
                     s.sync()
@@ -158,7 +413,7 @@ def api(action):
                 s.save()
                 return jsonify(**result, draft=draft)
             elif action == "search":
-                return jsonify(search(s.index(d["ids"]), d["q"]))
+                return jsonify(search(s.index(d["ids"]), d["q"], root=s.root))
             elif action == "parts":
                 return jsonify(s.get(d["id"], "f").get("parts", []))
             elif action == "chat":
@@ -167,10 +422,13 @@ def api(action):
                 return jsonify(s.prepare(d["op"], d["ids"], d["params"]))
             elif action == "cancel":
                 if "result" not in s.s["pending"].get(d["token"], {}):
+                    workflows.settle(s, d["token"], "已取消")
                     s.s["pending"].pop(d["token"], None)
                     s.save()
             elif action == "confirm":
-                return jsonify(s.confirm(d["token"], d["preview"]))
+                result = s.confirm(d["token"], d["preview"])
+                workflows.settle(s, d["token"], "完成")
+                return jsonify(result)
             else:
                 raise ValueError("未知操作")
             return jsonify(s.public())
@@ -182,24 +440,37 @@ def api(action):
             + type(e).__name__
             + (str(e.response.status_code) if e.response is not None else "")
         ), 502
-    except (ValueError, KeyError, TypeError, OSError) as e:
+    except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile) as e:
         return jsonify(
             error=str(e) if isinstance(e, ValueError) else "参数缺失或记录不可用"
         ), 400
 
 
 if __name__ == "__main__":
-    import sys, webbrowser
+    import sys
     from werkzeug.serving import make_server
 
+    try:
+        local = requests.Session()
+        local.trust_env = False
+        running = (
+            local.get(desktop.URL + "/health", timeout=1).json().get("service")
+            == "zhike"
+        )
+    except (requests.RequestException, ValueError):
+        running = False
+    if running:
+        if "--open" in sys.argv:
+            desktop.open_page()
+        sys.exit(0)
     server = make_server("127.0.0.1", 5178, app, threaded=True)
-    url = "http://127.0.0.1:5178"
-    print(url, flush=True)
+    if sys.stdout:
+        print(desktop.URL, flush=True)
+    threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=clock_worker, daemon=True).start()
     if "--open" in sys.argv:
-        import subprocess, shutil
-
-        if shutil.which("cmd.exe"):
-            subprocess.Popen(["cmd.exe", "/c", "start", "", url])
-        else:
-            webbrowser.open(url)
-    server.serve_forever()
+        desktop.open_page()
+    try:
+        server.serve_forever()
+    finally:
+        desktop.stop_tray()

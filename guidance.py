@@ -1,14 +1,14 @@
 """Read-only evidence selection and streaming for the conversation."""
 
 import json
-import os
+from connections import model_config
 import requests
 from intelligence import ai, search
 
 
 def evidence(service, ids, question):
     files = [service.get(i, "f") for i in dict.fromkeys(ids)]
-    rows = search(files, question, semantic=False)
+    rows = search(files, question, semantic=False, root=service.root)
     if not rows:
         rows = [
             [f["id"], l, t, 0, ""] for f in files for l, t in f.get("parts", [])[:2]
@@ -35,8 +35,9 @@ def stream_answer(question, refs):
             yield f"〔{i}〕{r['text'][:200]}\n"
         return
     materials = [[i, r["location"], r["text"]] for i, r in enumerate(refs, 1)]
+    base_url, key, model_name = model_config()
     payload = dict(
-        model=os.environ["MODEL"],
+        model=model_name,
         stream=True,
         messages=[
             dict(
@@ -50,8 +51,8 @@ def stream_answer(question, refs):
         ],
     )
     with requests.post(
-        os.environ["API_BASE_URL"].rstrip("/") + "/chat/completions",
-        headers={"Authorization": "Bearer " + os.environ["API_KEY"]},
+        base_url.rstrip("/") + "/chat/completions",
+        headers={"Authorization": "Bearer " + key},
         json=payload,
         stream=True,
         timeout=(10, 90),

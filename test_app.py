@@ -12,6 +12,8 @@ from skills import route
 
 @pytest.fixture
 def s(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG", "basic")
+    monkeypatch.setenv("RERANK", "off")
     monkeypatch.setenv("API_KEY", "")
     monkeypatch.setenv("MODE", "demo")
     obj = Service(tmp_path)
@@ -226,7 +228,7 @@ def test_canvas_http_contract(s, monkeypatch):
             return Response(
                 dict(upload_url="https://upload.test", upload_params={"key": "fixture"})
             )
-        if url.endswith("/files"):
+        if url.endswith(("/files","/folders")):
             return Response([])
         if url.endswith("/self"):
             return Response(dict(submitted_at=None))
@@ -339,9 +341,15 @@ def test_mcp_review(s, monkeypatch):
     import connector, asyncio
 
     monkeypatch.setattr(connector, "call", lambda op, params: post(op, **params).json)
-    assert {"query", "prepare", "read_material"} == {
-        t.name for t in asyncio.run(connector.mcp.list_tools())
-    }
+    assert {
+        "query",
+        "prepare",
+        "read_material",
+        "draft_skill",
+        "run_skill",
+        "list_skills",
+        "task_status",
+    } == {t.name for t in asyncio.run(connector.mcp.list_tools())}
     assert connector.read_material("f0", "第1页")["parts"][0][0] == "第1页"
     assert connector.query("查看最新公告", [])["sources"][0]["id"] == "n0"
     r = connector.prepare(
@@ -377,6 +385,7 @@ def test_attachment_and_posted_fallback(monkeypatch):
                     created_at="2026-10-12T10:00:00Z",
                 )
             ],
+            "folders": [],
             "files": [],
             "modules": [],
             "submissions": [],
@@ -574,6 +583,7 @@ def test_module_and_feedback(s, monkeypatch):
         ],
         "assignments": [dict(id=3, name="报告", submission=dict(grade="A"))],
         "discussion_topics": [],
+            "folders": [],
         "files": [
             dict(id=7, display_name="slides.pdf", url="https://school.test/file")
         ],
@@ -631,3 +641,366 @@ def test_local_metadata_survives_sync(s):
 def test_filename_does_not_flood_results():
     f = dict(id="f0", name="优化讲义.pdf", parts=[["第1页", "甲"], ["第2页", "乙"]])
     assert len(search([f], "优化讲义", semantic=False)) == 1
+
+
+def test_calendar_events_filter(s):
+    from filters import window
+    from intelligence import now
+
+    assert route(s, "明天截止的作业", [])["ids"] == ["a0"]
+    assert route(s, "后天未交作业", [])["ids"] == ["a1"]
+    assert route(s, "未来两天的会议公告", [])["ids"] == []
+    assert route(s, "未来五天的会议公告", [])["ids"] == ["n0"]
+    assert route(s, "最新考试公告", [])["ids"] == []
+    assert route(s, "机器学习第二周讲义", [], staged=True)["ids"] == ["f1"]
+    assert route(s, "人机交互技术讲义", [], staged=True)["ids"] == []
+    assert window("十二月二十一日", now())[0].day == 21
+    assert window("下周三", now())[0].weekday() == 2
+    s.sync(True)
+    assert next(n for n in s.s["news"] if n["id"] == "n0")["changes"]["地点"] == [
+        "东中院 203",
+        "线上会议室",
+    ]
+
+
+def test_rules_range(s):
+    a = dict(
+        due=None, rules=[["篇幅", "5至10字", "说明"], ["章节", "摘要、结论", "说明"]]
+    )
+    assert [x[1] for x in check(a, "a.txt", "摘要与结论".encode())["results"][1:]] == [
+        "通过",
+        "通过",
+    ]
+    assert all(
+        x[1] == "未通过" for x in check(a, "a.txt", "摘要".encode())["results"][1:]
+    )
+
+
+def test_cached_file_verification(s):
+    f = s.items["f4"]
+    old = f["rev"]
+
+    class Fake:
+        def resources(self):
+            return [dict(f["signature"])]
+
+        def download(self, x):
+            return b"replacement"
+
+    s.client = Fake()
+    s.sync(verify=True)
+    assert s.items["f4"]["rev"] != old and s.file("f4") == b"replacement"
+    assert s.index(["f4"])[0]["parts"][0][1] == "replacement"
+
+
+def test_retry_partial_export(s):
+    (s.root / s.items["f1"]["rev"]).unlink()
+    response = s.confirm(**s.prepare("download", ["f0", "f1"], dict(folder="资料")))
+    retry = post("retry", token=response["zip"]).json
+    assert retry["preview"]["ids"] == ["f1"]
+    assert post("cancel", token=retry["token"]).status_code == 200
+
+
+def test_skill_controls(s):
+    import workflows
+
+    draft = post(
+        "chat", q="创建技能「周报」：查未交作业，再查最新公告", context=[], staged=True
+    ).json["draft"]
+    assert draft["name"] == "周报" and not s.s.get("skills")
+    assert post("skill", **draft, enabled=True, minutes=15).status_code == 200
+    assert post("skill", name="攻击", plan="提交 作业", enabled=True).status_code == 400
+    assert (
+        post(
+            "skill", name="写入", plan="公告 最新\n待办", enabled=True, minutes=15
+        ).status_code
+        == 400
+    )
+    s.s["skills"]["周报"]["next"] = "2000-01-01T00:00:00Z"
+    workflows.schedule(s)
+    job = next(iter(s.s["jobs"].values()))
+    workflows.advance(s, job)
+    restarted = Service(s.root)
+    j = restarted.s["jobs"][job["id"]]
+    workflows.advance(restarted, j)
+    assert j["status"] == "完成" and len(j["log"]) == 2
+    assert post("skill", **draft, enabled=False).status_code == 200
+    assert post("run", name="周报").status_code == 400
+    assert "周报" not in post("skill", name="周报", delete=True).json["skills"]
+
+
+def test_job_recovery(s, monkeypatch):
+    import workflows
+
+    j = workflows.enqueue(s, dict(name="会议提醒"))
+    workflows.advance(s, j)
+    place = s.items["n0"].pop("place")
+    workflows.advance(s, j)
+    assert j["status"] == "失败" and len(j["log"]) == 1
+    s.items["n0"]["place"] = place
+    post("job", id=j["id"], op="retry")
+    workflows.advance(s, j)
+    assert j["status"] == "待确认" and not s.s["todos"]
+    preview = post("preview", token=j["token"]).json
+    assert post("confirm", **preview).status_code == 200
+    assert j["status"] == "完成" and len(s.s["todos"]) == 1
+
+
+def test_notify_snooze(s, monkeypatch):
+    import desktop
+
+    sent = []
+    monkeypatch.setattr(desktop, "start_tray", lambda cb: None)
+    monkeypatch.setattr(desktop, "notify", sent.append)
+    desktop.tick(s, None)
+    assert not sent
+    desktop.configure(s, dict(enabled=True, login=False, minutes=5, hours=48), None)
+    desktop.tick(s, None)
+    s.s.pop("nextSync")
+    desktop.tick(s, None)
+    assert len(sent) == 1
+    desktop.snooze(s)
+    s.sync(True)
+    s.s.pop("nextSync")
+    desktop.tick(s, None)
+    assert len(sent) == 1
+    s.s.pop("snooze")
+    s.s.pop("nextSync")
+    desktop.tick(s, None)
+    assert len(sent) == 2 and "2 条" in sent[-1]
+
+
+def test_linux_login(tmp_path, monkeypatch):
+    import desktop
+
+    monkeypatch.setattr(desktop, "WIN", False)
+    monkeypatch.setattr(desktop, "WSL", False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    desktop.login(True)
+    entry = tmp_path / "autostart/zhike-canvas.desktop"
+    assert "--background" in entry.read_text("utf8")
+    desktop.login(False)
+    assert not entry.exists()
+
+
+def test_duplicate_confirmation_after_interruption(s, monkeypatch):
+    class Fake:
+        writes = 0
+
+        def submission(self, a):
+            return dict(submitted_at=None)
+
+        def submit(self, *args):
+            self.writes += 1
+            raise requests.Timeout()
+
+    s.client = Fake()
+    monkeypatch.setenv("ALLOW_SUBMIT", "true")
+    s.items["a0"]["types"] = ["online_upload"]
+    first = draft()
+    assert post("confirm", **first).status_code == 502
+    second = draft()
+    (s.root / second["preview"]["params"]["version"]).write_bytes(
+        (s.root / first["preview"]["params"]["version"]).read_bytes()
+    )
+    assert post("confirm", **second).status_code == 400 and s.client.writes == 1
+
+
+def test_embedded_image_ocr(monkeypatch):
+    monkeypatch.setenv("OCR_IMAGES", "true")
+    image = (
+        pdf.open(stream=render("Image 2026"), filetype="pdf")[0]
+        .get_pixmap(matrix=pdf.Matrix(2, 2))
+        .tobytes()
+    )
+    d = Document()
+    d.add_paragraph("正文")
+    d.add_picture(BytesIO(image))
+    buf = BytesIO()
+    d.save(buf)
+    assert any(
+        "2026" in t and loc.startswith("插图")
+        for loc, t in parse("embedded.docx", buf.getvalue())
+    )
+
+
+def test_student_description():
+    from canvas import description
+
+    html = description(
+        '<p onclick="bad()"><b>必交</b><br>第二行</p><script>bad()</script><a href="javascript:bad()">危险</a><ol><li>清单</li></ol>',
+        "https://canvas.test",
+    )
+    assert "<b>必交</b><br>第二行" in html and "<li>清单</li>" in html
+    assert "bad" not in html and "javascript" not in html
+
+
+def test_model_step_arguments(s, monkeypatch):
+    import workflows
+
+    monkeypatch.setattr(workflows, "ai", lambda: True)
+    monkeypatch.setattr(
+        workflows,
+        "model",
+        lambda *a: {
+            "name": "查作业公告",
+            "plan": "作业 未来三天 未交\n要求 上一步作业\n公告 最新",
+        },
+    )
+    assert workflows.generate("帮我查")["plan"] == "作业 未来三天 未交\n要求\n公告 最新"
+
+
+def test_pending_todo_reminder(s, monkeypatch):
+    import desktop
+    from intelligence import now
+    from datetime import timedelta
+
+    clock = now().replace(hour=14, minute=44, second=59)
+    at = clock + timedelta(seconds=1)
+    s.s.update(
+        desktop=dict(enabled=True), nextSync=(clock + timedelta(minutes=15)).isoformat()
+    )
+    s.confirm(
+        **s.prepare(
+            "todo",
+            ["n0"],
+            dict(time=at.strftime("%Y-%m-%d %H:%M"), action="开会", place="教室"),
+        )
+    )
+    sent = []
+    monkeypatch.setattr(desktop, "start_tray", lambda cb: None)
+    monkeypatch.setattr(desktop, "notify", sent.append)
+    monkeypatch.setattr(desktop, "now", lambda: clock)
+    desktop.remind_todos(s, None, app.lock)
+    assert not sent
+    clock = at
+    desktop.remind_todos(s, None, app.lock)
+    desktop.remind_todos(Service(s.root), None, app.lock)
+    assert len(sent) == 1 and "14:45" in sent[0]
+
+
+def test_planner_confirm(s, monkeypatch):
+    from canvas import Canvas
+
+    calls = []
+
+    class Response:
+        def json(self):
+            return dict(id=567)
+
+        def raise_for_status(self):
+            return None
+
+    s.client = Canvas.__new__(Canvas)
+    s.items["n0"]["cid"] = 12
+
+    def fake(path, method, **kw):
+        calls.append((path, method, kw.get("json")))
+        return Response()
+
+    monkeypatch.setattr(s.client, "call", fake)
+    params = dict(time="2027-01-01 14:45", place="线上", action="答辩", syncCanvas=True)
+    p = s.prepare("todo", ["n0"], params)
+    assert not calls
+    s.confirm(**p)
+    s.confirm(**p)
+    assert (
+        len(calls) == 1
+        and calls[0][:2] == ("planner_notes", "POST")
+        and calls[0][2]["todo_date"].endswith("+08:00")
+    )
+    s.confirm(**s.prepare("todo", ["n0"], dict(params, time="2027-01-02 14:45")))
+    assert calls[-1][:2] == ("planner_notes/567", "PUT")
+    s.confirm(**s.prepare("delete", ["n0"], {"syncCanvas": True}))
+    assert calls[-1][:2] == ("planner_notes/567", "DELETE")
+
+
+def test_preview_file_authority(s):
+    assert post("filePreview", id="f4").json[0][1] == "章节：实验结果"
+    assert post("filePreview", id="unknown").status_code == 403
+
+
+def test_skill_category_scope(s):
+    import workflows
+
+    j = workflows.enqueue(s, dict(name="课件列表", test=True, plan="资料 课件"))
+    workflows.advance(s, j)
+    assert set(j["ids"]) == {"f0", "f3"}
+
+
+def test_campus_transfer_and_video_range(s, monkeypatch):
+    client = app.app.test_client()
+    headers = {"X-Canvas": "local"}
+    url = "/api/cloudFile"
+    assert client.post(url, json={"key": "f4"}).status_code >= 400
+    for key in ("../.env", "a" * 24, "a1"):
+        assert client.post(url, headers=headers, json={"key": key}).status_code >= 400
+    response = client.post(url, headers=headers, json={"key": "f4"})
+    assert response.data == s.file("f4")
+    assert response.headers["Cache-Control"] == "no-store"
+    s.items["f4"]["name"] = "测试.webm"
+    monkeypatch.setattr(s, "file", lambda key: b"0123456789")
+    video = client.get("/file/f4", headers={"Range": "bytes=3-6"})
+    assert (video.status_code, video.mimetype, video.data) == (206, "video/webm", b"3456")
+
+
+def test_recording_tabs_for_enrolled_courses():
+    from canvas import Canvas
+
+    client = Canvas.__new__(Canvas)
+    client.base = "https://oc.sjtu.edu.cn"
+    client.course_names = {"42": "计算机科学导论"}
+    client.all = lambda path: [
+        dict(id="context_external_tool_8329", label="课堂视频"),
+        dict(id="context_external_tool_18717", label="旧版", hidden=True),
+        dict(id="context_external_tool_12", label="其他"),
+    ]
+    assert client.video_tools("42") == [dict(label="课堂视频", tool="8329")]
+    with pytest.raises(PermissionError):
+        client.video_tools("43")
+
+
+def test_local_connections(s, tmp_path, monkeypatch):
+    import connections
+    from dotenv import dotenv_values
+
+    env = tmp_path / ".env"
+    env.write_text("ALLOW_SUBMIT=false\n# keep\n")
+    monkeypatch.setattr(connections, "ENV", env)
+    for k, v in connections.DEFAULTS.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("CANVAS_TOKEN", "private-test-token")
+    client = app.app.test_client()
+    def post(**body):
+        return client.post("/api/connections", headers={"X-Canvas":"local"}, json=body)
+
+    assert b"private-test-token" not in post().data
+    ai = dict(section="ai", MODEL="qwen", API_BASE_URL="https://example.test/v1")
+    assert post(**ai, API_KEY="test-key").json["ok"]
+    assert post().json["hasKey"] and b"test-key" not in post().data
+    assert post(**dict(ai, API_BASE_URL="https://other.test"), test=True).status_code == 400
+    assert post(**ai, clear=True).json["ok"]
+    assert not post().json["hasKey"]
+    assert dotenv_values(env)["ALLOW_SUBMIT"] == "false"
+    assert "# keep" in env.read_text()
+    canvas = dict(section="canvas", CANVAS_URL="https://oc.sjtu.edu.cn", MODE="live")
+    before = env.read_text()
+    monkeypatch.setattr(requests, "get", lambda *a, **kw: requests.Response())
+    assert post(**canvas, CANVAS_TOKEN="wrong").status_code == 400
+    assert env.read_text() == before and app.s is s
+    r = requests.Response()
+    r.status_code = 200
+    r._content = b'{"id":7,"name":"Tester"}'
+    monkeypatch.setattr(requests, "get", lambda *a, **kw: r)
+    assert "Tester" in post(**canvas,test=True).json["message"]
+    assert env.read_text() == before
+    assert post(**canvas).json["ok"] and app.s is None
+    assert dotenv_values(env)["MODE"] == "live"
+
+
+def test_only_explicit_module_weeks():
+    from canvas import course_week
+
+    assert course_week("第十二周 · 实验内容") == 12
+    assert course_week("Week-08 · 文件") == 8
+    assert course_week("实验 12 · 2026-12-10") == 0

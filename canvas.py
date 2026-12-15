@@ -3,6 +3,69 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 
+def course_week(label):
+    """Only use explicit week names, never infer a week from module position."""
+    match = re.search(
+        r"(?:(?<![A-Za-z])week[ _-]*|(?:^|[^A-Za-z])W\s*)(\d{1,2})(?!\d)|第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*周",
+        label,
+        re.I,
+    )
+    if not match:
+        return 0
+    value = match[1] or match[2]
+    if value.isdigit():
+        return int(value)
+    for n in range(1, 61):
+        tens, ones = divmod(n, 10)
+        digits = " 一二三四五六七八九"
+        prefix = (digits[tens] if tens > 1 else "") + "十" if tens else ""
+        if value == prefix + digits[ones].strip():
+            return n
+    return 0
+
+
+def description(html, base):
+    """Rebuild a small safe subset of Canvas HTML, dropping executable attributes."""
+    from html import escape
+    from bs4 import NavigableString, Comment
+    from urllib.parse import urlsplit
+
+    allowed = set(
+        "p strong b i em u s del ol ul li blockquote pre code h1 h2 h3 h4 h5 h6 table thead tbody tr th td sup sub".split()
+    )
+
+    def emit(node):
+        if isinstance(node, Comment):
+            return ""
+        if isinstance(node, NavigableString):
+            return escape(str(node))
+        tag = node.name
+        if tag in ("script", "style", "iframe", "object", "svg", "math", "template"):
+            return ""
+        if tag in ("br", "hr"):
+            return "<" + tag + ">"
+        body = "".join(emit(child) for child in node.children)
+        if tag == "a":
+            url = urljoin(base + "/", node.get("href") or "")
+            if urlsplit(url).scheme == "https":
+                return (
+                    '<a href="'
+                    + escape(url, quote=True)
+                    + '" target="_blank" rel="noopener noreferrer">'
+                    + body
+                    + "</a>"
+                )
+        if tag == "span" and re.search(
+            r"font-weight:\s*(bold|[6-9]00)", node.get("style", "")
+        ):
+            tag = "strong"
+        if tag == "div":
+            tag = "p"
+        return f"<{tag}>{body}</{tag}>" if tag in allowed else body
+
+    return emit(BeautifulSoup(html or "", "html.parser"))
+
+
 def clean(html):
     return BeautifulSoup(html or "", "html.parser").get_text(" ", strip=True)
 
@@ -47,6 +110,7 @@ class Canvas:
         courses = list(
             self.all("courses", enrollment_state="active", enrollment_type="student")
         )
+        self.course_names = {str(c["id"]): c["name"] for c in courses}
         with ThreadPoolExecutor(max_workers=3) as pool:
             for rows in pool.map(
                 lambda course: list(self.course_resources(course)), courses
@@ -60,6 +124,24 @@ class Canvas:
             if e.response.status_code not in (403, 404):
                 raise
             return []
+
+    def video_tools(self, cid):
+        if self.base != "https://oc.sjtu.edu.cn" or cid not in getattr(
+            self, "course_names", {}
+        ):
+            raise PermissionError("该课程不在当前账号的交大课程中")
+        tools = []
+        for tab in self.all(f"courses/{int(cid)}/tabs"):
+            match = re.fullmatch(r"context_external_tool_(\d+)", tab.get("id", ""))
+            if not match or tab.get("hidden"):
+                continue
+            label = tab.get("label", "")
+            if match[1] not in ("8329", "18717") and not re.search(
+                "课堂视频|课程录播|课程录屏|课堂录播|课程回放", label
+            ):
+                continue
+            tools.append(dict(label=label or "课堂视频", tool=match[1]))
+        return tools
 
     def course_metadata(self, base):
         modules = {}
@@ -117,6 +199,7 @@ class Canvas:
                 due=a.get("due_at"),
                 submitted=s.get("submitted_at"),
                 body=clean(a.get("description")),
+                rich=description(a.get("description"), self.base),
                 attachments=[f"f{cid}-{x}" for x in links],
                 types=a.get("submission_types", []),
                 extensions=a.get("allowed_extensions") or [],
@@ -130,6 +213,10 @@ class Canvas:
                     a["name"],
                     body=grade + ("\n反馈：" + feedback if feedback else ""),
                     feedback=feedback,
+                    score=s.get("score"),
+                    possible=a.get("points_possible"),
+                    late=s.get("late"),
+                    group=a.get("assignment_group_id"),
                 )
                 g.update(
                     version=s.get("graded_at"),
@@ -144,6 +231,10 @@ class Canvas:
                 body=clean(a["message"]),
                 posted=a.get("posted_at") or a.get("created_at"),
             )
+        folders = {
+            f["id"]: f.get("full_name", "").partition("/")[2]
+            for f in self.optional(base + "folders")
+        }
         files = list(self.all(base + "files"))
         for fid in sorted(linked - {str(f["id"]) for f in files}):
             try:
@@ -157,11 +248,6 @@ class Canvas:
             name = f["display_name"].replace("/", "_").replace(chr(92), "_")
             module = " / ".join(modules.get(f["id"], []))
             label = module + " " + name
-            w = re.search(
-                r"(?:week\s*|(?:^|[^A-Za-z])W\s*)(\d{1,2})(?!\d)|第\s*(\d{1,2})\s*周",
-                label,
-                re.I,
-            )
             category = "其他"
             for pattern, kind in [
                 ("实验|lab", "实验资料"),
@@ -178,14 +264,32 @@ class Canvas:
                 "f",
                 f,
                 name,
-                week=int(w[1] or w[2]) if w else 0,
+                week=course_week(label),
                 category=category,
                 module=module,
+                folder=folders.get(f.get("folder_id"), ""),
                 download=f.get("url", ""),
                 size=f.get("size"),
+                modified=f.get("modified_at"),
             )
             item["url"] = self.base + "/" + base + "files/" + str(f["id"])
             yield item
+
+    def planner(self, a, todo, remote=None, delete=False):
+        path = "planner_notes" + ("/" + str(int(remote)) if remote else "")
+        if delete:
+            self.call(path, "DELETE", allow_redirects=False).raise_for_status()
+            return
+        payload = dict(
+            title=a["name"],
+            details=todo["action"] + "\n" + todo["place"],
+            course_id=a["cid"],
+            todo_date=todo["at"],
+        )
+        response = self.call(
+            path, "PUT" if remote else "POST", json=payload, allow_redirects=False
+        )
+        return int(response.json()["id"])
 
     def submission(self, a):
         return self.call(

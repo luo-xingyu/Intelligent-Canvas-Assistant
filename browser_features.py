@@ -17,8 +17,11 @@ with sync_playwright() as p:
         window.Notification=FakeNotification;
         window.showDirectoryPicker=()=>navigator.storage.getDirectory();
     """)
+    page.add_init_script("localStorage.intro3='1'")
     page.goto("http://127.0.0.1:5181")
+    page.click("#nav0")
     page.wait_for_selector("#upload")
+    page.click("#settingsLink")
     page.get_by_text("同步与提醒", exact=True).click()
     page.check("#desktop")
     page.select_option("#cadence", "5")
@@ -28,7 +31,7 @@ with sync_playwright() as p:
     assert page.evaluate("notifyLog.length===1")
 
     def chat():
-        page.locator("nav button").nth(3).click()
+        page.locator(f"#nav{3}").click()
 
     def ask(q):
         page.fill("#input", q)
@@ -42,7 +45,7 @@ with sync_playwright() as p:
     assert page.locator(".requirement").count() == 10
     assert page.evaluate("context.join()") == "a0,a1,a2"
     page.reload()
-    page.wait_for_selector("#upload")
+    page.wait_for_selector("#nav0")
     chat()
     assert page.locator(".archived").count() >= 4
     ask("帮我检查第二个作业")
@@ -80,17 +83,19 @@ with sync_playwright() as p:
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_text("清空对话", exact=True).click()
     assert page.evaluate("!context.length&&!localStorage.getItem(historyKey)")
-    page.locator("nav button").nth(2).click()
-    page.get_by_text("清空", exact=True).click()
+    page.locator(f"#nav{2}").click()
+    if page.get_by_text("清空", exact=True).count():
+        page.get_by_text("清空", exact=True).click()
     page.locator("article input[type=checkbox]").first.check()
-    page.get_by_text("设置周次和类型", exact=True).click()
-    page.fill("#labelWeek", "7")
+    page.get_by_text("修改资料类型", exact=True).click()
+    week = page.evaluate("items[chosen[0]].week")
     page.select_option("#labelType", "实验资料")
     page.get_by_text("预览修改", exact=True).click()
     page.get_by_text("确认执行", exact=True).click()
     page.wait_for_selector("dialog:has-text('已更新 1 份资料')")
     page.locator("dialog button").last.click()
-    assert page.evaluate("items[chosen[0]].week===7")
+    assert page.evaluate("items[chosen[0]].week") == week
+    assert page.evaluate("items[chosen[0]].category") == "实验资料"
     page.clock.install()
     page.evaluate("data.live=true;scheduleSync()")
     with page.expect_response("**/api/sync") as refresh:

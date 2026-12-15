@@ -5,7 +5,9 @@ mcp = FastMCP("Canvas")
 
 
 def call(op, params):
-    response = requests.post(
+    client = requests.Session()
+    client.trust_env = False
+    response = client.post(
         "http://127.0.0.1:5178/api/" + op,
         json=params,
         headers={"X-Canvas": "local"},
@@ -51,6 +53,34 @@ def read_material(file_id: str, position: str) -> dict:
         "url": f["url"],
         "parts": [p for p in parts if not position or p[0] == position][:5],
     }
+
+
+@mcp.tool()
+def list_skills() -> dict:
+    """列出已注册技能和受限工具定义。"""
+    d = call("dashboard", {})
+    return {k: d[k] for k in ("skills", "tools") if k in d}
+
+
+@mcp.tool()
+def draft_skill(description: str) -> dict:
+    """生成可在网页核对的技能草案，不自动保存。"""
+    return call("generate", {"q": description})
+
+
+@mcp.tool()
+def run_skill(name: str) -> dict:
+    """运行已启用技能。写入步骤停在浏览器确认。"""
+    return call("run", {"name": name})
+
+
+@mcp.tool()
+def task_status(job_id: str) -> dict:
+    """读取指定任务日志。"""
+    return next(
+        (j for j in call("dashboard", {}).get("jobs", []) if j["id"] == job_id),
+        {"error": "无此任务"},
+    )
 
 
 if __name__ == "__main__":

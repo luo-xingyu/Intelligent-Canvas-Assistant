@@ -21,6 +21,7 @@ function loadConversation() {
     localStorage.getItem(historyKey + ".preferences") ||
       '{"minutes":15,"notify":false}',
   );
+  if (data.desktop?.enabled) threshold = data.desktop.hours;
   scheduleSync();
 }
 function saveConversation() {
@@ -45,7 +46,7 @@ function saveConversation() {
       JSON.stringify({ rows: savedRows, context, next, inlineId }),
     );
   } catch {
-    tell("浏览器存储空间不足，未保存本次对话");
+    tell("本机存储空间不足，未保存本次对话");
   }
 }
 function clearConversation() {
@@ -70,8 +71,8 @@ function card(id) {
   const a = items[id];
   if (!a) return "";
   return `<div class="review-card"><small>${esc(a.course)} · 截止 ${fmt(a.due)}</small><h3>${esc(a.name)}</h3>
- <div class="row"><strong>选择草稿自查</strong><button onclick="select('${id}')">查看完整要求</button></div>
- <label class="upload-label"><span>选择或更换文件</span><input type="file" id="upload" ${activeChat ? "disabled" : ""} onchange="checkHere(this.files[0])"></label>
+ <div class="row"><strong>草稿自查 · 不会提交到 Canvas</strong><button onclick="select('${id}')">查看完整要求</button></div>
+ <small>选择你的作业文件，对照要求检查。${data.model !== "本地规则" ? "草稿文字可能发送给已配置的模型。" : ""}</small>${uploadChoice("checkHere")}
  ${draft?.id === id && checked ? '<div id="checks">' + report() + "</div>" : ""}</div>`;
 }
 function checkHere(file) {
@@ -112,7 +113,7 @@ async function requirements(ids, request) {
       ${x.rules?.map(([k, v, source]) => `<div class="requirement"><em>${esc(k)}</em> ${esc(v)}<small>${esc(source)}</small></div>`).join("") || "<p>未提取到明确条件，请核对说明。</p>"}
       ${x.missing?.length ? '<p class="bad">部分附件未解析，请查看原件。</p>' : ""}
       ${x.attachments.map((fid) => (items[fid] ? fileLink(items[fid]) : "")).join(" ")}
-      <div class="bar"><button onclick="inlineCheck('${id}')" >检查这项</button>${src(x)}</div></div>`);
+      <div class="bar"><button onclick="inlineCheck('${id}')" >自查这份作业的草稿</button>${src(x)}</div></div>`);
     } catch (e) {
       if (e.name === "AbortError") throw e;
       historyRows.push(
@@ -259,18 +260,27 @@ function editLabels() {
   if (!chosen.length) return tell("请先选择资料");
   const f = items[chosen[0]];
   modal(`<h2>设置本地分类</h2><p>应用于选中的 ${chosen.length} 份资料，不修改 Canvas。</p>
- 周次（0 表示未标注）<input type="number" min="0" max="60" id="labelWeek" value="${f.week}">
  类型 <select id="labelType">${["课件", "讲义", "作业附件", "实验资料", "阅读材料", "试题", "视频", "其他"].map((t) => `<option ${f.category === t ? "selected" : ""}>${t}</option>`).join("")}</select>
- <div class="bar"><button onclick="prepare('label',chosen,{week:Number($('labelWeek').value),category:$('labelType').value})">预览修改</button><button onclick="closeBox()">取消</button></div>`);
+ <div class="bar"><button onclick="prepare('label',chosen,{category:$('labelType').value})">预览修改</button><button onclick="closeBox()">取消</button></div>`);
 }
-function syncSettings() {
-  modal(`<h2>同步与提醒</h2><p>页面打开期间，自动刷新课程动态。关闭浏览器后暂停。</p>
- <label>自动同步 <select id="cadence">${[0, 5, 15, 30, 60].map((n) => `<option value="${n}" ${preferences.minutes === n ? "selected" : ""}>${n ? "每 " + n + " 分钟" : "关闭"}</option>`).join("")}</select></label>
- <p><label><input type="checkbox" style="width:auto" id="desktop" ${preferences.notify ? "checked" : ""}> 桌面提醒：新公告、评分和临期作业</label></p>
- <button class="primary" onclick="saveSettings()">保存</button> <button onclick="closeBox()">取消</button>`);
+async function syncSettings() {
+  const board = await api("dashboard"),
+    d = board.desktop;
+  modal(`<h2>同步与提醒</h2><label>作业临期提前 <input type="number" min="1" max="8760" id="threshold" style="width:90px" value="${threshold}"> 小时</label><br>
+ <label>自动同步 <select id="cadence">${[0, 5, 15, 30, 60].map((n) => `<option value="${n}" ${(d.enabled ? d.minutes : preferences.minutes) === n ? "selected" : ""}>${n ? "每 " + n + " 分钟" : "关闭"}</option>`).join("")}</select></label>
+ ${desktopMode ? '<input hidden type="checkbox" id="desktop"><p>默认仅在应用内提醒。需要关窗后继续接收系统通知，请开启后台常驻。</p>' : `<p><label><input type="checkbox" id="desktop" ${preferences.notify && !d.enabled ? "checked" : ""} onchange="if(this.checked){$('resident').checked=false;$('login').checked=false}"> 浏览器通知</label><small>保持网页打开，接收公告、评分与临期提醒。</small></p>`}
+ <p><label><input type="checkbox" id="resident" ${d.enabled ? "checked" : ""} onchange="if(this.checked)$('desktop').checked=false;else $('login').checked=false"> 后台常驻通知</label><small>关闭窗口后继续同步。请保持本机服务运行，WSL 模式还需保持发行版运行。</small></p>
+ <label><input type="checkbox" id="login" ${d.login ? "checked" : ""} onchange="if(this.checked){$('resident').checked=true;$('desktop').checked=false}"> 登录系统时自动启动</label>
+ <p>待办按指定时间提醒，不受同步间隔影响。</p>
+ ${board.snooze && Date.parse(board.snooze) > Date.now() ? "暂停提醒至 " + fmt(board.snooze) : ""}
+ <p class="bad">${esc(board.error)}</p>
+ <div class="bar"><button class="primary" onclick="saveSettings()">保存</button> <button onclick="closeBox()">取消</button>
+ ${d.enabled ? `<button onclick="api('snooze').then(syncSettings)">稍后提醒 · 1 小时</button>` : ""}</div>
+ <hr><div class="bar"><button onclick="verifyFiles()">核验缓存文件</button><button onclick="if(confirm('停止本机服务和定时任务？'))api('exit').then(()=>modal('服务已停止，请重新启动。'))">退出服务</button></div>`);
 }
 async function saveSettings() {
   const enabled = $("desktop").checked;
+  const hours = Math.min(8760, Math.max(1, +$("threshold").value));
   if (
     enabled &&
     (!("Notification" in window) ||
@@ -279,6 +289,16 @@ async function saveSettings() {
     $("err").textContent = "浏览器未允许通知。请在站点权限中开启，或取消勾选。";
     return;
   }
+  const resident = $("resident").checked;
+  if (resident && !+$("cadence").value) throw Error("请选择后台同步间隔");
+  if (resident || data.desktop?.enabled)
+    data.desktop = await api("settings", {
+      enabled: resident,
+      login: $("login").checked,
+      minutes: +$("cadence").value || 15,
+      hours: hours,
+    });
+  localStorage.hours = threshold = hours;
   preferences = { minutes: Number($("cadence").value), notify: enabled };
   localStorage.setItem(
     historyKey + ".preferences",
@@ -290,6 +310,23 @@ async function saveSettings() {
 }
 function scheduleSync() {
   clearInterval(syncTimer);
+  if (data.desktop?.enabled) {
+    syncTimer = setInterval(async () => {
+      if (
+        !activeChat &&
+        !$("box").open &&
+        !syncing &&
+        [0, 1, 6, 7, 8, 9].includes(tab) &&
+        !document.querySelector("input:focus,textarea:focus")
+      ) {
+        data = await api("state");
+        items = data.items;
+        $("stamp").textContent = "上次同步 " + fmt(data.synced);
+        show(tab);
+      }
+    }, 30000);
+    return;
+  }
   if (preferences.minutes && data.live)
     syncTimer = setInterval(async () => {
       if (activeChat || $("box").open || syncing) return;
@@ -302,6 +339,8 @@ function scheduleSync() {
 }
 function notifyUpdates(previous) {
   if (
+    data.desktop?.enabled ||
+    desktopMode ||
     !preferences?.notify ||
     !("Notification" in window) ||
     Notification.permission !== "granted"
@@ -330,4 +369,78 @@ function notifyUpdates(previous) {
       tag: historyKey + ".deadline",
     });
   localStorage.setItem(historyKey + ".due", JSON.stringify(current));
+}
+
+async function updateThreshold(value) {
+  const hours = Math.min(8760, Math.max(1, Number(value)));
+  if (data.desktop?.enabled)
+    data.desktop = await api("settings", { ...data.desktop, hours });
+  localStorage.hours = threshold = hours;
+  show(0);
+}
+
+function checkLocalTodos() {
+  if (!data.todos || data.desktop?.enabled || !historyKey) return;
+  for (const t of Object.values(data.todos)) {
+    const due = Date.parse(t.at || t.time.replace(" ", "T") + "+08:00");
+    if (!Number.isFinite(due) || due > Date.now() || Date.now() - due >= 864e5)
+      continue;
+    const key = historyKey + ".todo." + t.id;
+    if (localStorage.getItem(key) === String(due)) continue;
+    tell("待办到时 · " + t.name);
+    if (
+      !desktopMode &&
+      preferences.notify &&
+      window.Notification?.permission === "granted"
+    ) {
+      const note = new Notification("知课 · 待办到时", {
+        body: t.name,
+        tag: key,
+      });
+      note.onclick = () => {
+        window.focus();
+        show(1);
+      };
+    }
+    localStorage.setItem(key, String(due));
+  }
+}
+setInterval(checkLocalTodos, 5000);
+
+async function saveToSyncFolder(id, button) {
+  const f = items[id];
+  if (
+    !confirm(
+      "请选择交大云盘客户端已同步的本地文件夹。保存后由客户端上传，请确认这份课程资料允许同步。",
+    )
+  )
+    return;
+  let directory;
+  try {
+    directory = await window.showDirectoryPicker({
+      mode: "readwrite",
+      id: "canvasSync",
+    });
+  } catch (e) {
+    if (e.name !== "AbortError")
+      throw Error("无法打开同步目录，请下载原件后手动保存");
+    return;
+  }
+  button.disabled = true;
+  try {
+    try {
+      await directory.getFileHandle(f.name);
+      throw Error("文件已存在，未覆盖。请另选目录。");
+    } catch (e) {
+      if (e.name !== "NotFoundError") throw e;
+    }
+    const res = await fetch("/file/" + id);
+    if (!res.ok) throw Error("读取资料失败");
+    const handle = await directory.getFileHandle(f.name, { create: true });
+    await res.body.pipeTo(await handle.createWritable());
+    button.textContent =
+      "已保存到 " + directory.name + "，请在云盘客户端查看同步状态";
+  } finally {
+    button.disabled = false;
+  }
 }

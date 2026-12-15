@@ -1,0 +1,234 @@
+"""User-session adapters; no system-wide service or registry changes."""
+
+from pathlib import Path
+import os, sys, subprocess as sp, shutil, base64, threading
+from datetime import timedelta
+from intelligence import date, now
+
+WIN = sys.platform == "win32"
+WSL = bool(os.getenv("WSL_DISTRO_NAME")) and not WIN
+URL = "http://127.0.0.1:5178"
+DEFAULT = dict(enabled=False, login=False, minutes=15, hours=48)
+tray = None
+
+
+def winpath(path):
+    return (
+        sp.check_output(["wslpath", "-w", str(path)], text=True).strip()
+        if WSL
+        else str(path)
+    )
+
+
+def login(enabled):
+    if WIN or WSL:
+        target = winpath(Path.cwd() / ("start-wsl.cmd" if WSL else "start.cmd"))
+        script = """$ErrorActionPreference='Stop';$p=Join-Path ([Environment]::GetFolderPath('Startup')) 'ZhiKeCanvas.lnk';"""
+        if enabled:
+            script += (
+                "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$l.TargetPath='"
+                + target.replace("'", "''")
+                + "';$l.Arguments='--background';$l.WindowStyle=7;$l.Save()"
+            )
+        else:
+            script += "Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue"
+        sp.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-EncodedCommand",
+                base64.b64encode(script.encode("utf-16le")).decode(),
+            ],
+            check=True,
+            timeout=15,
+        )
+    else:
+        p = (
+            Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+            / "autostart/zhike-canvas.desktop"
+        )
+        if not enabled:
+            p.unlink(missing_ok=True)
+            return
+        p.parent.mkdir(exist_ok=True, parents=True)
+        path = (os.getenv("ZHIKE_START") or str(Path.cwd() / "start.sh")).replace(
+            "%", "%%"
+        )
+        for c in ("\\", '"', "`", "$"):
+            path = path.replace(c, "\\" + c)
+        p.write_text(
+            "[Desktop Entry]\nType=Application\nName=Canvas Assistant\nExec="
+            + ("" if os.getenv("ZHIKE_START") else "sh ")
+            + '"'
+            + path
+            + '" --background\n',
+            encoding="utf8",
+        )
+
+
+def open_page(updates=False):
+    if WIN or WSL:
+        executable = Path.cwd() / "native/windows/ZhiKe.exe"
+        if not executable.exists():
+            raise FileNotFoundError("缺少桌面组件，请运行 build_native.py")
+        args = [str(executable)]
+    else:
+        args = [
+            sys.executable,
+            str(Path(__file__).resolve().parent / "native/linux_window.py"),
+        ]
+    if updates:
+        args.append("--updates")
+    return sp.Popen(args)
+
+
+def start_tray(callback):
+    global tray
+    if WIN or WSL:
+        if tray and tray.poll() is None:
+            return
+        tray = sp.Popen(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                winpath(Path.cwd() / "tray.ps1"),
+            ],
+            stdin=sp.PIPE,
+            stdout=sp.PIPE,
+            text=True,
+        )
+        if tray.stdout.readline().strip() != "ready":
+            raise ValueError("无法启动 Windows 托盘，请检查 PowerShell 脚本策略")
+
+        def listen(proc):
+            for line in proc.stdout:
+                callback(line.strip())
+
+        threading.Thread(target=listen, args=(tray,), daemon=True).start()
+    elif not shutil.which("notify-send"):
+        raise ValueError("请先安装 libnotify-bin 或 libnotify 并登录桌面会话")
+
+
+def stop_tray():
+    global tray
+    if tray:
+        tray.stdin.close()
+        tray = None
+
+
+def notify(message):
+    if WIN or WSL:
+        if not tray or tray.poll() is not None:
+            raise ValueError("托盘已退出")
+        tray.stdin.write(base64.b64encode(message.encode()).decode() + "\n")
+        tray.stdin.flush()
+    else:
+        sp.run(["notify-send", "知课", message], check=True, timeout=10)
+
+
+def configure(s, d, callback):
+    pref = {k: d[k] for k in DEFAULT}
+    if (
+        type(pref["enabled"]) != bool
+        or type(pref["login"]) != bool
+        or pref["minutes"] not in (5, 15, 30, 60)
+        or not 1 <= pref["hours"] <= 8760
+    ):
+        raise ValueError("请检查同步间隔与提醒时间")
+    if pref["login"] and not pref["enabled"]:
+        raise ValueError("请先开启后台提醒")
+    old = s.s.get("desktop", DEFAULT)
+    if pref["enabled"]:
+        start_tray(callback)
+    if old["login"] != pref["login"]:
+        login(pref["login"])
+    if not pref["enabled"]:
+        stop_tray()
+    if old != pref:
+        s.s.pop("nextSync", None)
+    s.s["desktop"] = pref
+    if not old["enabled"]:
+        s.s["seenNews"] = [n["id"] + n["at"] for n in s.s["news"]]
+        s.s.pop("nextSync", None)
+    s.save()
+    return pref
+
+
+def snooze(s):
+    s.s["snooze"] = (now() + timedelta(hours=1)).isoformat()
+    s.s["seenDue"] = []
+    s.save()
+
+
+def todo_time(value):
+    from datetime import datetime
+
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp if stamp.tzinfo else stamp.replace(tzinfo=now().tzinfo)
+    except (ValueError, TypeError):
+        return None
+
+
+def remind_todos(s, callback, lock):
+    if not s.s.get("desktop", {}).get("enabled"):
+        return
+    current = now()
+    if s.s.get("snooze") and date(s.s["snooze"]) > current:
+        return
+    for todo in list(s.s["todos"].values()):
+        stamp = todo_time(todo.get("at") or todo["time"])
+        if not stamp or not stamp <= current < stamp + timedelta(hours=24):
+            continue
+        if todo.get("reminded") == stamp.isoformat():
+            continue
+        try:
+            start_tray(callback)
+            notify("待办到时 · " + stamp.strftime("%H:%M") + " · " + todo["name"][:60])
+        except (OSError, ValueError, sp.SubprocessError):
+            with lock:
+                s.s["desktopError"] = "待办提醒发送失败，请检查系统通知和托盘"
+                s.save()
+            return
+        with lock:
+            todo["reminded"] = stamp.isoformat()
+            s.save()
+
+
+def tick(s, callback):
+    pref = s.s.get("desktop", DEFAULT)
+    if not pref["enabled"]:
+        return
+    if s.s.get("nextSync") and date(s.s["nextSync"]) > now():
+        return
+    s.s["nextSync"] = (now() + timedelta(minutes=pref["minutes"])).isoformat()
+    try:
+        start_tray(callback)
+        if s.client and (
+            not s.s.get("synced")
+            or now() - date(s.s["synced"]) >= timedelta(minutes=pref["minutes"])
+        ):
+            s.sync()
+        if s.s.get("snooze") and date(s.s["snooze"]) > now():
+            return
+        news = {n["id"] + n["at"] for n in s.s["news"]}
+        due = {
+            x["id"] + x["due"]
+            for x in s.items.values()
+            if x["kind"] == "a"
+            and not x["submitted"]
+            and x["due"]
+            and now() < date(x["due"]) <= now() + timedelta(hours=pref["hours"])
+        }
+        updates = len(news - set(s.s.get("seenNews", [])))
+        near = len(due - set(s.s.get("seenDue", [])))
+        if updates or near:
+            notify(f"{updates} 条课程更新，{near} 项作业即将截止。")
+        s.s.update(seenNews=list(news), seenDue=list(due), desktopError="")
+    except Exception as exc:
+        s.s["desktopError"] = "后台同步或通知失败：" + type(exc).__name__
+    finally:
+        s.save()

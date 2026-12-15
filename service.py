@@ -6,7 +6,7 @@ from documents import render, parse, bundle
 from intelligence import now, date, ai, extract, model
 from canvas import Canvas
 
-load_dotenv()
+load_dotenv(Path.cwd() / ".env")
 
 
 def uid():
@@ -116,13 +116,18 @@ class Service:
         tmp.write_text(json.dumps(self.s, ensure_ascii=False), "utf8")
         tmp.replace(self.db)
 
-    def sync(self, update=False):
+    def sync(self, update=False, verify=False):
         if update and not self.client:
             self.s["updated"] = True
         rows = list(
             self.client.resources()
             if self.client
             else demo(date(self.s["start"]), self.s["updated"])
+        )
+        self.s["courseNames"] = getattr(
+            self.client,
+            "course_names",
+            {str(x["cid"]): x["course"] for x in rows if x.get("cid")},
         )
         active = {x["id"] for x in rows}
         attached = {fid for x in rows for fid in x.get("attachments", [])}
@@ -134,6 +139,8 @@ class Service:
             old = self.items.get(id, {})
             if id in attached:
                 x["category"] = "作业附件"
+            if x["kind"] == "f" and os.getenv("OCR_IMAGES") == "true":
+                x["ocr_images"] = True
             if x["kind"] == "f":
                 x.update(self.s.get("labels", {}).get(id, {}))
             if x["kind"] in ("a", "n"):
@@ -142,7 +149,32 @@ class Service:
                 x["refs"] = [self.items.get(k, {}).get("rev") for k in x["attachments"]]
                 if not self.client and old:
                     x["submitted"] = old["submitted"]
-            signature = {k: v for k, v in x.items() if k != "download"}
+            signature = {k: v for k, v in x.items() if k not in ("download", "rich")}
+            if "rich" in x and old:
+                old["rich"] = x["rich"]
+            if (
+                verify
+                and self.client
+                and x["kind"] == "f"
+                and old
+                and (self.root / old["rev"]).exists()
+            ):
+                try:
+                    content = self.client.download(x)
+                except (requests.RequestException, ValueError, OSError):
+                    old["verification"] = "核验失败，请重试"
+                    continue
+                old.pop("verification", None)
+                if content != (self.root / old["rev"]).read_bytes():
+                    x.update(
+                        signature=signature,
+                        rev=uid(),
+                        indexed=False,
+                        verification="正文已变更",
+                    )
+                    (self.root / x["rev"]).write_bytes(content)
+                    self.items[id] = x
+                    continue
             if (
                 old.get("signature") == signature
                 and not old.get("error")
@@ -156,6 +188,7 @@ class Service:
             if (
                 x["kind"] == "f"
                 and old
+                and old.get("ocr_images") == x.get("ocr_images")
                 and all(
                     old.get("signature", {}).get(k) == v
                     for k, v in signature.items()
@@ -181,7 +214,7 @@ class Service:
                 if (
                     old.get("edited")
                     and x["body"] == old["body"]
-                    and x["refs"] == old.get("refs")
+                    and x.get("refs") == old.get("refs")
                 ):
                     x.update(rules=old["rules"], edited=True, pending=False)
                 elif not self.client:
@@ -191,8 +224,32 @@ class Service:
                     if event["id"] == id and not event["before"]:
                         event["at"] = x["posted"]
             if x["kind"] in ("n", "g") and any(
-                old.get(k) != x.get(k) for k in ("body", "version", "name")
+                old.get(k) != x.get(k) for k in ("body", "version", "name", "posted")
             ):
+                changes = {}
+                if old:
+                    for key, label in [
+                        ("name", "标题"),
+                        ("body", "正文"),
+                        ("posted", "发布时间"),
+                        ("feedback", "反馈"),
+                    ]:
+                        if old.get(key) != x.get(key):
+                            changes[label] = [old.get(key), x.get(key)]
+                    if x["kind"] == "n":
+                        old_fields = old["body"].split("｜")
+                        new_fields = x["body"].split("｜")
+                        if len(old_fields) == len(new_fields) == 3:
+                            changes.pop("正文", None)
+                            changes.update(
+                                {
+                                    k: [a, b]
+                                    for k, a, b in zip(
+                                        ["时间", "地点", "行动"], old_fields, new_fields
+                                    )
+                                    if a != b
+                                }
+                            )
                 self.s["news"].insert(
                     0,
                     dict(
@@ -201,12 +258,22 @@ class Service:
                         or (x.get("posted") if not old else None)
                         or now().isoformat(),
                         before=old.get("body", ""),
+                        changes=changes,
+                        previousFields={
+                            k: old[k] for k in ("time", "place", "action") if k in old
+                        }
+                        if x["kind"] == "n"
+                        else {},
                         body=x["body"],
                     ),
                 )
             self.items[id] = x
         self.s["news"].sort(key=lambda n: date(n["at"]), reverse=True)
         self.s["synced"] = now().isoformat()
+        if self.s.get("mirror") or self.s.get("cloudMirror"):
+            from student import mirror
+
+            mirror(self)
         self.save()
 
     def analyze(self, x):
@@ -232,6 +299,23 @@ class Service:
             x.update(rules=rules, deadline=result.get("deadline") or "")
         else:
             x.update({k: result.get(k) or "" for k in ("time", "place", "action")})
+            event = next(
+                (
+                    n
+                    for n in self.s["news"]
+                    if n["id"] == x["id"] and n["body"] == x["body"]
+                ),
+                None,
+            )
+            if event and event.get("previousFields"):
+                for field, label in [
+                    ("time", "时间"),
+                    ("place", "地点"),
+                    ("action", "行动"),
+                ]:
+                    before = event["previousFields"].get(field)
+                    if before is not None and before != x[field]:
+                        event.setdefault("changes", {})[label] = [before, x[field]]
         x["pending"] = False
         return x
 
@@ -275,10 +359,13 @@ class Service:
                 }
                 for k, v in self.items.items()
             },
+            courses=self.s.get("courseNames", {}),
             news=[n for n in self.s["news"] if n["id"] in self.items],
             todos=self.s["todos"],
             synced=self.s.get("synced"),
+            desktop=self.s.get("desktop"),
             profile=self.root.name,
+            rag=os.getenv("RAG") == "qwen",
             live=bool(self.client),
             canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",
             model=os.getenv("MODEL") if ai() else "本地规则",
@@ -295,7 +382,7 @@ class Service:
         path = self.root / f["rev"]
         if not path.exists() and self.client:
             raw = self.client.download(f)
-            tmp = path.with_suffix(".tmp")
+            tmp = path.with_suffix("." + uid() + ".tmp")
             tmp.write_bytes(raw)
             tmp.replace(path)
         return path.read_bytes()
@@ -323,6 +410,15 @@ class Service:
             params.get(k, "").strip() for k in ["time", "place", "action"]
         ):
             raise ValueError("请补齐时间、地点和行动要求")
+        if op == "todo":
+            params = dict(params)
+            from desktop import todo_time
+
+            stamp = todo_time(params["time"])
+            if stamp:
+                params["at"] = stamp.isoformat()
+            if params.get("syncCanvas") and (not self.client or not stamp):
+                raise ValueError("同步到 Canvas 需要真实账号和完整日期时间")
         if op == "submit":
             draft = self.s.get("draft", {})
             if (
@@ -334,22 +430,20 @@ class Service:
             params = draft
         if op == "label":
             if (
-                type(params.get("week")) is not int
-                or not 0 <= params["week"] <= 60
-                or params.get("category")
-                not in (
-                    "课件",
-                    "讲义",
-                    "作业附件",
-                    "实验资料",
-                    "阅读材料",
-                    "试题",
-                    "视频",
-                    "其他",
-                )
+                "week" in params
+                and (type(params["week"]) is not int or not 0 <= params["week"] <= 60)
+            ) or params.get("category") not in (
+                "课件",
+                "讲义",
+                "作业附件",
+                "实验资料",
+                "阅读材料",
+                "试题",
+                "视频",
+                "其他",
             ):
                 raise ValueError("请指定有效的周次和资料类型")
-            params = {"week": params["week"], "category": params["category"]}
+            params = {k: params[k] for k in ("week", "category") if k in params}
         elif kind == "f" and (
             not re.fullmatch(r"[\w .-]{1,60}", params["folder"])
             or params["folder"].strip() in ("", ".", "..")
@@ -367,6 +461,10 @@ class Service:
             if kind == "f"
             else None,
         )
+        if op in ("submit", "todo", "delete", "rules", "label"):
+            for key, entry in self.s["pending"].items():
+                if entry == p:
+                    return dict(token=key, preview=p)
         self.s["pending"][token] = json.loads(json.dumps(p))
         self.save()
         return dict(token=token, preview=p)
@@ -396,11 +494,37 @@ class Service:
             raise ValueError("分类已更新，请重新确认")
         if op == "label":
             for i in ids:
-                self.s.setdefault("labels", {})[i] = v
+                self.s.setdefault("labels", {}).setdefault(i, {}).update(v)
                 self.items[i].update(v)
             result = {"状态": f"已更新 {len(ids)} 份资料的本地分类"}
         elif op == "todo":
+            remote = (p["previous"] or {}).get("remote")
+            if v.get("syncCanvas"):
+                if not self.client:
+                    raise ValueError("请先连接 Canvas")
+                attempts = self.s.setdefault("plannerAttempts", {})
+                if not remote:
+                    if a["id"] in attempts:
+                        raise ValueError(
+                            "上次同步结果不明，请先在 Canvas 核对，避免重复创建"
+                        )
+                    attempts[a["id"]] = token
+                    self.save()
+                try:
+                    remote = self.client.planner(a, v, remote)
+                except requests.HTTPError as exc:
+                    if (
+                        exc.response is not None
+                        and 400 <= exc.response.status_code < 500
+                    ):
+                        attempts.pop(a["id"], None)
+                        self.save()
+                    raise
+                attempts.pop(a["id"], None)
             todos[a["id"]] = dict(
+                at=v.get("at"),
+                remote=remote,
+                syncedCanvas=bool(v.get("syncCanvas")),
                 time=v["time"],
                 place=v["place"],
                 action=v["action"],
@@ -411,6 +535,8 @@ class Service:
             )
             result = todos[a["id"]]
         elif op == "delete":
+            if v.get("syncCanvas") and todos[a["id"]].get("remote"):
+                self.client.planner(a, {}, todos[a["id"]]["remote"], delete=True)
             todos.pop(a["id"])
             result = {"状态": "已删除"}
         elif op == "rules":
@@ -433,8 +559,20 @@ class Service:
                 current = self.client.submission(a)
                 if current.get("submitted_at") != a["submitted"]:
                     raise ValueError("平台记录已变化，请同步核对后重新确认")
+                # A new preview or re-check of identical bytes must not bypass an ambiguous upload.
+                for attempt in self.s.get("uploads", []):
+                    if (
+                        attempt["id"] == a["id"]
+                        and attempt["submitted"] == a["submitted"]
+                        and (self.root / attempt["version"]).read_bytes()
+                        == (self.root / v["version"]).read_bytes()
+                    ):
+                        raise ValueError("上次提交结果不明，请先到 Canvas 核对")
                 if token in self.s.get("attempts", []):
                     raise ValueError("上次提交结果不明，请核对平台后重新准备")
+                self.s.setdefault("uploads", []).append(
+                    dict(id=a["id"], submitted=a["submitted"], version=v["version"])
+                )
                 self.s.setdefault("attempts", []).append(token)
                 self.save()
                 receipt = self.client.submit(
@@ -467,34 +605,46 @@ class Service:
                 if op == "summary" and not f.get("parts"):
                     items[-1] = (f, None)
                 if op == "summary" and f.get("parts"):
-                    t = (
-                        model(
-                            '依据材料和主题返回 {"summary":"简明摘要，标注位置"}',
-                            [v.get("topic"), f["parts"]],
-                        )["summary"]
-                        if ai()
-                        else "\n".join(l + " " + t[:160] for l, t in f["parts"][:4])
-                    )
+                    try:
+                        t = (
+                            model(
+                                '依据材料和主题返回 {"summary":"简明摘要，标注位置"}',
+                                [v.get("topic"), f["parts"]],
+                            )["summary"]
+                            if ai()
+                            else "\n".join(l + " " + t[:160] for l, t in f["parts"][:4])
+                        )
+                    except (requests.RequestException, ValueError, KeyError, TypeError):
+                        items[-1] = (f, None)
+                        continue
                     notes.append(
                         "## "
                         + f["name"]
-                        + " W"
-                        + str(f["week"])
+                        + (" W" + str(f["week"]) if f["week"] else "")
                         + " "
                         + f["url"]
                         + "\n"
                         + t
                     )
-            if op == "summary" and ai() and notes:
-                notes.insert(
-                    0,
-                    model(
-                        '综合各文件返回 {"summary":"跨文件主题总结，注明来源"}', notes
-                    )["summary"],
-                )
+            if op == "summary" and ai() and len(notes) > 1:
+                try:
+                    notes.insert(
+                        0,
+                        model(
+                            '综合各文件返回 {"summary":"跨文件主题总结，注明来源"}',
+                            notes,
+                        )["summary"],
+                    )
+                except (requests.RequestException, ValueError, KeyError, TypeError):
+                    notes.insert(0, "跨文件总结失败，以下保留各文件摘要。")
             data, ok, errors = bundle(items, v["folder"], op, "\n\n".join(notes))
             (self.root / (token + ".zip")).write_bytes(data)
-            result = {"成功": ok, "失败": errors, "zip": token}
+            result = {
+                "成功": ok,
+                "失败": errors,
+                "zip": token,
+                "failedIds": [ids[int(title.split()[0]) - 1] for title in errors],
+            }
         p["result"] = result
         self.save()
         return result

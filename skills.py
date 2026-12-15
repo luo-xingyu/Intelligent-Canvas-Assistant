@@ -1,8 +1,9 @@
+from filters import window, relevant, number
 from intelligence import ai, model, now, date, search
 import re
 
 
-def route(s, q, context, *, staged=False):
+def route(s, q, context, *, staged=False, forced=None):
     rows = list(s.items.values())
     op = ""
     days = 0
@@ -70,7 +71,8 @@ def route(s, q, context, *, staged=False):
             message="你好！我可以查未交作业、从公告创建待办，也可以按知识点找课件。",
         )
     if (
-        ai()
+        not forced
+        and ai()
         and not pending
         and not (needs_rules and "作业" in q)
         and not re.search(
@@ -111,7 +113,7 @@ def route(s, q, context, *, staged=False):
                 "assignments",
             ),
             ("提交(?!格式|要求)", "submit"),
-            ("课件|资料|查找|讲义|材料|找", "search"),
+            ("课件|资料|查找|讲义|材料|试题|视频|附件|找", "search"),
             ("作业|任务", "assignments"),
         ]:
             if re.search(pattern, q):
@@ -147,32 +149,76 @@ def route(s, q, context, *, staged=False):
     ):
         steps = [*steps, op]
         op = "search"
-    if course not in q:
-        course = ""
+    if forced:
+        op = forced
+    course = max(
+        (x["course"] for x in rows if x["course"] in q),
+        key=len,
+        default=course if course in q else "",
+    )
     if course:
         rows = [x for x in rows if course in x["course"]]
+    if op in ("search", "download", "summary", "merge"):
+        category = next(
+            (
+                c
+                for c in (
+                    "讲义",
+                    "作业附件",
+                    "实验资料",
+                    "阅读材料",
+                    "试题",
+                    "视频",
+                    "课件",
+                )
+                if c in q
+            ),
+            None,
+        )
+        week = re.search(r"第([一二三四五六七八九十两0-9]+)周", q)
+        if category and (forced or course or week or category != "课件" or "类型" in q):
+            rows = [x for x in rows if x.get("category") == category]
+        if week:
+            rows = [x for x in rows if x.get("week") == number(week[1])]
+            index = 0
+    if op in ("news", "todo"):
+        span = window(q, now())
+
+        def matches(x):
+            if x["kind"] not in ("n", "g") or not relevant(x, q):
+                return False
+            if not span:
+                return True
+            if x.get("pending") and x["kind"] == "n" and "发布" not in q:
+                s.analyze(x)
+            stamp = (
+                (None if "发布" in q else x.get("time"))
+                or x.get("posted")
+                or x.get("version")
+            )
+            if not stamp:
+                return False
+            try:
+                from datetime import datetime
+
+                at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if not at.tzinfo:
+                    at = at.replace(tzinfo=now().tzinfo)
+            except ValueError:
+                return False
+            return span[0] <= at < span[1]
+
+        rows = [x for x in rows if matches(x)]
     if op == "assignments" and re.search("已提交|已交", q) and not pending:
         rows = [x for x in rows if x.get("submitted")]
     if op == "assignments":
-        end = now().replace(hour=0, minute=0, second=0, microsecond=0)
-        from datetime import timedelta
-
-        end = (
-            end + timedelta(days=7 - end.weekday())
-            if "本周" in q
-            else now() + timedelta(days=days)
-        )
+        span = window(q, now(), days)
         rows = [
             x
             for x in rows
             if x["kind"] == "a"
-            and not (x["submitted"] and pending)
-            and (
-                not days
-                and "本周" not in q
-                or x["due"]
-                and now() <= date(x["due"]) < end
-            )
+            and not (pending and x["submitted"])
+            and (not span or x["due"] and span[0] <= date(x["due"]) < span[1])
         ]
         rows.sort(
             key=lambda x: (
@@ -195,6 +241,7 @@ def route(s, q, context, *, staged=False):
             and ("公告" not in q or n["id"].startswith("n"))
             and ("评分" not in q or n["id"].startswith("g"))
         ]
+        rows = list({x["id"]: x for x in rows}.values())
         if "最新" in q:
             rows = rows[:1]
         if (
@@ -215,6 +262,12 @@ def route(s, q, context, *, staged=False):
         ]
         ids = [x["id"] for x in files]
         query = q + " " + term if term != q else q
+        if (course or week or category) and not re.sub(
+            r"请|帮我|找出|查找|列出|的|所有|全部|第[一二三四五六七八九十两0-9]+周|有哪些|查看|下载|资料|[？? ]",
+            "",
+            q.replace(course, "").replace(category or "", ""),
+        ):
+            return dict(op=op, ids=ids, message=f"找到 {len(ids)} 份资料。")
         if staged:
             # Immediate local matches; the user can expand the search to uncached documents.
             hits = search(files, query, semantic=False)
@@ -236,7 +289,7 @@ def route(s, q, context, *, staged=False):
                 query=query,
                 remaining=[x["id"] for x in files if "parts" not in x],
             )
-        hits = search(s.index(ids), query)
+        hits = search(s.index(ids), query, root=s.root)
         return dict(op=op, hits=hits, ids=list(dict.fromkeys(h[0] for h in hits)))
     elif op in ["check", "submit", "todo", "delete", "download", "merge", "summary"]:
         kind = (

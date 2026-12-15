@@ -1,3 +1,4 @@
+from connections import model_config
 import os, re, json, requests, time
 from collections import Counter
 from datetime import datetime, timezone, timedelta
@@ -14,12 +15,13 @@ def date(s):
 
 
 def model(task, data):
+    base_url, key, model_name = model_config()
     for attempt in range(3):
         r = requests.post(
-            os.environ["API_BASE_URL"].rstrip("/") + "/chat/completions",
-            headers={"Authorization": "Bearer " + os.environ["API_KEY"]},
+            base_url.rstrip("/") + "/chat/completions",
+            headers={"Authorization": "Bearer " + key},
             json={
-                "model": os.environ["MODEL"],
+                "model": model_name,
                 "messages": [
                     {
                         "role": "system",
@@ -77,7 +79,7 @@ def extract(x, files):
     )
     if ai() and (not structured or not any(sources.values())):
         return model(
-            '提取要求，返回 {"deadline":"ISO时间含时区或空","rules":[["类型","条件","来源位置及原句"]]}。类型为格式(条件仅扩展名逗号分隔)、命名(条件为完整文件名正则)、篇幅(数字上限及完整计数范围，保留参考文献另计等例外原句)、章节(明确要求的章节名称)、内容(语义条件逐条列出)。',
+            '提取要求，返回 {"deadline":"ISO时间含时区或空","rules":[["类型","条件","来源位置及原句"]]}。类型为格式(条件仅扩展名逗号分隔)、命名(条件为完整文件名正则)、篇幅(保留页数、字数、词数的上下限及完整计数范围，保留参考文献另计等例外原句)、章节(明确要求的章节名称)、内容(语义条件逐条列出)。',
             sources,
         )
     rules = []
@@ -145,20 +147,52 @@ def check(a, name, raw):
                 add(label, None, "请修正正则")
         elif not parts:
             add(label, None, "文件解析失败")
-        elif k == "篇幅" and name.lower().endswith(".pdf") and re.search(r"\d+", v):
+        elif k == "篇幅" and re.search(r"\d+", v):
+            unit = "字" if "字" in v else "词" if "词" in v else "页"
+            if unit == "页" and not name.lower().endswith(".pdf"):
+                add(label, None, "请提供 PDF 核对页数")
+                continue
+            texts = []
+            last_loc = None
+
             pages = set()
             for loc, t in parts:
                 if "另计" in v + src or "不含参考" in v + src:
                     m = re.search(r"(?im)^\s*(参考文献|references)\s*$", t)
                     if m:
+                        texts.append(t[: m.start()])
                         if t[: m.start()].strip():
                             pages.add(loc)
                         break
                 pages.add(loc)
+                if last_loc == loc and texts and texts[-1][-50:] == t[:50]:
+                    texts[-1] += t[50:]
+                else:
+                    texts.append(t)
+                last_loc = loc
+            text = "\n".join(texts)
+            count = (
+                len(pages)
+                if unit == "页"
+                else len(re.findall(r"\S" if unit == "字" else r"\b[A-Za-z]+\b", text))
+            )
+            bounds = re.search(r"(\d+)\s*[页字词]?\s*[-~～至到—]\s*(\d+)", v)
+            n = int(re.search(r"\d+", v)[0])
+            ok = (
+                int(bounds[1]) <= count <= int(bounds[2])
+                if bounds
+                else count >= n
+                if re.search("至少|不少于|不低于|以上", v)
+                else count <= n
+            )
+            add(label, ok, f"计入 {count} {unit}")
+        elif k == "章节" and re.search("[、，,或]", v):
+            names = re.split("[、，,或]", v)
+            found = [n for n in names if any(n.strip() in t for _, t in parts)]
             add(
                 label,
-                len(pages) <= int(re.search(r"\d+", v)[0]),
-                f"计入 {len(pages)} 页",
+                bool(found) if "或" in v else len(found) == len(names),
+                "已找到：" + "、".join(found),
             )
         elif ai() and k == "内容":
             result = decisions.get(v, {})
@@ -200,7 +234,7 @@ def check(a, name, raw):
     )
 
 
-def search(files, q, *, semantic=True):
+def search(files, q, *, semantic=True, root=None):
     q = (
         re.sub(
             r"哪些课件|哪些材料|找出|帮我|根据课件|讲过|解释了|课程资料", "", q
@@ -229,7 +263,10 @@ def search(files, q, *, semantic=True):
             if index == 0:
                 score += title_score
             rows.append([f["id"], loc, text, score, ""])
-    if semantic and ai():
+    from retrieval import hybrid
+
+    hybrid(files, rows, q, root)
+    if semantic and ai() and os.getenv("RAG") != "qwen":
         if len(rows) > 24:
             synonyms = model(
                 '为课程检索给出不超过六个同义表达，返回 {"terms":["术语"]}', q

@@ -6,7 +6,9 @@ with sync_playwright() as p:
     page = b.new_page(viewport={"width": 1350, "height": 920})
     page.on("pageerror", lambda e: print("ERROR", e))
     page.set_default_timeout(4500)
+    page.add_init_script("localStorage.intro3='1'")
     page.goto(os.getenv("TEST_URL", "http://127.0.0.1:5181"))
+    page.click("#nav0")
     page.wait_for_selector("#upload")
     assert "演示课程" in page.inner_text("#mode")
     assert "本地规则" in page.inner_text("#mode")
@@ -16,7 +18,7 @@ with sync_playwright() as p:
         page.get_by_text(t, exact=True).first.click()
 
     def nav(i):
-        page.locator("nav button").nth(i).click()
+        page.locator(f"#nav{i}").click()
 
     def ask(t):
         page.fill("#input", t)
@@ -28,7 +30,7 @@ with sync_playwright() as p:
     page.route("**/api/chat", lambda r: held.append(r), times=1)
     ask("查看最新公告")
     page.wait_for_selector("#phase")
-    assert page.locator("form button").is_disabled()
+    assert page.locator("form button.primary").is_disabled()
     page.locator("#view").screenshot(
         path=os.path.join(tempfile.gettempdir(), "chat-wait.png")
     )
@@ -43,7 +45,7 @@ with sync_playwright() as p:
     click("停止等待")
     held.pop().abort()
     page.wait_for_selector("text=已停止等待。")
-    assert page.locator("form button").is_enabled()
+    assert page.locator("form button.primary").is_enabled()
 
     def partial(route):
         route.fulfill(
@@ -65,7 +67,7 @@ with sync_playwright() as p:
     held.pop().continue_()
     page.wait_for_selector("#history .line:has-text('优化基础')")
     page.reload()
-    page.wait_for_selector("#upload")
+    page.wait_for_selector("#nav0")
     nav(3)
     start = time.perf_counter()
     ask("未来三天未提交的作业")
@@ -83,7 +85,7 @@ with sync_playwright() as p:
             buffer=page.request.get(page.url + "sample/2").body(),
         ),
     )
-    click("准备提交")
+    click("预览提交")
     click("取消")
     nav(3)
     start = time.perf_counter()
@@ -102,7 +104,7 @@ with sync_playwright() as p:
     page.wait_for_selector("article .line")
     assert page.locator("article .line").count() == 2
     print("知识点检索", round(time.perf_counter() - start, 3))
-    click("全选结果")
+    page.locator("button:has-text('全选结果')").click()
     click("合并资料")
     click("确认执行")
     page.wait_for_selector("dialog a")
