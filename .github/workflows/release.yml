@@ -97,7 +97,7 @@ jobs:
             dnf install -y python3-gobject gobject-introspection gtk3 webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth
             useradd -m student
             su student -c "dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run --self-test"
-            su student -c "xvfb-run -a python3 tests/e2e/linux_shell.py squashfs-root/app"
+            su student -c "cd ~ && /repo/dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract >/dev/null && xvfb-run -a python3 /repo/tests/e2e/linux_shell.py squashfs-root/app"
           '
       - uses: actions/upload-artifact@v4
         with:
