@@ -2,6 +2,7 @@
 
 from playwright.sync_api import sync_playwright
 import os, tempfile
+from urllib.parse import urljoin
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -55,16 +56,16 @@ with sync_playwright() as p:
         dict(
             name="测试.pdf",
             mimeType="application/pdf",
-            buffer=page.request.get(page.url + "sample/2").body(),
+            buffer=page.request.get(urljoin(page.url, "/sample/2")).body(),
         ),
     )
     page.wait_for_selector("#checks")
     assert "未通过" not in page.inner_text("#checks")
     page.screenshot(path=os.path.join(tempfile.gettempdir(), "inline.png"))
     ask("提交这份作业")
-    page.wait_for_selector("dialog[open]")
-    assert "测试.pdf" in page.inner_text("dialog")
-    page.get_by_text("取消", exact=True).click()
+    page.get_by_test_id("confirm-action").get_by_role("dialog").wait_for()
+    assert "测试.pdf" in page.get_by_test_id("confirm-action").inner_text()
+    page.get_by_text("取消操作", exact=True).click()
     ask("哪些材料解释了过拟合和正则化")
     page.wait_for_selector("#history details")
     page.screenshot(path=os.path.join(tempfile.gettempdir(), "answer.png"))

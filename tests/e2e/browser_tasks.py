@@ -36,7 +36,7 @@ with sync_playwright() as p:
         "button:text('运行')"
     ).click()
     page.click("button:text('核对并确认')")
-    page.click("dialog button:text('取消')")
+    page.get_by_role("button", name="取消操作").click()
     page.wait_for_function("!pending")
     assert page.evaluate("data.todos") == before
     assert not errors, errors
