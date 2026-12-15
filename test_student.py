@@ -78,3 +78,89 @@ def test_safe_readers():
         )["parts"][0][1]
     )
     assert "<td>" in reader.preview("a.csv", b"a,b")["parts"][0][1]
+
+
+@pytest.mark.parametrize("op", ["pause", "cancel"])
+def test_stop_active_transfer(tmp_path, demo, monkeypatch, op):
+    from threading import Event
+    from pathlib import Path
+
+    student.storage(demo, dict(local=str(tmp_path)))
+    started, release = Event(), Event()
+
+    def download(i, progress):
+        progress(10)
+        started.set()
+        assert release.wait(5)
+        progress(20)
+        return b"x" * 20
+
+    monkeypatch.setattr(demo, "file", download)
+    job = student.queue(demo, dict(ids=["f4"]))[0]
+    assert started.wait(5)
+    student.queue(demo, dict(op=op, key=job["key"]))
+    release.set()
+
+    def wait():
+        for _ in range(300):
+            row = student.queue(demo, {})[0]
+            if not row.get("busy"):
+                return row
+            time.sleep(0.01)
+        pytest.fail("worker stalled")
+
+    assert wait()["status"] == ("暂停" if op == "pause" else "已取消")
+    assert not Path(job["path"]).exists()
+    if op == "pause":
+        student.queue(demo, dict(op="resume", key=job["key"]))
+        assert wait()["status"] == "已下载"
+        assert Path(job["path"]).read_bytes() == b"x" * 20
+
+
+def test_codex_consent_and_sources(demo, monkeypatch):
+    import codex_bridge
+
+    calls = []
+    monkeypatch.setattr(
+        codex_bridge, "answer", lambda *a: calls.append(a) or "结果 [1]"
+    )
+    d = dict(provider="codex", q="截止时间？", ids=["n0"], key="demo")
+    with pytest.raises(ValueError, match="确认"):
+        student.tutor(demo, d)
+    assert not calls
+    result = student.tutor(demo, dict(d, consent=True))
+    assert result["answer"] == "结果 [1]"
+    assert [r["id"] for r in calls[0][1]] == ["n0"]
+
+
+def test_codex_conflicts_and_secrets(monkeypatch):
+    import codex_bridge as c
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("CANVAS_TOKEN", "not-a-token")
+    monkeypatch.setenv("API_KEY", "not-a-key")
+    assert not {"CANVAS_TOKEN", "API_KEY"} & c.environment().keys()
+
+    def command(*args):
+        assert args == ("mcp", "list", "--json")
+        return SimpleNamespace(
+            returncode=0, stdout='[{"name":"zhike","transport":{"command":"other"}}]'
+        )
+
+    monkeypatch.setattr(c, "command", command)
+    for op in ("add", "remove"):
+        with pytest.raises(ValueError, match="确认"):
+            c.manage(dict(op=op))
+        with pytest.raises(ValueError, match="未覆盖"):
+            c.manage(dict(op=op, confirm=True))
+
+
+def test_codex_early_stop(monkeypatch):
+    import codex_bridge as c
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(c, "cli", lambda: ["fake"])
+    monkeypatch.setattr(c, "command", lambda *a: SimpleNamespace(returncode=0))
+    c.cancel("before-launch")
+    with pytest.raises(ValueError, match="已停止"):
+        c.answer("问题", [], "before-launch")

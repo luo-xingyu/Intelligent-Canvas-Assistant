@@ -377,11 +377,11 @@ class Service:
             raise PermissionError("无权访问该资源")
         return x
 
-    def file(self, id):
+    def file(self, id, progress=None):
         f = self.get(id, "f")
         path = self.root / f["rev"]
         if not path.exists() and self.client:
-            raw = self.client.download(f)
+            raw = self.client.download(f, progress) if progress else self.client.download(f)
             tmp = path.with_suffix("." + uid() + ".tmp")
             tmp.write_bytes(raw)
             tmp.replace(path)

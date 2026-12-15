@@ -7,7 +7,7 @@ RequestExecutionLevel user
 Page instfiles
 Section
  SetOutPath "$INSTDIR"
- File "student.py" "reader.py" "connections.py" "app.py" "canvas.py" "connector.py" "desktop.py" "documents.py" "filters.py" "guidance.py" "intelligence.py" "retrieval.py" "service.py" "setup_rag.py" "skills.py" "workflows.py"
+ File "codex_bridge.py" "student.py" "reader.py" "connections.py" "app.py" "canvas.py" "connector.py" "desktop.py" "documents.py" "filters.py" "guidance.py" "intelligence.py" "retrieval.py" "service.py" "setup_rag.py" "skills.py" "workflows.py"
  File ".env.example" "requirements.txt" "README.md" "start.cmd" "start-wsl.cmd" "start.sh" "tray.ps1"
  SetOutPath "$INSTDIR\native\windows"
  File "native/windows/*"
@@ -19,6 +19,8 @@ Section
  WriteUninstaller "$INSTDIR\Uninstall.exe"
 SectionEnd
 Section "Uninstall"
+ Delete "$INSTDIR\codex_bridge.py"
+ Delete "$INSTDIR\static\codex.js"
  Delete "$INSTDIR\native\windows\lecture.js"
  Delete "$INSTDIR\student.py"
  Delete "$INSTDIR\reader.py"

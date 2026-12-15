@@ -2,14 +2,14 @@
 
 from pathlib import Path
 from datetime import timedelta
-import json, os, re, shutil, subprocess, sys, tempfile, threading
+import json, os, re, subprocess, threading
 from intelligence import now, ai, model
 from guidance import evidence
 from service import uid
 from desktop import WSL, WIN, winpath
 import requests
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 guard = threading.RLock()
 queues = {}
 
@@ -83,8 +83,8 @@ def queue(s, d):
                     continue
                 new = {
                     "retry": ("失败", "等待"),
-                    "cancel": ("等待 暂停", "已取消"),
-                    "pause": ("等待", "暂停"),
+                    "cancel": ("等待 暂停 传输中", "已取消"),
+                    "pause": ("等待 传输中", "暂停"),
                     "resume": ("暂停", "等待"),
                 }[d["op"]]
                 if j["status"] in new[0].split():
@@ -137,7 +137,7 @@ def queue(s, d):
             j.get("busy") for j in jobs
         ):
             job = next(j for j in reversed(jobs) if j["status"] == "等待")
-            job.update(busy=True, status="传输中")
+            job.update(busy=True, status="传输中", bytes=0)
             threading.Thread(target=transfer, args=(s, job), daemon=True).start()
         return [dict(j) for j in jobs[:500]]
 
@@ -151,7 +151,15 @@ def transfer(s, j):
         p.parent.mkdir(exist_ok=True, parents=True)
         if not p.resolve().is_relative_to(root(s, j["cloud"])):
             raise PermissionError()
-        raw = s.file(j["id"])
+
+        def checkpoint(count):
+            with guard:
+                if j["status"] != "传输中":
+                    raise InterruptedError()
+                j["bytes"] = count
+
+        raw = s.file(j["id"], progress=checkpoint)
+        checkpoint(0)
         j["total"] = len(raw)
         prior = delivered(s).get(str(p), {})
         known = Path(prior.get("saved", p))
@@ -160,8 +168,9 @@ def transfer(s, j):
             and known.is_file()
             and known.read_bytes() == raw
         ):
-            j["saved"] = str(known)
-            j.update(status="已跳过", bytes=len(raw))
+            with guard:
+                checkpoint(len(raw))
+                j.update(status="已跳过", saved=str(known))
             return
         for n in range(1000):
             file = p if not n else p.with_name(f"{p.stem} ({n}){p.suffix}")
@@ -172,19 +181,25 @@ def transfer(s, j):
             try:
                 with out:
                     for k in range(0, len(raw), 1024 * 512):
-                        j["bytes"] = k + out.write(raw[k : k + 1024 * 512])
+                        checkpoint(k + out.write(raw[k : k + 1024 * 512]))
+                with guard:
+                    checkpoint(len(raw))
+                    j.update(
+                        status="已写入同步目录" if j["cloud"] else "已下载",
+                        saved=str(file),
+                    )
             except Exception:
                 file.unlink(missing_ok=True)
                 raise
-            j.update(
-                status="已写入同步目录" if j["cloud"] else "已下载", saved=str(file)
-            )
             return
         raise ValueError()
     except Exception as exc:
-        j.update(
-            status="失败", error="检查目录、网络及文件权限 · " + type(exc).__name__
-        )
+        with guard:
+            if j["status"] == "传输中":
+                j.update(
+                    status="失败",
+                    error="检查目录、网络及文件权限 · " + type(exc).__name__,
+                )
     finally:
         with guard:
             if j.get("saved"):
@@ -272,6 +287,16 @@ def tutor(s, d, lock=guard):
         dict(**r, name=s.items.get(r["id"], {}).get("name", "选中文字"))
         for r in sources
     ]
+    if d.get("provider") == "codex":
+        from codex_bridge import answer as ask_cli
+
+        if d.get("consent") is not True:
+            raise ValueError("请确认将问题及所选材料发送给 Codex")
+        if not q.strip():
+            raise ValueError("请填写问题")
+        if ids and not refs:
+            raise ValueError("未找到可读正文，请更换引用材料")
+        return dict(answer=ask_cli(q, refs, d["key"]), refs=refs)
     if not refs:
         raise ValueError("未找到可读正文，请选择有文本的材料或粘贴字幕")
     answer = "当前使用本地规则，以下为相关原文。"
@@ -315,15 +340,4 @@ def grade_groups(s, cid):
             )
             for g in groups
         ],
-    )
-
-
-def agent_config():
-    return dict(
-        mcpServers={
-            "zhike": {
-                "command": sys.executable,
-                "args": [str(Path(__file__).resolve().with_name("connector.py"))],
-            }
-        }
     )

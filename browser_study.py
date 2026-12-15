@@ -28,6 +28,7 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.click("#settingsLink")
     page.click("text=外部助手")
+    page.click("text=手动配置与其他 MCP 客户端")
     page.wait_for_selector("#mcp:has-text('connector.py')")
     page.keyboard.press("Escape")
     page.click("#nav3")

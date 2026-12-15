@@ -378,7 +378,7 @@ function settingsPage() {
       data.model + " · " + (data.rag ? "向量检索" : "基础检索"),
       "connections('ai')",
     ],
-    ["外部助手", "通过 MCP 接入 Codex 等客户端", "agentSetup()"],
+    ["外部助手", "Codex CLI · 登录检测、问答测试与 MCP 注册", "agentSetup()"],
     ["云盘与存储", "下载位置、增量同步与目录结构", "storagePanel()"],
     ["同步与提醒", "同步频率、后台常驻、系统自启", "syncSettings()"],
     ["技能与任务", "管理自动化和定时任务", "taskCenter()"],
@@ -394,7 +394,7 @@ function settingsPage() {
     .join(
       "",
     )}</select><select onchange="localStorage.font=this.value;theme()">${[15, 16, 18].map((n) => `<option value="${n}" ${n == localStorage.font ? "selected" : ""}>字号 ${n}</option>`).join("")}</select></div></section>${group(
-    "知课 3.0",
+    "知课 3.0.1",
     [
       ["数据与隐私", "查看模型使用范围", "privacy()"],
       ["配置向导", "重新打开首次设置", "welcome(0)"],

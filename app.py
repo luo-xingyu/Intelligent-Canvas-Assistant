@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 import requests
 
-import connections, student, reader
+import connections, student, reader, codex_bridge
 import desktop, workflows, re, time, threading, subprocess
 
 app = Flask(__name__)
@@ -180,7 +180,15 @@ def api(action):
         if action == "gradeGroups" and s:
             return jsonify(student.grade_groups(s, str(d["cid"])))
         if action == "agentConfig":
-            return jsonify(student.agent_config())
+            return jsonify(mcpServers={"zhike": codex_bridge.server()})
+        if action == "codex":
+            if d.get("op") == "cancel":
+                return jsonify(codex_bridge.cancel(d["key"]))
+            if d.get("op") == "probe":
+                return jsonify(
+                    message=codex_bridge.answer("仅回复 ZHIKE_OK", [], d["key"])
+                )
+            return jsonify(codex_bridge.manage(d))
         if action == "release":
             return jsonify(student.releases())
         if s and action in (

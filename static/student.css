@@ -554,3 +554,9 @@ button.entry > span {
     min-height: 42px;
   }
 }
+.codexPanel section { border-top: 1px solid var(--border); padding: 16px 0; }
+.codexPanel section p { color: #456074; margin: 6px 0; }
+.codexPanel details { margin-top: 12px; color: #126858; }
+.codexPanel button:disabled { opacity: .55; cursor: default; }
+#cliMessage { color: #096558; font-weight: 600; }
+.codexPanel pre { overflow-wrap: anywhere; }

@@ -14,7 +14,7 @@ function typeset(el) {
       ],
     });
 }
-function dock(ids = null, q = "", selection = "") {
+function dock(ids = null, q = "", selection = "", provider="default") {
   if (!ids)
     ids =
       tab === 0 && selected
@@ -30,8 +30,10 @@ function dock(ids = null, q = "", selection = "") {
   refs3 = ids.filter((i) => items[i]).slice(0, 12);
   text3 = selection.slice(0, 4500);
   modal(
-    `<div class="mentor" ondragover="event.preventDefault()" ondrop="event.preventDefault();addText(event.dataTransfer.files[0])"><div class="row"><h2>${icon("sparkles")} 随课问答</h2><button onclick="mentorAbort?.abort();closeBox()">关闭</button></div><div class="bar"><input id="refQuery" class="grow" placeholder="@ 搜索课程、作业和资料" oninput="pickRefs()" onfocus="pickRefs()"><button onclick="connections('ai')">${esc(data.model)}</button></div><div id="refChoices"></div><div id="chips" class="bar"></div>${text3 ? `<details><summary>选中文字 · ${text3.length} 字</summary><pre>${esc(text3)}</pre></details>` : ""}<label class="link">附加文本或字幕<input type="file" accept=".md,.txt,.srt,.vtt,.csv,.py" onchange="addText(this.files[0])"></label><small id="attached"></small><div id="tutorResult"></div><form onsubmit="event.preventDefault();tutorAsk()"><textarea id="question" rows="3" placeholder="问一个问题，或输入 @ 选择来源" oninput="if(this.value.endsWith('@')){$('refQuery').focus()}" required>${esc(q)}</textarea><small>最多 12 份来源。启用模型后将发送相关片段。</small><div class="bar"><button class="primary" id="sendTutor">发送 ↑</button><button type="button" onclick="copyContext()">复制给外部助手</button><button type="button" onclick="sessions()">问答记录</button><button type="button" onclick="studyPlan()">安排复习</button></div></form></div>`,
+    `<div class="mentor" ondragover="event.preventDefault()" ondrop="event.preventDefault();addText(event.dataTransfer.files[0])"><div class="row"><h2>${icon("sparkles")} 随课问答</h2><button onclick="mentorAbort?.abort();closeBox()">关闭</button></div><div class="bar"><input id="refQuery" class="grow" placeholder="@ 搜索课程、作业和资料" oninput="pickRefs()" onfocus="pickRefs()"><select id="answerProvider" aria-label="回答方式" onchange="providerHint()"><option value="default">${esc(data.model)}</option><option value="codex">Codex CLI</option></select></div><div id="refChoices"></div><div id="chips" class="bar"></div>${text3 ? `<details><summary>选中文字 · ${text3.length} 字</summary><pre>${esc(text3)}</pre></details>` : ""}<label class="link">附加文本或字幕<input type="file" accept=".md,.txt,.srt,.vtt,.csv,.py" onchange="addText(this.files[0])"></label><small id="attached"></small><div id="tutorResult"></div><form onsubmit="event.preventDefault();tutorAsk()"><textarea id="question" rows="3" placeholder="问一个问题，或输入 @ 选择来源" oninput="if(this.value.endsWith('@')){$('refQuery').focus()}" required>${esc(q)}</textarea><small id="sendHint"></small><div class="bar"><button class="primary" id="sendTutor">发送 ↑</button><button type="button" onclick="copyContext()">复制给外部助手</button><button type="button" onclick="sessions()">问答记录</button><button type="button" onclick="studyPlan()">安排复习</button></div></form></div>`,
   );
+  $("answerProvider").value=provider;
+  providerHint();
   chips();
   if (!refs3.length && !text3) $("refQuery").focus();
   else $("question").focus();
@@ -89,7 +91,10 @@ async function tutorAsk() {
     mentorAbort.abort();
     return;
   }
-  if (!ids.length && !text3) {
+  if (!q) { $("question").focus(); $("err").textContent="请填写问题"; return; }
+  const codex=$("answerProvider").value==="codex"
+  if (codex && !confirm("通过本机 Codex CLI 发送本次问题"+(ids.length?"及 "+ids.length+" 份引用材料的相关片段":"")+(text3?"和附加文字":"")+"？使用 Codex 账号额度。")) return;
+  if (!codex && !ids.length && !text3) {
     closeBox();
     show(3);
     ask(q);
@@ -100,10 +105,19 @@ async function tutorAsk() {
   $("sendTutor").textContent = "停止";
   out.innerHTML = '<i class="spinner"></i> 正在读取引用资料…';
   mentorAbort = new AbortController();
+  const key=crypto.randomUUID();
+  const active=mentorAbort;
+  if(codex){
+    out.textContent="Codex 正在回答…";
+    active.signal.addEventListener("abort",()=>api("codex",{op:"cancel",key}).catch(()=>{}),{once:true})
+  }
+  const onClose=()=>active.abort();
+  $("box").addEventListener("close",onClose,{once:true});
+  $("answerProvider").disabled=true;
   try {
     const r = await api(
       "tutor",
-      { ids, q, selection: text3 },
+      { ids, q, selection: text3, provider:codex?"codex":"default",consent:codex,key },
       mentorAbort.signal,
     );
     const html = (await api("mathText", { text: r.answer })).html;
@@ -123,6 +137,8 @@ async function tutorAsk() {
   } catch (e) {
     out.textContent = e.name === "AbortError" ? "已停止" : e.message;
   } finally {
+    $("box").removeEventListener("close",onClose)
+    if($("answerProvider"))$("answerProvider").disabled=false;
     mentorAbort = null;
     if ($("sendTutor")) $("sendTutor").textContent = "再次生成";
   }

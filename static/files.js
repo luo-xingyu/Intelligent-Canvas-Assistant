@@ -146,7 +146,7 @@ async function refreshTransfers(op, key) {
     jobRows
       .map(
         (j) =>
-          `<div class="line"><div class="row"><strong>${esc(j.name)}</strong><span>${j.status}　${size(j.total)}</span></div><small>${esc(j.error || j.saved || j.path)}</small><div class="bar">${j.status === "传输中" ? (j.total ? `<progress max="${j.total}" value="${j.bytes}"></progress> ${size(j.bytes)} / ${size(j.total)}` : "<progress></progress>") : ""}${({ 等待: ["pause", "cancel"], 暂停: ["resume", "cancel"], 失败: ["retry"] }[j.status] || []).map((k) => `<button onclick="refreshTransfers('${k}','${j.key}')">${{ pause: "暂停排队", resume: "继续", cancel: "取消", retry: "重试" }[k]}</button>`).join("")}</div></div>`,
+          `<div class="line"><div class="row"><strong>${esc(j.name)}</strong><span>${j.status}　${size(j.total)}</span></div><small>${esc(j.error || j.saved || j.path)}</small><div class="bar">${j.status === "传输中" ? (j.total ? `<progress max="${j.total}" value="${j.bytes}"></progress> ${size(j.bytes)} / ${size(j.total)}` : "<progress></progress>") : ""}${({ 传输中: ["pause", "cancel"], 等待: ["pause", "cancel"], 暂停: ["resume", "cancel"], 失败: ["retry"] }[j.status] || []).map((k) => `<button onclick="refreshTransfers('${k}','${j.key}')">${{ pause: "暂停", resume: "重新开始", cancel: "取消", retry: "重试" }[k]}</button>`).join("")}</div></div>`,
       )
       .join("") || "暂无传输任务";
   if (jobRows.some((j) => ["等待", "传输中"].includes(j.status)))

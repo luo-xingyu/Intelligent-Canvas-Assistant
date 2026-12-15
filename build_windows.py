@@ -23,7 +23,7 @@ def stage(folder):
             "__pycache__", "*.pyc", "pip", "pip-*.dist-info", "direct_url.json"
         ),
     )
-    for name in "app canvas connections connector desktop documents filters guidance intelligence reader student retrieval service skills workflows".split():
+    for name in "app canvas codex_bridge connections connector desktop documents filters guidance intelligence reader student retrieval service skills workflows".split():
         shutil.copy(name + ".py", folder)
     for name in ["tray.ps1", ".env.example", "README.md"]:
         shutil.copy(name, folder)
@@ -43,7 +43,7 @@ if "%~1"=="--background" (
 
 def installer(folder):
     db = m.init_database(
-        "dist/ZhiKe-x64.msi", schema, APP, m.gen_uuid(), "3.0.0", "ZhiKe"
+        "dist/ZhiKe-x64.msi", schema, APP, m.gen_uuid(), "3.0.1", "ZhiKe"
     )
     m.add_tables(db, sequence)
     cab = m.CAB("zhike")

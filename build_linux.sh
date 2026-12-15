@@ -16,7 +16,7 @@ if [[ -n "${ZHIKE_COMPAT:-}" ]]; then
  cp -a "$ZHIKE_COMPAT"/usr/lib/x86_64-linux-gnu/. "$D/compat/"
  cp -a "$ZHIKE_COMPAT"/usr/share/doc "$D/compat/"
 fi
-cp app.py canvas.py connections.py connector.py desktop.py documents.py filters.py guidance.py intelligence.py reader.py retrieval.py service.py skills.py student.py workflows.py .env.example README.md "$D/app"
+cp app.py canvas.py codex_bridge.py connections.py connector.py desktop.py documents.py filters.py guidance.py intelligence.py reader.py retrieval.py service.py skills.py student.py workflows.py .env.example README.md "$D/app"
 cp -r static "$D/app/"
 mkdir -p "$D/app/native/windows"
 cp native/windows/lecture.js "$D/app/native/windows/"
@@ -36,6 +36,7 @@ umask 077
 mkdir -p "$dir"
 cd "$dir"
 [ -e .env ] || cp "$here/app/.env.example" .env
+if [ "${1:-}" = --mcp ]; then exec "$here/runtime/bin/python3" "$here/app/connector.py"; fi
 exec "$here/runtime/bin/python3" "$here/app/app.py" "${1:---open}"
 SH
 chmod +x "$D/AppRun"
@@ -63,7 +64,7 @@ cat >nfpm.yaml <<'YAML'
 name: zhike
 arch: amd64
 platform: linux
-version: 3.0.0
+version: 3.0.1
 maintainer: ZhiKe
 description: ZhiKe student desktop for Canvas
 contents:

@@ -20,14 +20,6 @@ function projectGrade(f) {
       : "剩余部分平均至少 " + Math.max(0, Math.ceil(need * 100) / 100) + " 分。"
     : "";
 }
-async function agentSetup() {
-  const config = await api("agentConfig"),
-    v = config.mcpServers.zhike;
-  modal(`<h2>接入外部助手</h2><p>保持知课运行。在同一系统的 Codex CLI 终端执行以下命令，或将下方 MCP 配置导入可信客户端。</p>
- <pre>codex mcp add zhike -- "${esc(v.command)}" "${esc(v.args[0])}"</pre><pre id="mcp">${esc(JSON.stringify(config, null, 2))}</pre>
- <p>客户端可以读取课程和文件、发起技能。写入和提交仍需在知课确认。</p>
- <button onclick="navigator.clipboard.writeText($('mcp').textContent).then(()=>this.textContent='已复制')">复制配置</button> <button onclick="closeBox()">关闭</button>`);
-}
 function studyPlan() {
   const source = refs3.map((i) => items[i]).find(Boolean);
   const name = source?.course || "复习";

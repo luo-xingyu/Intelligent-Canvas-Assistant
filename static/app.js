@@ -624,7 +624,7 @@ let activeChat = null,
   expansion = null;
 function chat() {
   const busy = activeChat ? "disabled" : "";
-  return `<div class="panel"><div class="row"><h2>对话助手</h2><button onclick="sessions()">历史会话</button><button onclick="taskCenter()">技能与任务</button><button onclick="connections('ai')">切换模型</button><button onclick="clearConversation()" ${busy}>清空对话</button></div>
+  return `<div class="panel"><div class="row"><h2>对话助手</h2><button onclick="codexDock()" ${busy}>用 Codex 提问</button><button onclick="sessions()">历史会话</button><button onclick="taskCenter()">技能与任务</button><button onclick="connections('ai')">切换模型</button><button onclick="clearConversation()" ${busy}>清空对话</button></div>
  <div class="bar">${["未来三天未提交的作业", "未交作业及提交要求", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button ${busy} onclick="ask(this.textContent)">${t}</button>`).join("")}</div>
  <div id="history" role="log">${historyRows.join("")}
  ${inlineId ? card(inlineId) : ""}
