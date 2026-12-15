@@ -10,9 +10,9 @@ with sync_playwright() as p:
     page.add_init_script("localStorage.onboardingComplete='1'")
     page.goto(os.getenv("TEST_URL", "http://127.0.0.1:5181"))
     page.click("#nav0")
-    page.wait_for_selector("#upload")
-    assert "演示课程" in page.inner_text("#mode")
-    assert "本地规则" in page.inner_text("#mode")
+    page.wait_for_selector("#upload", state="attached")
+    assert "演示模式" in page.inner_text("#mode")
+    assert "本地规则" in page.get_attribute("#mode", "title")
     page.screenshot(path=os.path.join(tempfile.gettempdir(), "canvas.png"))
 
     def click(t):
@@ -76,7 +76,7 @@ with sync_playwright() as p:
     assert page.locator("#history .line").count() == 2
     print("三天作业", round(time.perf_counter() - start, 3))
     ask("检查其中第二项")
-    page.wait_for_selector("#upload")
+    page.wait_for_selector("#upload", state="attached")
     assert "梯度下降实验" in page.inner_text(".review-card")
     page.set_input_files(
         "#upload",
@@ -100,12 +100,15 @@ with sync_playwright() as p:
     print("会议待办", round(time.perf_counter() - start, 3))
     start = time.perf_counter()
     nav(2)
+    page.get_by_test_id("search-mode").click()
+    page.locator(".ant-select-item-option-content:text-is('搜正文内容')").click()
     page.fill("#q", "过拟合与正则化")
-    click("搜索内容")
-    page.wait_for_selector("article .line")
-    assert page.locator("article .line").count() == 2
+    page.press("#q", "Enter")
+    page.wait_for_selector(".fileLine:has(.snippet)")
+    assert page.locator(".fileLine:has(.snippet)").count() == 2
     print("知识点检索", round(time.perf_counter() - start, 3))
     page.locator("button:has-text('全选结果')").click()
+    click("打包 / 合并 / 摘要")
     click("合并资料")
     click("确认执行")
     page.wait_for_selector("dialog a")

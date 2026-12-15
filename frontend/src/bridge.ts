@@ -1,3 +1,11 @@
+import { preview } from "./components/common/QuickLookModal";
+import { useTransferStore } from "./stores/useTransferStore";
+import renderMathInElement from "katex/contrib/auto-render";
+const controllers = import.meta.glob("./controllers/*.js", {
+  query: "?url&no-inline",
+  eager: true,
+  import: "default",
+}) as Record<string, string>;
 import { markdown, controls } from "./components/common/classic";
 import DOMPurify from "dompurify";
 import { api } from "./api/endpoints";
@@ -49,6 +57,14 @@ export function route(path: string) {
 }
 declare global {
   var study: {
+    select: (id: string) => void;
+    choose: (ids: string[]) => void;
+    label: (ids: string[]) => void;
+    day: (date: string, course: string) => void;
+    lessons: (items: unknown[]) => void;
+    form: (target: HTMLElement, section: string) => void;
+    video: (course: string) => void;
+    session: (provider: string) => void;
     route: (i: number, name?: string) => void;
     review: (token: string) => Promise<void>;
     calendar: (rows: Plan[]) => void;
@@ -77,9 +93,20 @@ export function start(navigate: (path: string) => void) {
     if (k === "engine" || k === "sessions") useChatStore.setState({ [k]: v });
   };
   Object.assign(window, {
+    renderMathInElement,
     workspace: {
       markdown,
       controls,
+      preview,
+      article: (article: string) => set({ article }),
+      date: (date: string) => set({ date }),
+      syncing: (syncing: boolean) => set({ syncing }),
+      chat: (busy: boolean, count: number) =>
+        useChatStore.setState({ busy, count }),
+      transfers: () => {
+        useTransferStore.setState({ open: true });
+        void refresh();
+      },
       api,
       native,
       mentor,
@@ -91,10 +118,19 @@ export function start(navigate: (path: string) => void) {
       confirm: (review: Review) => set({ review }),
       update: (release: Release) => set({ release }),
       failed: () => set({ failed: true }),
-      page(tab: number, snapshot: Snapshot, names: string[], course: string) {
+      page(
+        tab: number,
+        snapshot: Snapshot,
+        names: string[],
+        course: string,
+        selection?: string,
+      ) {
         const state = useAppStore.getState();
-        set({ tab, snapshot: { ...snapshot }, names, course });
-        if (tab === 10) void refresh();
+        set({ tab, snapshot: { ...snapshot }, names, course, selection });
+        if (tab === 10) {
+          useTransferStore.setState({ open: true });
+          void refresh();
+        }
         if (!state.ready) return;
         const next =
           "/" +
@@ -123,24 +159,17 @@ export function start(navigate: (path: string) => void) {
     },
   });
   const list = [
-    "companion",
-    "tasks",
+    "preferences",
+    "library",
     "campus",
-    "settings",
-    "icons",
-    "math/katex.min",
-    "math/auto-render.min",
-    "study",
-    "files",
-    "mentor",
-    "school",
-    "codex",
-    "extra",
-    "app",
+    "automation",
+    "conversation",
+    "workspace",
+    "start",
   ];
   for (const file of list) {
     const script = document.createElement("script");
-    script.src = "/static/" + file + ".js";
+    script.src = controllers["./controllers/" + file + ".js"];
     script.async = false;
     script.onerror = () => {
       set({ failed: true });

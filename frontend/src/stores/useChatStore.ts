@@ -4,12 +4,16 @@ type Chat = {
   engine: "default" | "codex";
   sessions: { title: string; raw: string }[];
   active: string;
+  busy: boolean;
+  count: number;
   streaming: boolean;
 };
 export const useChatStore = create<Chat>(() => ({
   engine: "default",
   sessions: [],
   active: "",
+  busy: false,
+  count: 0,
   streaming: false,
 }));
 export const runStream: typeof stream = async (...args) => {

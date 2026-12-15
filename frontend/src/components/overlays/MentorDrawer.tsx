@@ -77,7 +77,7 @@ export default function MentorDrawer() {
     <Drawer
       open={open}
       title="随课问 AI"
-      width={460}
+      width={520}
       data-testid="mentor-drawer"
       onClose={close}
     >
@@ -117,19 +117,37 @@ export default function MentorDrawer() {
             {selection}
           </details>
         )}
-        <input
-          type="file"
-          aria-label="附加文本"
-          data-testid="attachment"
-          accept=".txt,.srt,.md,.csv,.vtt,.py"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (f) {
-              change({ selection: (await f.text()).slice(0, 4500) });
-              allow(false);
-            }
+        <div
+          className="dropzone"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={async (e) => {
+            e.preventDefault();
+            const f = e.dataTransfer.files[0];
+            if (!f || !/[.](txt|srt|md|csv|vtt|py)$/i.test(f.name))
+              return tell("请拖入文本或字幕文件");
+            change({
+              selection: (await f.slice(0, 20000).text()).slice(0, 4500),
+            });
+            allow(false);
           }}
-        />
+        >
+          拖入文本或字幕，最多引用 4500 字
+          <input
+            type="file"
+            aria-label="附加文本"
+            data-testid="attachment"
+            accept=".txt,.srt,.md,.csv,.vtt,.py"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                change({
+                  selection: (await f.slice(0, 20000).text()).slice(0, 4500),
+                });
+                allow(false);
+              }
+            }}
+          />
+        </div>
         <Input.TextArea
           id="question"
           rows={4}

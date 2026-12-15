@@ -1,4 +1,4 @@
-import { Modal } from "antd";
+import { Modal, Alert } from "antd";
 import { set, useAppStore } from "../../stores/useAppStore";
 import { useState } from "react";
 export default function ConfirmActionModal() {
@@ -32,6 +32,19 @@ export default function ConfirmActionModal() {
         }
       }}
     >
+      <Alert
+        type={r.blocked ? "info" : r.writes && r.live ? "warning" : "info"}
+        showIcon
+        message={
+          r.blocked
+            ? "只读预览"
+            : r.writes && r.live
+              ? "将写入 Canvas"
+              : r.live
+                ? "本地操作"
+                : "演示模式 · 不影响真实课程"
+        }
+      />
       {r.objects.map((x, i) => (
         <div key={i}>{x}</div>
       ))}

@@ -2,8 +2,14 @@
 
 知课是面向上海交通大学 Canvas 的学生端本地学习与 AI 助手，把跨课截止日期、作业要求和复习资料放在同一处。
 
-<!-- 浅色主视觉：docs/screenshots/overview-light.png -->
-<!-- 深色主视觉：docs/screenshots/overview-dark.png -->
+| 浅色 | 深色 |
+| :--- | :--- |
+| ![学习概览 · 浅色](docs/screenshots/overview-light.png) | ![学习概览 · 深色](docs/screenshots/overview-dark.png) |
+| ![课程资料 · 浅色](docs/screenshots/files-light.png) | ![课程资料 · 深色](docs/screenshots/files-dark.png) |
+| ![作业中心 · 浅色](docs/screenshots/assignments-light.png) | ![作业中心 · 深色](docs/screenshots/assignments-dark.png) |
+| ![外观与主题 · 浅色](docs/screenshots/settings-light.png) | ![外观与主题 · 深色](docs/screenshots/settings-dark.png) |
+
+在「设置 → 外观与主题」切换浅色、深色或跟随系统，也可调整主色、字号和布局密度。按 **Ctrl + K** 搜索课程、作业和资料；选中资料行后按 **空格** 预览，用 **↑ / ↓** 切换文件，按 **Esc** 关闭。
 
 ## 核心功能
 

@@ -19,7 +19,7 @@ python app.py
 
 Flask 同时提供 API 和静态前端。访问 http://127.0.0.1:5178，
 默认加载 `static/dist/index.html`。源码启动器首次运行或前端源码更新后会自动构建；安装包无需 Node.js。
-前端开发可另开终端，在 `frontend/` 下运行 `npm run dev`，由 Vite 代理 Flask。提交前执行 `npm run typecheck && npm run build`。未迁移的业务视图仍依赖 `static/` 下的脚本，打包时需同时保留。
+前端开发可另开终端，在 `frontend/` 下运行 `npm run dev`，由 Vite 代理 Flask。提交前执行 `npm run typecheck && npm run build`。业务控制器位于 `frontend/src/controllers/`，由 Vite 随页面构建。打包只需构建目录、应用图标与许可文件。
 
 桌面启动：Windows 运行 `start.cmd`，Linux 或 WSL 运行 `sh start.sh`。
 Windows 和 WSL 需要 .NET Framework x64 编译器及 WebView2 Runtime。
@@ -37,6 +37,8 @@ python tests/e2e/smoke_server.py
 保持演示服务运行，在另一个已激活虚拟环境的终端执行：
 ```sh
 python tests/e2e/browser_theme.py
+python tests/e2e/browser_desktop.py
+python tests/e2e/browser_student.py
 python tests/e2e/test_workspace.py
 python tests/e2e/browser_study.py
 python tests/e2e/browser_codex.py

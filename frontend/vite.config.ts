@@ -16,6 +16,9 @@ export default defineConfig({
       output: {
         onlyExplicitManualChunks: true,
         manualChunks(id) {
+          if (/node_modules\/antd\/es\/(table|upload)\//.test(id))
+            return "data-views";
+          if (/node_modules\/(rc-picker)\//.test(id)) return "data-controls";
           if (id.includes("node_modules/katex/")) return "formula";
           if (id.includes("node_modules/highlight.js/")) return "highlight";
           if (

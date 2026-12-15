@@ -357,6 +357,11 @@ class Service:
                     for a, b in v.items()
                     if a not in ("signature", "download", "parts")
                 }
+                | (
+                    {"cached": (self.root / v["rev"]).is_file()}
+                    if v["kind"] == "f" and v.get("rev")
+                    else {}
+                )
                 for k, v in self.items.items()
             },
             courses=self.s.get("courseNames", {}),
@@ -381,9 +386,9 @@ class Service:
         f = self.get(id, "f")
         path = self.root / f["rev"]
         if not path.exists() and self.client:
-            if progress and hasattr(self.client,"resume"):
-                part=path.with_name(path.name+".part")
-                self.client.resume(f,part,progress)
+            if progress and hasattr(self.client, "resume"):
+                part = path.with_name(path.name + ".part")
+                self.client.resume(f, part, progress)
                 part.replace(path)
                 return path.read_bytes()
             raw = self.client.download(f)

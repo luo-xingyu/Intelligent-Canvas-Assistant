@@ -32,7 +32,7 @@ with sync_playwright() as p:
     page.click("#settingsLink")
     page.click("text=外部助手")
     page.click("#askCodex")
-    assert page.input_value("#chatEngine") == "codex"
+    assert "Codex CLI" in page.locator(".ant-segmented-item-selected").last.inner_text()
     page.fill("#input", "截止日期？")
     page.once("dialog", lambda d: d.dismiss())
     page.press("#input", "Enter")

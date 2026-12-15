@@ -5,6 +5,7 @@ export type Review = {
   objects: string[];
   details: string;
   previous?: { time: string; place: string; action: string };
+  writes: boolean;
   submit: boolean;
   live: boolean;
   blocked: boolean;
@@ -13,6 +14,12 @@ export type Review = {
 };
 export type Release = { message: string; file?: string; version: string };
 type State = {
+  selection?: string;
+  fileQuery?: { course: string; q: string };
+  date?: string;
+  notifications?: boolean;
+  syncing?: boolean;
+  article?: string;
   snapshot?: Snapshot;
   names: string[];
   tab: number;

@@ -27,7 +27,7 @@ with sync_playwright() as p:
         route.fulfill(json={"ok": True})
 
     page.route("**/api/codex", cancel)
-    page.select_option("#chatEngine", "codex")
+    page.get_by_test_id("chat-engine").get_by_text("Codex CLI").click()
     page.fill("#input", "停止测试")
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_request("**/api/codexChat") as pending:

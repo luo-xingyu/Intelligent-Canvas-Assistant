@@ -12,10 +12,10 @@ with sync_playwright() as p:
     for _ in range(4):
         page.get_by_test_id("next").click()
     page.get_by_test_id("nav-assignments").click()
-    page.wait_for_selector("#upload")
+    page.wait_for_selector("#upload", state="attached")
     page.get_by_test_id("mentor").click()
     page.get_by_test_id("review").click()
-    page.get_by_role("button", name="加入本机日历").click()
+    page.get_by_role("button", name="加入学习日历").click()
     page.click("text=打开复习材料")
     page.get_by_test_id("references").locator(
         ".ant-select-selection-item"
@@ -38,9 +38,9 @@ with sync_playwright() as p:
     page.press("#input", "Enter")
     page.wait_for_selector("#history .line")
     page.wait_for_function("!activeChat")
-    page.click("text=历史会话")
-    page.click("text=新建对话")
-    page.click("text=历史会话")
+    page.click("text=问答记录")
+    page.locator("dialog").get_by_text("新建对话").click()
+    page.click("text=问答记录")
     page.locator("dialog .line button").first.click()
     page.wait_for_selector("#history .archived")
     page.click("#nav8")

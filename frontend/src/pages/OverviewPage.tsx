@@ -1,3 +1,10 @@
+import { Due, courseColor, pref } from "./shared";
+import { dayKey, shift } from "./CalendarPage";
+import { useState } from "react";
+import { Button, Select } from "antd";
+import { set } from "../stores/useAppStore";
+import FileTypeIcon from "../components/common/FileTypeIcon";
+import ReviewPlanModal from "../components/overlays/ReviewPlanModal";
 import {
   ArrowRight,
   ClipboardList,
@@ -37,6 +44,23 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
     .filter((x) => Date.parse(x.due) > now)
     .sort((a, b) => a.due.localeCompare(b.due));
   const names = useAppStore((s) => s.names);
+  const [chosen, choose] = useState(names[0]),
+    [plan, edit] = useState(false);
+  const refs = ["n", "g", "a", "f"].flatMap((k) =>
+    items
+      .filter((i) => i.course === chosen && i.kind === k)
+      .slice(0, k === "f" ? 6 : 2)
+      .map((i) => i.id),
+  );
+  const read = pref<string[]>("zhike.read." + data.profile, []);
+  const unread = new Set(
+    data.news
+      ?.filter(
+        (n) =>
+          !read.includes(n.id + "@" + n.at) && data.items[n.id]?.kind === "n",
+      )
+      .map((n) => n.id),
+  ).size;
   const recent: string[] = JSON.parse(
     localStorage.getItem("canvas.chat.v1." + data.profile + ".recent") || "[]",
   );
@@ -49,7 +73,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
             查看全部 <ArrowRight />
           </Link>
         </h2>
-        {list.slice(0, 5).map((x) => {
+        {list.slice(0, 4).map((x) => {
           const Icon =
             x.kind === "a" ? ClipboardList : x.kind === "n" ? Bell : FileText;
           const time = x.kind === "a" ? x.due : x.posted;
@@ -58,9 +82,11 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
               className="resource"
               key={x.id}
               data-testid={"resource-" + x.id}
-              onClick={() => jump(x.id)}
+              onClick={() =>
+                x.kind === "n" ? set({ article: x.id }) : jump(x.id)
+              }
             >
-              <Icon />
+              {x.kind === "f" ? <FileTypeIcon name={x.name} /> : <Icon />}
               <span>
                 <b>{x.name}</b>
                 <small>{x.course}</small>
@@ -107,43 +133,139 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
               </Link>
             </h2>
             <div>
-              {[
-                ["即将截止", upcoming.length, "/assignments"],
-                ["全部待交", pending.length, "/assignments"],
-                ["在读课程", names.length, "/courses"],
-              ].map(([title, n, path]) => (
-                <Link key={title} to={String(path)}>
-                  <strong>{n}</strong>
-                  {title}
-                </Link>
-              ))}
+              <Link to="/assignments">
+                <strong>{upcoming.length}</strong>7 天内待交
+              </Link>
+              <Link to="/assignments">
+                <strong>
+                  {upcoming.filter((x) => due(x) - now < 86400000).length}
+                </strong>
+                24 小时内
+              </Link>
+              <Link to="/updates">
+                <strong>{unread}</strong>未读公告
+              </Link>
+              <Link to="/files">
+                <strong>
+                  {items.filter((x) => x.kind === "f" && x.cached).length}
+                </strong>
+                已缓存资料
+              </Link>
+            </div>
+            <div className="weekStrip">
+              {Array.from({ length: 7 }, (_, i) => {
+                const day = shift(new Date(), i),
+                  key = dayKey(day),
+                  n = upcoming.filter(
+                    (x) => dayKey(new Date(x.due!)) === key,
+                  ).length;
+                return (
+                  <Link
+                    key={key}
+                    data-testid={"deadline-" + i}
+                    to={"/calendar?day=" + key}
+                  >
+                    <small>
+                      {i ? "周" + "日一二三四五六"[day.getDay()] : "今天"}
+                    </small>
+                    <b>{day.getDate()}</b>
+                    <i>{n ? n + " 项" : ""}</i>
+                  </Link>
+                );
+              })}
             </div>
           </div>
-          {rows("待交作业", "/assignments", pending)}
+          <section className="sheet">
+            <h2>
+              下一步要做
+              <Link to="/assignments">
+                全部作业 <ArrowRight />
+              </Link>
+            </h2>
+            {pending.slice(0, 6).map((x) => (
+              <div key={x.id} className="resource">
+                <span
+                  className="monogram"
+                  style={{ color: courseColor(x.course) }}
+                >
+                  {x.course[0]}
+                </span>
+                <button
+                  className="resourceLink"
+                  data-testid={"resource-" + x.id}
+                  onClick={() => jump(x.id)}
+                >
+                  <b>{x.name}</b>
+                  <small>
+                    {x.course} · {x.due ? date(x.due) : "未设截止时间"}
+                  </small>
+                </button>
+                <div className="quick">
+                  <Button size="small" onClick={() => jump(x.id)}>
+                    自查
+                  </Button>
+                  <Button size="small" onClick={() => dock([x.id])}>
+                    问 AI
+                  </Button>
+                </div>
+                <Due x={x} />
+              </div>
+            ))}
+            {!pending.length && <small>当前没有待交作业</small>}
+          </section>
           {plans.length > 0 && (
             <section className="sheet">
               <h2>
                 我的安排<Link to="/calendar">学习日历</Link>
               </h2>
               {plans.slice(0, 4).map((x) => (
-                <Link className="resource" key={x.local} to="/calendar">
+                <div className="resource" key={x.local}>
                   {x.name}
-                  <small>{date(x.due)}</small>
-                </Link>
+                  <small>{x.due ? date(x.due) : "未设截止时间"}</small>
+                  {x.refs?.length ? (
+                    <Button onClick={() => openPlan(x.local)}>
+                      打开复习材料
+                    </Button>
+                  ) : null}
+                </div>
               ))}
             </section>
           )}
           {rows(
-            "最近阅读",
+            "继续阅读",
             "/files",
             recent.map((id) => data.items[id]).filter(Boolean),
           )}
         </div>
         <div className="stack">
+          <section className="sheet">
+            <h2>考前复习助手</h2>
+            <Select
+              style={{ width: "100%" }}
+              value={chosen}
+              placeholder="选择课程"
+              onChange={choose}
+              options={names.map((value) => ({ value, label: value }))}
+            />
+            <div className="flow filterRow">
+              <Button
+                type="primary"
+                disabled={!chosen}
+                onClick={() => review(chosen)}
+              >
+                生成复习提纲
+              </Button>
+              <Button disabled={!chosen} onClick={() => edit(true)}>
+                安排复习
+              </Button>
+            </div>
+            <small>已选 {refs.length} 份资料、作业和反馈</small>
+            {plan && <ReviewPlanModal ids={refs} close={() => edit(false)} />}
+          </section>
           {rows("最新公告", "/updates", news)}
           <div>
             <h2>我的课程</h2>
-            <CoursesPage />
+            <CoursesPage compact />
           </div>
         </div>
       </div>

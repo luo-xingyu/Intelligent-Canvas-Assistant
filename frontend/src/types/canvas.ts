@@ -4,15 +4,33 @@ type Resource = {
   name: string;
   course: string;
   body?: string;
+  url?: string;
+  rich?: string;
   posted?: string;
   module?: string;
 };
 export type Assignment = Resource & {
   kind: "a";
-  submitted: boolean;
+  submitted: boolean | string;
+  attachments: string[];
+  rules?: [string, string, string][];
+  pending?: boolean;
+  deadline?: string;
+  error?: string;
+  missing?: string[];
+  extensions?: string[];
   due?: string;
 };
-export type Material = Resource & { kind: "f"; size?: number };
+export type Material = Resource & {
+  kind: "f";
+  cached?: boolean;
+  folder?: string;
+  category?: string;
+  week?: number;
+  modified?: string;
+  indexed?: boolean;
+  size?: number;
+};
 export type Announcement = Resource & { kind: "n" };
 export type Grade = Resource & { kind: "g"; score?: number };
 export type Item = Assignment | Material | Announcement | Grade;
@@ -20,6 +38,9 @@ export type Todo = { id: string; name: string; at?: string; time?: string };
 export type Snapshot = {
   items: Record<string, Item>;
   courses: Record<string, string>;
+  canSubmit: boolean;
+  news: { id: string; at: string; name: string }[];
+  rag?: boolean;
   live: boolean;
   model: string;
   version: string;
@@ -29,6 +50,8 @@ export type Snapshot = {
   todos: Record<string, Todo>;
 };
 export type Transfer = {
+  id: string;
+  cloud: boolean;
   name: string;
   key: string;
   status: string;

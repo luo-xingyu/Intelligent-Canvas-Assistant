@@ -104,7 +104,7 @@ def home():
     dist = Path(app.static_folder) / "dist"
     if (dist / "index.html").is_file():
         return send_from_directory(dist, "index.html", max_age=0)
-    return app.send_static_file("index.html")
+    return "Build the interface first: python scripts/build_frontend.py", 503
 
 
 @app.get("/assets/<path:name>")

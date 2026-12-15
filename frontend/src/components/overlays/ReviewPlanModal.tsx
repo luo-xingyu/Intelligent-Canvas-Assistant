@@ -1,70 +1,113 @@
-import { Modal, Form, Input } from "antd";
+import { Modal, Form, DatePicker, Input, Button } from "antd";
+import { Plus, Trash2 } from "lucide-react";
+import dayjs from "dayjs";
 import { useAppStore } from "../../stores/useAppStore";
 export default function ReviewPlanModal({
   ids,
   close,
 }: {
   ids: string[];
-  close: () => void;
+  close: (saved?: boolean) => void;
 }) {
-  const source = useAppStore((s) => s.snapshot?.items[ids[0]]);
-  const course = source?.course || "复习";
+  const source = useAppStore((s) => s.snapshot?.items[ids[0]]),
+    course = source?.course || "复习";
   const [form] = Form.useForm();
   return (
     <Modal
+      width={670}
       open
       title={"安排复习 · " + course}
+      onCancel={() => close()}
       data-testid="review-plan"
-      onCancel={close}
       onOk={() => form.submit()}
-      okText="加入本机日历"
+      okText="加入学习日历"
+      cancelText="取消"
     >
+      <p>调整复习时间与任务，保存后可在本机日历重新打开所选资料。</p>
       <Form
         form={form}
         layout="vertical"
-        onFinish={(values) => {
+        initialValues={{
+          rows: [1, 3, 7].map((n, i) => ({
+            due: dayjs().add(n, "day").hour(19).minute(0),
+            name: [
+              source?.name || "阅读材料",
+              "完成练习并核对易错点",
+              "回顾笔记并自测",
+            ][i],
+          })),
+        }}
+        onFinish={({ rows }) => {
           study.calendar(
-            [0, 1, 2].map((i) => ({
-              name: course + " · " + values["name" + i],
-              due: values["date" + i],
-              local: Date.now() + i,
+            rows.map((x: { name: string; due: dayjs.Dayjs }, i: number) => ({
+              name: course + " · " + x.name,
+              due: x.due.format("YYYY-MM-DDTHH:mm"),
               course,
               refs: ids,
+              local: Date.now() + i,
             })),
           );
-          close();
+          close(true);
         }}
       >
-        {[1, 3, 7].map((n, i) => {
-          const d = new Date();
-          d.setDate(d.getDate() + n);
-          d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-          return (
-            <div key={n}>
-              <Form.Item
-                label={"第 " + (i + 1) + " 次"}
-                name={"date" + i}
-                initialValue={d.toISOString().slice(0, 10) + "T19:00"}
-                rules={[{ required: true }]}
-              >
-                <Input data-testid={"review-date-" + i} type="datetime-local" />
-              </Form.Item>
-              <Form.Item
-                name={"name" + i}
-                initialValue={
-                  [
-                    source?.name || "阅读材料",
-                    "完成练习并核对易错点",
-                    "回顾笔记并自测",
-                  ][i]
+        <Form.List name="rows">
+          {(fields, { add, remove }) => (
+            <>
+              {fields.map(({ key, name }, i) => (
+                <section className="round" key={key}>
+                  <div className="flow between">
+                    <b>
+                      第 {i + 1} 次复习{" "}
+                      {["· 次日巩固", "· 3 日强化", "· 7 日复盘"][key]}
+                    </b>
+                    <Button
+                      type="text"
+                      danger
+                      disabled={fields.length === 1}
+                      title="删除轮次"
+                      icon={<Trash2 />}
+                      onClick={() => remove(name)}
+                    />
+                  </div>
+                  <div className="roundFields">
+                    <Form.Item
+                      name={[name, "due"]}
+                      label="复习时间"
+                      rules={[{ required: true }]}
+                    >
+                      <DatePicker
+                        data-testid={"review-date-" + i}
+                        showTime={{ format: "HH:mm" }}
+                        format="YYYY-MM-DD HH:mm"
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label="复习内容"
+                      name={[name, "name"]}
+                      rules={[{ required: true, whitespace: true }]}
+                    >
+                      <Input data-testid={"review-name-" + i} />
+                    </Form.Item>
+                  </div>
+                </section>
+              ))}
+              <Button
+                icon={<Plus />}
+                data-testid="add-round"
+                onClick={() =>
+                  add({
+                    due: dayjs()
+                      .add(fields.length * 3 + 1, "day")
+                      .hour(19)
+                      .minute(0),
+                  })
                 }
-                rules={[{ required: true, whitespace: true }]}
               >
-                <Input data-testid={"review-name-" + i} />
-              </Form.Item>
-            </div>
-          );
-        })}
+                增加轮次
+              </Button>
+            </>
+          )}
+        </Form.List>
       </Form>
     </Modal>
   );

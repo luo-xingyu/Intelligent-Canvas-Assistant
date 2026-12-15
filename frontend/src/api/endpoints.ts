@@ -10,7 +10,7 @@ type Pending = Token & {
 };
 type Job = Id & { status: string; token?: string };
 type Board = { skills: Record<string, Fields>; jobs: Job[] };
-type Hits = [string, ...unknown[]][];
+type Hits = [string, string, string, number, string][];
 type Parts = [string, string][];
 type Outputs = {
   cloudFile: Response;
@@ -46,7 +46,13 @@ type Outputs = {
   windowClosed: { background: boolean };
   index: Snapshot;
   cancel: Snapshot;
-  check: { draft: Id & { name: string; version: string }; results: unknown[] };
+  check: {
+    draft: Id & { name: string; version: string };
+    results: [string, string, string][];
+    advice?: string[];
+    parts: Parts;
+    error?: string;
+  };
   search: Hits;
   rank: Hits;
   chat: { op: string; ids: string[]; message?: string; scope?: string[] };

@@ -21,7 +21,6 @@ def main():
         )
     ]
     sources.extend((WEB / "src").rglob("*.*"))
-    sources.extend((ROOT / "static").glob("*.css"))
     if output.is_file() and all(
         p.stat().st_mtime <= output.stat().st_mtime for p in sources
     ):

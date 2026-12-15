@@ -16,9 +16,9 @@ export default function FileTypeIcon({ name }: { name: string }) {
         : ext?.startsWith("xls")
           ? [FileSpreadsheet, "#159760"]
           : ext === "zip"
-            ? [FileArchive, "#b08b25"]
+            ? [FileArchive, "#9053dd"]
             : ext === "mp4"
-              ? [Film, "#955dd9"]
+              ? [Film, "#6366da"]
               : ["js", "py", "cpp", "ts"].includes(ext || "")
                 ? [FileCode, "#159994"]
                 : [FileText, "#408be4"];

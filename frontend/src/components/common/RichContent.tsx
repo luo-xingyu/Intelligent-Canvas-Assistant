@@ -11,7 +11,23 @@ export default function RichContent({ text }: { text: string }) {
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex, highlight]}
         skipHtml
-        components={{ img: () => null }}
+        components={{
+          img: () => null,
+          pre: ({ children }) => (
+            <div className="codeSample">
+              <button
+                onClick={(e) =>
+                  navigator.clipboard.writeText(
+                    e.currentTarget.nextElementSibling?.textContent || "",
+                  )
+                }
+              >
+                复制代码
+              </button>
+              <pre>{children}</pre>
+            </div>
+          ),
+        }}
       >
         {text}
       </Markdown>

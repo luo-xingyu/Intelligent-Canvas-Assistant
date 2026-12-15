@@ -16,8 +16,11 @@ def payload(dest, windows=False):
     static = ROOT / "static"
     if not (static / "dist/index.html").is_file():
         raise SystemExit("Build frontend first: python scripts/build_frontend.py")
-    # Until all legacy views are migrated, both the bundle and shared scripts are required.
-    shutil.copytree(static, dest / "static")
+    shutil.copytree(static / "dist", dest / "static/dist")
+    for filename in ("zhike.svg", "LUCIDE-LICENSE.txt", "math/LICENSE"):
+        path = dest / "static" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(static / filename, path)
     native = dest / "native/windows"
     native.mkdir(parents=True)
     if windows:

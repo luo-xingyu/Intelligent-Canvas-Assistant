@@ -13,6 +13,7 @@ import {
   Sun,
   Monitor,
 } from "lucide-react";
+import { Progress } from "antd";
 import { Link } from "react-router-dom";
 import { paths, titles } from "../../bridge";
 import { useThemeStore, change } from "../../stores/useThemeStore";
@@ -33,6 +34,9 @@ export default function Sidebar() {
   const count = useTransferStore(
     (s) => s.rows.filter((r) => ["等待", "传输中"].includes(r.status)).length,
   );
+  const rows = useTransferStore((s) => s.rows);
+  const total = rows.reduce((a, x) => a + (x.total || 0), 0);
+  const bytes = rows.reduce((a, x) => a + (x.bytes || 0), 0);
   const pending = Object.values(snapshot?.items || {}).filter(
     (i) => i.kind === "a" && !i.submitted,
   ).length;
@@ -78,7 +82,16 @@ export default function Sidebar() {
             void refresh();
           }}
         >
-          <Download />
+          {count ? (
+            <Progress
+              type="circle"
+              size={22}
+              showInfo={false}
+              percent={total ? Math.min(100, (100 * bytes) / total) : 0}
+            />
+          ) : (
+            <Download />
+          )}
           <span>传输队列 {count || ""}</span>
         </button>
         <button
@@ -108,7 +121,19 @@ export default function Sidebar() {
           <Settings2 />
           <span>设置</span>
         </Link>
-        <small id="mode" />
+        <button
+          id="mode"
+          data-testid="connection"
+          title={snapshot?.model}
+          disabled={!snapshot}
+          onClick={() => connections()}
+        >
+          {snapshot?.live
+            ? "● 已连接 · " +
+              Object.keys(snapshot.courses || {}).length +
+              " 门课"
+            : "● 演示模式"}
+        </button>
       </div>
     </div>
   );

@@ -20,4 +20,6 @@ def test_frontend_assets(tmp_path, monkeypatch):
     assert asset.cache_control.immutable and asset.cache_control.max_age == 31536000
     assert client.get("/static/zhike.svg").status_code == 200
     assert client.get("/assets/../index.html").status_code == 404
+    (dist / "index.html").unlink()
+    assert client.get("/").status_code == 503
     assert client.post("/api/state", json={}).status_code == 403
