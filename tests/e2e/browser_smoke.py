@@ -1,3 +1,4 @@
+from urllib.parse import urljoin
 from playwright.sync_api import sync_playwright
 import os, time, tempfile
 
@@ -82,11 +83,11 @@ with sync_playwright() as p:
         dict(
             name="学号_姓名.pdf",
             mimeType="application/pdf",
-            buffer=page.request.get(page.url + "sample/2").body(),
+            buffer=page.request.get(urljoin(page.url, "/sample/2")).body(),
         ),
     )
     click("预览提交")
-    click("取消")
+    page.get_by_role("button", name="取消操作").click()
     nav(3)
     start = time.perf_counter()
     ask("查看最新公告")

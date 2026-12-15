@@ -1,6 +1,7 @@
 // Only the native host handles /native/ routes. School sign-in stays in its own window.
 const desktopMode = new URLSearchParams(location.search).get("desktop") === "1";
 function campus(path) {
+  if (window.workspace?.native(path)) return;
   if (desktopMode) {
     location.assign("/native/" + path);
     return;

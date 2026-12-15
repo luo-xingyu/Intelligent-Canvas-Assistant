@@ -81,7 +81,7 @@ function fileManager() {
    )
    .join("")}</select></div>
  ${chosen.length ? selectionBar() : ""}
- ${rows.map((x) => `<article class="fileLine" oncontextmenu="event.preventDefault();fileMenu('${x.id}')" ondblclick="previewFile('${x.id}')"><div class="fileCell"><input type="checkbox" aria-label="选择 ${esc(x.name)}" ${chosen.includes(x.id) ? "checked" : ""} onchange="toggle('${x.id}')"><button class="link" title="收藏" onclick="star('${x.id}')">${fav.includes(x.id) ? "★" : "☆"}</button><span>${fileLink(x)}<small>${esc([x.course, locationOf(x), x.category, x.week ? "第 " + x.week + " 周" : "", x.verification, x.error].filter(Boolean).join(" · "))}</small></span><small>${size(x.size)}</small><small>${x.modified ? fmt(x.modified) : "—"}</small><button class="link" title="下载" onclick="enqueue(['${x.id}'])">${icon("download")}</button><button class="link" onclick="fileMenu('${x.id}')">•••</button></div>${snippets(x, hits)}</article>`).join("") || "<p>没有符合条件的文件。</p>"}</div>`;
+ ${rows.map((x) => `<article class="fileLine" tabindex="0" data-testid="file-${x.id}" onkeydown="if(event.target===this && event.code==='Space'){event.preventDefault();previewFile('${x.id}')}" oncontextmenu="event.preventDefault();fileMenu('${x.id}')" ondblclick="previewFile('${x.id}')"><div class="fileCell"><input type="checkbox" aria-label="选择 ${esc(x.name)}" ${chosen.includes(x.id) ? "checked" : ""} onchange="toggle('${x.id}')"><button class="link" title="收藏" onclick="star('${x.id}')">${fav.includes(x.id) ? "★" : "☆"}</button><span>${fileLink(x)}<small>${esc([x.course, locationOf(x), x.category, x.week ? "第 " + x.week + " 周" : "", x.verification, x.error].filter(Boolean).join(" · "))}</small></span><small>${size(x.size)}</small><small>${x.modified ? fmt(x.modified) : "—"}</small><button class="link" title="下载" onclick="enqueue(['${x.id}'])">${icon("download")}</button><button class="link" onclick="fileMenu('${x.id}')">•••</button></div>${snippets(x, hits)}</article>`).join("") || "<p>没有符合条件的文件。</p>"}</div>`;
 }
 function resetFiles() {
   filters = ["", "", ""];
@@ -198,7 +198,8 @@ function turn(delta) {
   let p = $("pagePick"),
     index = p ? Math.max(0, Math.min(parts.length - 1, +p.value + delta)) : 0;
   if (p) p.value = index;
-  $("paper").innerHTML = parts[index]?.[1] || "无可预览的内容";
+  const html = parts[index]?.[1] || "无可预览的内容";
+  $("paper").innerHTML = window.workspace ? workspace.clean(html) : html;
   typeset($("paper"));
 }
 function player(t, id, url) {

@@ -3,8 +3,8 @@
 }
 body {
   margin: 0;
-  background: #f5f7fb;
-  color: #1b2942;
+  background: var(--bg-canvas, #f5f7fb);
+  color: var(--text-primary, #1b2942);
   font:
     15px/1.65 "Segoe UI",
     "Microsoft YaHei",
@@ -45,7 +45,7 @@ textarea {
   color: inherit;
   border: 1px solid #d9e0ea;
   border-radius: 9px;
-  background: white;
+  background: var(--bg-surface, white);
   padding: 8px 14px;
   max-width: 100%;
 }
@@ -54,9 +54,9 @@ a {
   cursor: pointer;
 }
 button:hover {
-  border-color: #448876;
-  background: #effaf7;
-  color: #11624e;
+  border-color: var(--border-subtle, #448876);
+  background: var(--tint, #effaf7);
+  color: var(--teal, #11624e);
 }
 aside button {
   background: none;
@@ -112,7 +112,7 @@ h3 {
 }
 small,
 .muted {
-  color: #66758b;
+  color: var(--text-secondary, #66758b);
   font-size: 13px;
 }
 header {
@@ -127,7 +127,7 @@ header {
 .panel,
 article,
 dialog {
-  background: white;
+  background: var(--bg-surface, white);
   border: 1px solid #dfe5ee;
   border-radius: 15px;
   padding: 23px;
@@ -140,7 +140,7 @@ article {
 }
 article.pick {
   border: 1.5px solid #278573;
-  background: #f4fcf9;
+  background: var(--bg-canvas, #f4fcf9);
   box-shadow: 0 3px 10px #1231;
 }
 article[onclick] {
@@ -153,24 +153,24 @@ em,
   font-style: normal;
   padding: 3px 9px;
   border-radius: 6px;
-  background: #e6f4ef;
-  color: #126555;
+  background: var(--tint, #e6f4ef);
+  color: var(--teal, #126555);
 }
 .hot {
-  color: #a04716;
-  background: #fff0dc;
+  color: var(--status-warning, #a04716);
+  background: var(--warning-bg, #fff0dc);
 }
 .bad {
-  color: #ac3737;
+  color: var(--status-warning, #ac3737);
 }
 a {
-  color: #176b67;
+  color: var(--teal, #176b67);
   text-decoration: none;
 }
 .primary {
   background: #126d60;
   color: white;
-  border-color: #126d60;
+  border-color: var(--border-subtle, #126d60);
 }
 .bar {
   display: flex;
@@ -217,7 +217,7 @@ textarea {
 pre {
   white-space: pre-wrap;
   font: inherit;
-  background: #f4f7fa;
+  background: var(--bg-canvas, #f4f7fa);
   padding: 16px;
   border-radius: 8px;
 }
@@ -235,11 +235,11 @@ pre {
 .bubble {
   margin: 12px 0;
   padding: 12px;
-  background: #f2f5fa;
+  background: var(--bg-canvas, #f2f5fa);
   border-radius: 10px;
 }
 .mine {
-  background: #e3f4ef;
+  background: var(--tint, #e3f4ef);
   margin-left: 15%;
 }
 #history {
@@ -317,15 +317,15 @@ hr {
   }
 }
 #history [role="status"] {
-  color: #126d60;
+  color: var(--teal, #126d60);
 }
 #history [role="alert"] {
-  color: #9c4219;
-  background: #fff2df;
+  color: var(--status-warning, #9c4219);
+  background: var(--warning-bg, #fff2df);
 }
 .review-card {
   border-left: 4px solid #238777;
-  background: #f6fbfa;
+  background: var(--bg-canvas, #f6fbfa);
   padding: 16px 20px;
   margin: 12px 0;
   border-radius: 10px;
@@ -345,7 +345,7 @@ hr {
   padding: 7px 0;
 }
 .requirement small {
-  color: #51657a;
+  color: var(--text-secondary, #51657a);
 }
 #history {
   overflow-wrap: anywhere;
@@ -361,7 +361,7 @@ hr {
   padding: 10px;
 }
 .highlight {
-  background: #fff1c8;
+  background: var(--warning-bg, #fff1c8);
   padding: 12px;
 }
 dialog input[type="checkbox"] {
@@ -370,13 +370,13 @@ dialog input[type="checkbox"] {
 .upload-label {
   position: relative;
   display: inline-block;
-  color: #11624e;
+  color: var(--teal, #11624e);
   cursor: pointer;
   margin: 8px 0;
   padding: 7px 13px;
   border: 1px dashed #6caa9e;
   border-radius: 8px;
-  background: white;
+  background: var(--bg-surface, white);
 }
 .upload-label:focus-within {
   outline: 2px solid #126d60;
@@ -423,7 +423,7 @@ dialog label + small {
 }
 #skillPlan {
   line-height: 1.75;
-  background: #f6f9fb;
+  background: var(--bg-canvas, #f6f9fb);
 }
 .workbench {
   display: grid;
@@ -442,7 +442,7 @@ dialog label + small {
 .tabs {
   margin: 0 0 12px;
   gap: 3px;
-  background: #e7edf2;
+  background: var(--tint, #e7edf2);
   padding: 4px;
   border-radius: 11px;
 }
@@ -452,11 +452,11 @@ dialog label + small {
   padding: 7px 2px;
   background: none;
   border: none;
-  color: #59677e;
+  color: var(--text-secondary, #59677e);
 }
 .tabs [aria-pressed="true"] {
-  background: white;
-  color: #106658;
+  background: var(--bg-surface, white);
+  color: var(--teal, #106658);
   font-weight: 600;
   box-shadow: 0 1px 4px #15294219;
 }
@@ -480,17 +480,17 @@ dialog label + small {
   margin: 4px 0 10px;
 }
 .workItem.current {
-  border-color: #77ac9e;
-  background: #f0faf6;
+  border-color: var(--border-subtle, #77ac9e);
+  background: var(--bg-canvas, #f0faf6);
   box-shadow: inset 4px 0 #167966;
 }
 .workItem span {
   font-size: 13px;
-  color: #53627b;
+  color: var(--text-secondary, #53627b);
 }
 .neutral {
-  background: #eef1f7;
-  color: #536580;
+  background: var(--tint, #eef1f7);
+  color: var(--text-secondary, #536580);
 }
 #detail {
   padding: clamp(20px, 2.4vw, 36px);
@@ -503,7 +503,7 @@ dialog label + small {
 .workMeta {
   margin: 0 0 23px;
   font-size: 14px;
-  color: #42516a;
+  color: var(--text-secondary, #42516a);
 }
 .reading {
   border-top: 1px solid #e3e9ef;
@@ -512,14 +512,14 @@ dialog label + small {
 .rich {
   font-size: 16px;
   line-height: 1.9;
-  color: #35465d;
+  color: var(--text-primary, #35465d);
   overflow: auto;
   max-height: 42vh;
   scrollbar-width: thin;
   padding-right: 10px;
 }
 .rich :is(strong, b) {
-  color: #102941;
+  color: var(--text-primary, #102941);
 }
 .rich :is(h1, h2, h3) {
   font-size: 18px !important;
@@ -542,7 +542,7 @@ dialog label + small {
   font-size: 14px;
 }
 .checkArea {
-  background: #f4f8fa;
+  background: var(--bg-canvas, #f4f8fa);
   border-radius: 12px;
   padding: 14px 18px;
   margin-top: 24px;
@@ -557,7 +557,7 @@ dialog label + small {
   font-size: 14px;
 }
 #ruleBox summary {
-  color: #126d60;
+  color: var(--teal, #126d60);
 }
 .upload-label {
   border: 0;
@@ -574,8 +574,8 @@ dialog label + small {
   border-bottom: 1px solid #e6ebef;
 }
 .step b {
-  color: #147864;
-  background: #e3f3ed;
+  color: var(--teal, #147864);
+  background: var(--tint, #e3f3ed);
   border-radius: 50%;
   padding: 2px 9px;
 }
@@ -586,7 +586,7 @@ dialog label + small {
 }
 .step button {
   border: none;
-  color: #798499;
+  color: var(--text-secondary, #798499);
 }
 dialog:has(.filePreview) {
   width: min(900px, 94vw);
@@ -611,8 +611,8 @@ dialog:has(.filePreview) {
   }
 }
 .fileOp {
-  color: #116859;
-  background: #f0f8f5;
+  color: var(--teal, #116859);
+  background: var(--bg-canvas, #f0f8f5);
   border: 0;
   padding: 6px 10px;
   font-weight: 500;
@@ -627,10 +627,10 @@ dialog:has(.filePreview) {
   max-height: none;
 }
 #fullText {
-  color: #116859;
+  color: var(--teal, #116859);
   border: 0;
   width: 100%;
-  background: #f2f8f7;
+  background: var(--bg-canvas, #f2f8f7);
   margin-top: 8px;
   font-size: 14px;
 }
@@ -639,7 +639,7 @@ dialog:has(.filePreview) {
   gap: 16px;
 }
 .campusHeader p {
-  color: #536580;
+  color: var(--text-secondary, #536580);
   margin: 0;
   max-width: 50em;
 }
@@ -660,9 +660,9 @@ dialog:has(.filePreview) {
   margin: 4px 0;
 }
 .toCloud {
-  color: #13695c;
-  border-color: #a7cec2;
-  background: #f4fbf8;
+  color: var(--teal, #13695c);
+  border-color: var(--border-subtle, #a7cec2);
+  background: var(--bg-canvas, #f4fbf8);
 }
 .filePreview video {
   display: block;
@@ -698,12 +698,12 @@ dialog:has(.filePreview) {
   main { padding-top: 24px; }
 }
 .connections h2 { margin: 0; }
-.connections .switcher { display:flex; padding:4px; margin:18px 0; background:#edf2f7; border-radius:10px; }
+.connections .switcher { display:flex; padding:4px; margin:18px 0; background: var(--tint, #edf2f7); border-radius:10px; }
 .switcher button { flex:1; background:transparent; border:none; }
-.switcher [aria-pressed=true] { background:white; color:#006c60; font-weight:700; box-shadow:0 1px 4px #182b4620; }
+.switcher [aria-pressed=true] { background: var(--bg-surface, white); color: var(--teal, #006c60); font-weight:700; box-shadow:0 1px 4px #182b4620; }
 .connections label { display:block; font-weight:600; margin-top:12px; }
 .connections label.erase { font-weight:400; font-size:14px; margin:0 0 10px; }
 .connections select,.connections input:not([type=checkbox]) { width:100%; margin:6px 0; font-weight:400; }
-.connections summary,.connections small { color:#42716d; font-weight:400; }
+.connections summary,.connections small { color: var(--text-secondary, #42716d); font-weight:400; }
 #connectionStatus { margin:12px 0; min-height:24px; overflow-wrap:anywhere; }
 .connections form>.row { border-top:1px solid #dee5ec; padding-top:16px; }

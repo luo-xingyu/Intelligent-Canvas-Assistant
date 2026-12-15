@@ -10,16 +10,25 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)) or print(e, flush=True))
     page.goto("http://127.0.0.1:5181/?desktop=1")
-    page.click("text=先体验演示课程")
-    page.screenshot(path="/tmp/overview.png")
-    for n in [7, 0, 1, 3, 4, 5, 9, 10, 11, 8, 2]:
-        page.click("#nav" + str(n) if n != 11 else "#settingsLink")
-        assert page.inner_text("#view"), n
-        if n in [2, 8, 11]:
-            page.screenshot(path="/tmp/page%d.png" % n)
+    test = page.get_by_test_id
+    test("skip").click()
+    for name in [
+        "courses",
+        "assignments",
+        "assistant",
+        "campus",
+        "settings",
+        "calendar",
+        "files",
+    ]:
+        test("nav-" + name).click()
+        page.wait_for_url("**#/" + name)
+    test("transfers").click()
+    page.wait_for_selector(".ant-drawer-title")
+    page.keyboard.press("Escape")
     page.keyboard.press("Control+k")
     page.fill("#global", "优化基础")
-    page.click("#found .entry")
+    test("result-0").click()
     page.wait_for_selector("#fileBody iframe")
     page.keyboard.press("Escape")
     page.click("#nav8")
@@ -31,8 +40,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     page.locator(".fileCell input").first.check()
     page.click(".selection button:text('问 AI')")
     page.fill("#question", "概括资料")
-    page.click("#sendTutor")
-    page.wait_for_selector("#tutorResult details")
+    test("send").click()
+    page.wait_for_selector(".ant-drawer-body details")
     page.keyboard.press("Escape")
     page.click("#settingsLink")
     page.click("text=云盘与存储")

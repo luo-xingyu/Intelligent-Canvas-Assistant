@@ -71,6 +71,7 @@ async function connections(section = "canvas") {
         if (data.profile)
           $("mode").textContent =
             (data.live ? "● Canvas 在线" : "● 演示课程") + " · " + data.model;
+        if(window.workspace) show(tab);
         closeBox();
         tell("已保存 · " + data.model);
       }

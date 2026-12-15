@@ -2,7 +2,7 @@ const icon = (k) => glyphs[k] || "",
   read = (k, def = []) =>
     JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ?? def,
   write = (k, v) =>
-    localStorage.setItem(historyKey + "." + k, JSON.stringify(v));
+    { localStorage.setItem(historyKey + "." + k, JSON.stringify(v)); window.workspace?.saved(k,v); };
 let course = "",
   courseTab = "a",
   dateFocus = new Date(),
@@ -31,6 +31,7 @@ function theme() {
   document.body.style.fontSize = (localStorage.font || 15) + "px";
 }
 function initStudent() {
+  if (window.workspace) {if(localStorage.updates==="yes" && Date.now()-Number(localStorage.lastUpdate||0)>86400000)checkRelease();return;}
   theme();
   document.body.classList.toggle("rail", localStorage.rail === "1");
   $("collapse").innerHTML = icon("panel-left");
@@ -215,6 +216,7 @@ function courseSpace() {
     )}<button onclick="videoCourse=course;show(4)">录屏</button><button onclick="review(course)">复习这门课</button></div>${list.map(itemRow).join("") || "暂无内容"}</section>`;
 }
 function globalSearch() {
+  if (window.workspace) return workspace.search();
   modal(
     `<input id="global" placeholder="搜索课程、资料、公告、作业和反馈" oninput="findGlobal()"><div id="found"></div>`,
   );
@@ -407,6 +409,7 @@ async function checkRelease(manual = false) {
     if (manual) tell("正在检查更新…");
     const r = await api("release");
     localStorage.lastUpdate = Date.now();
+    if (window.workspace && (r.newer || manual)) return workspace.update(r);
     if (r.newer || manual)
       modal(
         `<h2>${esc(r.message)}</h2>${r.file?`<p>${esc(r.file)} · 下载安装前请保存工作。安装包将与 GitHub 发布摘要核对。</p><button class="primary" onclick="installRelease('${r.version}',this)">下载并安装</button> `:""}<a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases" target="_blank">前往 GitHub Releases 手动下载 ↗</a>　<button onclick="closeBox()">关闭</button>`,

@@ -51,20 +51,20 @@ aside button {
   align-items: center;
   gap: 14px;
   padding: 10px 14px;
-  color: #48606c;
+  color: var(--text-secondary, #48606c);
   font-size: 15px;
   font-weight: 500;
   margin: 3px 0;
 }
 aside button.active {
   color: #006b5a;
-  background: #e1f3ed;
+  background: var(--tint, #e1f3ed);
   font-weight: 650;
 }
 nav em {
   margin-left: auto;
-  background: #f1f4f6;
-  color: #445765;
+  background: var(--bg-canvas, #f1f4f6);
+  color: var(--text-secondary, #445765);
   padding: 0 8px;
 }
 nav hr,
@@ -107,15 +107,15 @@ textarea {
 }
 button.primary {
   background: #087667;
-  border-color: #087667;
+  border-color: var(--border-subtle, #087667);
 }
 .searchTop {
-  color: #607381;
+  color: var(--text-secondary, #607381);
   font-size: 14px;
 }
 kbd {
   font: 12px inherit;
-  background: #f2f5f7;
+  background: var(--bg-canvas, #f2f5f7);
   border-radius: 4px;
   padding: 2px 4px;
 }
@@ -164,7 +164,7 @@ button.link,
 .entry:hover,
 .fileLine:hover,
 button.link:hover {
-  background: #f5faf9;
+  background: var(--bg-canvas, #f5faf9);
 }
 .entry:last-child {
   border-bottom: none;
@@ -181,7 +181,7 @@ button.link:hover {
 .entry small,
 .fileCell small {
   display: block;
-  color: #617380;
+  color: var(--text-secondary, #617380);
   font-size: 13px;
 }
 .entry > svg:last-child {
@@ -199,20 +199,20 @@ button.link:hover {
   font-weight: 600;
 }
 .c0 {
-  background: #e1f4ed;
+  background: var(--tint, #e1f4ed);
   color: #007464;
 }
 .c1 {
-  background: #e9effe;
-  color: #4466ac;
+  background: var(--tint, #e9effe);
+  color: var(--text-secondary, #4466ac);
 }
 .c2 {
-  background: #fff0dc;
+  background: var(--warning-bg, #fff0dc);
   color: #a35613;
 }
 .c3 {
-  background: #edeafc;
-  color: #694db0;
+  background: var(--tint, #edeafc);
+  color: var(--text-secondary, #694db0);
 }
 .spot {
   background: linear-gradient(115deg, #09584f, #14796a);
@@ -269,14 +269,14 @@ button.link:hover {
 .strip .today,
 .strip button:hover {
   color: #07584d;
-  background: white;
+  background: var(--bg-surface, white);
 }
 .strip .today span {
   color: var(--teal);
 }
 .demo {
   margin: 0 0 15px;
-  color: #49616b;
+  color: var(--text-secondary, #49616b);
   font-size: 14px;
 }
 .month {
@@ -302,7 +302,7 @@ button.link:hover {
   font-size: 13px;
 }
 .month .focusDay {
-  background: #f0faf6;
+  background: var(--bg-canvas, #f0faf6);
   border: 2px solid var(--teal);
 }
 .explorer .fileLine {
@@ -322,7 +322,7 @@ button.link:hover {
   text-align: left;
 }
 .selection {
-  background: #eef8f5;
+  background: var(--tint, #eef8f5);
   padding: 12px 16px;
   border-radius: 10px;
   margin: 10px 0;
@@ -371,8 +371,8 @@ dialog:has(.mentor) {
 .mentor #chips button {
   font-size: 13px;
   overflow-wrap: anywhere;
-  background: #e8f6f2;
-  color: #096857;
+  background: var(--tint, #e8f6f2);
+  color: var(--teal, #096857);
   border: none;
 }
 .mentor #tutorResult {
@@ -382,14 +382,6 @@ dialog:has(.mentor) {
 .intro img {
   vertical-align: middle;
   margin-right: 15px;
-}
-.night {
-  filter: invert(0.91) hue-rotate(180deg);
-  background: #151b20;
-}
-.night :is(img, video, iframe),
-.night dialog {
-  filter: invert(0.91) hue-rotate(180deg);
 }
 @media (min-width: 951px) {
   .rail aside {
@@ -498,7 +490,7 @@ dialog:has(.mentor) {
   max-height: 260px;
   overflow: auto;
   padding: 8px;
-  color: #36645f;
+  color: var(--text-primary, #36645f);
 }
 .folderTree button {
   padding: 5px;
@@ -555,8 +547,8 @@ button.entry > span {
   }
 }
 .codexPanel section { border-top: 1px solid var(--border); padding: 16px 0; }
-.codexPanel section p { color: #456074; margin: 6px 0; }
-.codexPanel details { margin-top: 12px; color: #126858; }
+.codexPanel section p { color: var(--text-secondary, #456074); margin: 6px 0; }
+.codexPanel details { margin-top: 12px; color: var(--teal, #126858); }
 .codexPanel button:disabled { opacity: .55; cursor: default; }
-#cliMessage { color: #096558; font-weight: 600; }
+#cliMessage { color: var(--teal, #096558); font-weight: 600; }
 .codexPanel pre { overflow-wrap: anywhere; }

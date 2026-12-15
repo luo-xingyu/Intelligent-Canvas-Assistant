@@ -14,10 +14,10 @@ def payload(dest, windows=False):
     for name in [*(f"{module}.py" for module in MODULES), "VERSION", ".env.example"]:
         shutil.copy2(ROOT / name, dest)
     static = ROOT / "static"
-    if (static / "dist/index.html").is_file():
-        shutil.copytree(static / "dist", dest / "static/dist")
-    else:
-        shutil.copytree(static, dest / "static", ignore=shutil.ignore_patterns("dist"))
+    if not (static / "dist/index.html").is_file():
+        raise SystemExit("Build frontend first: python scripts/build_frontend.py")
+    # Until all legacy views are migrated, both the bundle and shared scripts are required.
+    shutil.copytree(static, dest / "static")
     native = dest / "native/windows"
     native.mkdir(parents=True)
     if windows:

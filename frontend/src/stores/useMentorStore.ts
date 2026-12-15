@@ -1,0 +1,29 @@
+import { create } from "zustand";
+type Mentor = {
+  open: boolean;
+  ids: string[];
+  draft: string;
+  selection: string;
+  provider: string;
+};
+export const useMentorStore = create<Mentor>(() => ({
+  open: false,
+  ids: [],
+  draft: "",
+  selection: "",
+  provider: "default",
+}));
+export function mentor(
+  ids: string[],
+  draft: string,
+  selection: string,
+  provider: string,
+) {
+  useMentorStore.setState({
+    ids,
+    draft: draft || useMentorStore.getState().draft,
+    selection,
+    provider,
+    open: true,
+  });
+}

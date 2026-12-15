@@ -13,4 +13,5 @@ fi
 if [ -n "${WSL_DISTRO_NAME:-}" ] && [ -f scripts/build_native.py ]; then
   .venv/bin/python scripts/build_native.py
 fi
+.venv/bin/python scripts/build_frontend.py
 exec .venv/bin/python app.py "${1:---open}"

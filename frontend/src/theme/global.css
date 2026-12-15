@@ -1,0 +1,545 @@
+@import "../../../static/style.css" layer(classic);
+@import "../../../static/student.css" layer(classic);
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f6f8fa;
+  --bg-sider: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: rgba(15, 23, 42, 0.04);
+  --border-subtle: #e5e9f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #94a3b8;
+  --status-urgent: #dc2626;
+  --status-warning: #d97706;
+  --status-success: #059669;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0f1115;
+  --bg-sider: #161920;
+  --bg-surface: #1c2029;
+  --bg-elevated: #242936;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --border-subtle: #2a303e;
+  --border-strong: #3b4354;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-tertiary: #64748b;
+  --status-urgent: #f87171;
+  --status-warning: #fbbf24;
+  --status-success: #34d399;
+}
+:root {
+  --accent: #0d9488;
+  --ink: var(--text-primary);
+  --teal: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  --mist: var(--bg-canvas);
+  --border: var(--border-subtle);
+  --tint: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  --pad: 22px;
+  --row: 14px;
+  --rail: 212px;
+  --fonts:
+    Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+}
+:root[data-density="compact"] {
+  --pad: 15px;
+  --row: 8px;
+}
+body {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--ink);
+  font: 1rem/1.6 var(--fonts);
+  font-variant-numeric: tabular-nums;
+}
+.shell a,
+.shell button,
+.resource,
+.swatches button {
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+:where(.sidebar, .top, .sheet, .summary, .demoNote, .stack, .results)
+  :where(a:not([class*="ant-"]), button:not([class*="ant-"])) {
+  text-decoration: none;
+  font: inherit;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.shell.slim {
+  --rail: 72px;
+}
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--rail);
+  background: var(--bg-sider);
+  padding: 22px 12px 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  z-index: 3;
+}
+.logoRow,
+.sidebar .links a,
+.sidebar .foot :is(a, button),
+.tools,
+.tools a,
+.top,
+.top button,
+.preference,
+.swatches,
+.demoNote,
+.resource,
+.summary > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logoRow {
+  padding: 0 9px 30px;
+  font-size: 1.4rem;
+}
+.logoRow button,
+.tools,
+.resource > small,
+.resource > svg:last-child {
+  margin-left: auto;
+}
+.sidebar .links a,
+.sidebar .foot :is(a, button) {
+  font-weight: 500;
+  width: 100%;
+  padding: calc(var(--row) * 0.8) 14px;
+  margin: 3px 0;
+  border-radius: 9px;
+  color: var(--text-secondary);
+}
+.sidebar .links a:nth-child(6) {
+  margin-top: 24px;
+}
+.sidebar :is(.links, .foot) a[aria-current],
+.resource[aria-selected="true"] {
+  background: var(--tint);
+  color: var(--teal);
+  font-weight: 650;
+}
+.sidebar :is(a, button):hover,
+.tools :is(a, button):hover,
+button.resource:hover {
+  background: var(--bg-hover);
+}
+.sidebar em {
+  margin-left: auto;
+  font-size: 0.86rem;
+  font-style: normal;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--teal);
+  padding: 0 7px;
+}
+.foot {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+#mode {
+  display: block;
+  padding: 12px 10px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slim .sidebar :is(img, span, em, small, b) {
+  display: none !important;
+}
+.slim .logoRow button {
+  margin: auto;
+}
+.workspace {
+  margin-left: var(--rail);
+}
+.top {
+  height: 70px;
+  padding: 0 3%;
+  background: var(--bg-sider);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+#title {
+  font-size: 1.35rem;
+}
+.tools {
+  gap: 10px;
+}
+.tools a,
+.tools button,
+.tools button.find {
+  color: var(--text-secondary);
+  gap: 7px;
+  border-radius: 8px;
+  padding: 7px 10px;
+  white-space: nowrap;
+}
+.tools button.find {
+  background: var(--bg-canvas);
+  margin-right: 12px;
+}
+.tools kbd {
+  margin-left: 28px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+.tools button.accent,
+.shell #view .primary,
+#box button.primary {
+  background: var(--teal);
+  color: var(--bg-surface);
+  border-color: transparent;
+}
+.content {
+  width: 94%;
+  max-width: 1440px;
+  margin: auto;
+  padding-bottom: 40px;
+}
+.stamp {
+  color: var(--text-secondary);
+  font-size: 0.87rem;
+  padding: 12px 0;
+  text-align: right;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr);
+  gap: var(--pad);
+  align-items: start;
+}
+.stack {
+  display: grid;
+  gap: var(--pad);
+  min-width: 0;
+  grid-template-columns: 100%;
+}
+.sheet,
+.summary {
+  padding: var(--pad);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  border-radius: 14px;
+  min-width: 0;
+}
+:is(.sheet, .summary, .stack) h2 {
+  font-size: 1.18rem;
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+:is(.sheet, .summary) h2 a,
+.demoNote button {
+  font-size: 0.94rem;
+  color: var(--teal);
+  font-weight: 500;
+}
+.sheet .resource,
+.results .resource,
+.stack .resource {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: var(--row) 5px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+.resource:last-child {
+  border-bottom: 0;
+}
+.resource > svg:first-child {
+  color: var(--teal);
+  width: 36px;
+  height: 36px;
+  background: var(--tint);
+  padding: 8px;
+  border-radius: 10px;
+}
+.resource span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resource b {
+  font-weight: 600;
+}
+.resource small,
+.shell small,
+.example small {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  display: block;
+}
+.resource > small {
+  flex-shrink: 0;
+  max-width: 43%;
+}
+.resource .urgent {
+  color: var(--status-urgent);
+}
+.summary {
+  background: linear-gradient(115deg, var(--tint), var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+.summary > div {
+  margin-top: 20px;
+}
+.summary > div a {
+  flex: 1;
+  color: var(--text-secondary);
+}
+.summary strong {
+  display: block;
+  font-size: 2.1rem;
+  color: var(--teal);
+  line-height: 1.35;
+}
+.demoNote {
+  justify-content: space-between;
+  margin: 0 0 18px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  background: var(--tint);
+}
+.preference {
+  justify-content: space-between;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+.swatches {
+  flex-wrap: wrap;
+  padding: 0 4px 12px;
+}
+.sheet .swatches button:not(.ant-btn) {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--light);
+  width: 30px;
+  height: 30px;
+  color: white;
+}
+[data-theme="dark"] .sheet .swatches button:not(.ant-btn) {
+  background: var(--dark);
+  color: #101320;
+}
+.swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.example,
+.markdown pre {
+  padding: 16px;
+  background: var(--bg-canvas);
+  border-radius: 10px;
+}
+.example strong,
+.hljs-keyword,
+.hljs-title {
+  color: var(--teal);
+}
+.hljs-string {
+  color: var(--status-success);
+}
+.results {
+  max-height: 55vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+.markdown,
+.ant-modal pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.katex-display,
+pre {
+  overflow: auto;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+#box {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  border-color: var(--border);
+}
+:is(#view, #box)
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    .panel,
+    .bubble,
+    .entry,
+    .line,
+    .fileLine,
+    th,
+    td,
+    .reading
+  ) {
+  border-color: var(--border);
+  font-size: inherit;
+}
+:is(#view, #box)
+  :is(button, input, select, textarea, .panel, .bubble, .reading, th, td) {
+  background: var(--bg-surface);
+  color: var(--ink);
+}
+:is(#view, #box) :is(button:hover, .active, [aria-pressed="true"], .mine) {
+  background: var(--tint);
+  color: var(--teal);
+}
+:is(#view, #box) :is(.link, a) {
+  color: var(--teal);
+}
+:is(#view, #box) :is(small, .muted) {
+  color: var(--text-secondary);
+}
+:is(#view, #box) .panel {
+  padding: var(--pad);
+}
+:is(#view, #box) :is(button, input, select, textarea) {
+  padding-block: calc(var(--row) * 0.55);
+  border-radius: 8px;
+}
+:is(#view, #box) .bad {
+  color: var(--status-urgent);
+}
+@media (max-width: 1050px) {
+  .split {
+    grid-template-columns: 100%;
+  }
+  .tools .find span,
+  .crumb {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .shell {
+    --rail: 64px;
+  }
+  .sidebar :is(img, span, em, small, b),
+  .tools :is(kbd, span) {
+    display: none !important;
+  }
+  .sidebar {
+    padding: 15px 7px;
+  }
+  .logoRow button {
+    margin: auto;
+  }
+  .top .tools {
+    gap: 2px;
+  }
+  .tools button.find {
+    margin: 0;
+  }
+  .top {
+    height: 56px;
+  }
+}
+@media (max-width: 560px) {
+  .top {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px;
+    gap: 3px;
+  }
+  .top #title {
+    font-size: 1rem;
+  }
+  .tools a,
+  .tools button,
+  .tools button.find {
+    padding: 5px;
+  }
+  .summary > div {
+    gap: 6px;
+  }
+  .sheet,
+  .summary {
+    padding: 12px;
+  }
+  .resource > small {
+    white-space: normal;
+  }
+  .demoNote {
+    flex-wrap: wrap;
+  }
+}
+
+:root {
+  --warning-bg: color-mix(
+    in srgb,
+    var(--status-warning) 13%,
+    var(--bg-surface)
+  );
+}
+#view em.hot {
+  color: var(--status-warning);
+}
+#view .square {
+  background: var(--tint);
+  color: var(--teal);
+}
+#view :is(.rich, .line, .paper),
+#box .paper {
+  color: var(--ink);
+}
+#view .rich :is(p, span, div, strong, li),
+#box .paper :is(p, span, div) {
+  color: inherit !important;
+  background: transparent !important;
+}
+#view .fileLine:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.tools button.accent:hover {
+  background: var(--accent);
+  color: var(--bg-surface);
+}
+#view .fileLine,
+#view .entry {
+  padding-block: var(--row);
+}
+#view .entry {
+  width: 100%;
+}
+#view :is(button, input, select, textarea):disabled {
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet,
+  .summary {
+    animation: arrive 0.2s ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0.5;
+      transform: translateY(3px);
+    }
+  }
+}

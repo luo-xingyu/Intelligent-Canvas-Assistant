@@ -1,0 +1,133 @@
+import { request } from "./client";
+import type { Snapshot, Transfer, Item } from "../types/canvas";
+
+type Id = { id: string };
+type Token = { token: string };
+type Fields = Record<string, unknown>;
+type Search = { q: string; ids: string[]; staged?: boolean };
+type Pending = Token & {
+  preview: { op: string; objects: string[]; params: Fields };
+};
+type Job = Id & { status: string; token?: string };
+type Board = { skills: Record<string, Fields>; jobs: Job[] };
+type Hits = [string, ...unknown[]][];
+type Parts = [string, string][];
+type Outputs = {
+  cloudFile: Response;
+  filePreview: Parts;
+  parts: Parts;
+  read: { parts?: Parts; files?: string[] };
+  storage: { local: string; cloud: string };
+  calendar: { due: string; name: string; course: string }[];
+  gradeGroups: {
+    weighted: boolean;
+    groups: { name: string; weight: number | null; rules: Fields }[];
+  };
+  videoTools: { tool: string; label: string }[];
+  school: Fields;
+  agentConfig: { mcpServers: Fields };
+  codex: Fields;
+  dashboard: Board;
+  generate: Fields;
+  skill: Board;
+  run: Job;
+  job: Job;
+  release: {
+    message: string;
+    file?: string;
+    version: string;
+    newer: boolean;
+    currentVersion: string;
+  };
+  connections: Fields;
+  settings: Fields;
+  exit: { ok: boolean };
+  snooze: { ok: boolean };
+  windowClosed: { background: boolean };
+  index: Snapshot;
+  cancel: Snapshot;
+  check: { draft: Id & { name: string; version: string }; results: unknown[] };
+  search: Hits;
+  rank: Hits;
+  chat: { op: string; ids: string[]; message?: string; scope?: string[] };
+  prepare: Pending;
+  preview: Pending;
+  retry: Pending;
+  confirm: Fields;
+  manifest: string[];
+
+  state: Snapshot;
+  sync: Snapshot;
+  queue: Transfer[];
+  analyze: Item;
+  mathText: { html: string };
+  tutor: {
+    answer: string;
+    refs: { name: string; location: string; text: string }[];
+  };
+};
+type Inputs = {
+  state: Fields;
+  index: { ids: string[] };
+  search: Search;
+  rank: Search;
+  parts: Id;
+  chat: { q: string; context: string[]; staged?: boolean };
+  prepare: { op: string; ids: string[]; params: Fields };
+  confirm: Pending;
+  cancel: Token;
+  retry: Token;
+  manifest: Token;
+  read: Id & { member?: string };
+  filePreview: Id;
+  storage: Fields;
+  calendar: Fields;
+  gradeGroups: { cid: string };
+  videoTools: { cid: string };
+  cloudFile: { key: string };
+  codex: Fields;
+  agentConfig: Fields;
+  dashboard: Fields;
+  generate: { q: string };
+  skill: Fields;
+  run: { name: string; test?: boolean };
+  job: Id & { op: "cancel" | "retry" };
+  connections: Fields;
+  settings: Fields;
+  snooze: Fields;
+  exit: Fields;
+  release: { install?: string };
+  windowClosed: Fields;
+  tutor: {
+    q: string;
+    ids: string[];
+    selection: string;
+    key: string;
+    provider: string;
+    consent: boolean;
+  };
+
+  sync: { verify?: boolean; update?: boolean };
+  queue: {
+    op?: "pause" | "resume" | "cancel" | "retry" | "open";
+    key?: string;
+    ids?: string[];
+    cloud?: boolean;
+  };
+  check: FormData;
+  preview: { token: string };
+  analyze: { id: string };
+  mathText: { text: string };
+  school: { site: "video" | "pan"; [key: string]: unknown };
+};
+export async function api<A extends keyof Outputs>(
+  action: A,
+  body?: Inputs[A],
+  signal?: AbortSignal,
+): Promise<Outputs[A]> {
+  const res = await request(action, body, signal);
+  if (action === "cloudFile") return res as Outputs[A];
+  if (!res.headers.get("content-type")?.includes("application/json"))
+    throw Error("助手服务返回格式异常");
+  return res.json();
+}

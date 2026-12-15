@@ -1,0 +1,69 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+import { ConfigProvider } from "antd";
+import zhCN from "antd/locale/zh_CN";
+import { useLocation, useNavigate } from "react-router-dom";
+import { start, route } from "./bridge";
+import { buildAntdTheme } from "./theme/buildAntdTheme";
+import { useAppStore } from "./stores/useAppStore";
+import { useThemeStore } from "./stores/useThemeStore";
+import AppLayout from "./components/layout/AppLayout";
+import CommandPalette from "./components/common/CommandPalette";
+import MentorDrawer from "./components/overlays/MentorDrawer";
+import TransferDrawer from "./components/overlays/TransferDrawer";
+import ConfirmActionModal from "./components/overlays/ConfirmActionModal";
+import OnboardingModal from "./components/overlays/OnboardingModal";
+import UpdateModal from "./components/overlays/UpdateModal";
+const media = matchMedia("(prefers-color-scheme: dark)");
+export default function App() {
+  const a = useThemeStore(),
+    [system, systemChanged] = useState(media.matches),
+    dark = a.mode === "system" ? system : a.mode === "dark";
+  const config = buildAntdTheme(a, dark);
+  const navigate = useNavigate(),
+    { pathname } = useLocation(),
+    ready = useAppStore((s) => s.ready);
+  useEffect(() => {
+    const listen = () => systemChanged(media.matches);
+    media.addEventListener("change", listen);
+    return () => media.removeEventListener("change", listen);
+  }, []);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = dark ? "dark" : "light";
+    root.dataset.density = a.density;
+    root.style.backgroundColor = "var(--bg-canvas)";
+    root.style.setProperty("--accent", config.token!.colorPrimary!);
+    root.style.fontSize = a.font + "px";
+  }, [a, dark]);
+  useEffect(() => start(navigate), []);
+  useEffect(() => {
+    if (!ready) return;
+    const token = pathname.match(/^\/review[=/](.+)/)?.[1];
+    if (token) {
+      study.review(token).catch((e) => tell(e.message));
+      return;
+    }
+    const i = route(pathname),
+      name = pathname.startsWith("/courses/")
+        ? decodeURIComponent(pathname.slice(9))
+        : "";
+    const state = useAppStore.getState();
+    if (i !== state.tab || (i === 7 && name !== state.course))
+      study.route(i, name);
+  }, [pathname, ready]);
+  return (
+    <ConfigProvider
+      locale={zhCN}
+      theme={config}
+      componentSize={a.density === "compact" ? "small" : "middle"}
+    >
+      <AppLayout />
+      <CommandPalette />
+      <TransferDrawer />
+      <MentorDrawer />
+      <ConfirmActionModal />
+      <OnboardingModal />
+      <UpdateModal />
+    </ConfigProvider>
+  );
+}

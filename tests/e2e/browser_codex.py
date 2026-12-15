@@ -47,5 +47,5 @@ with sync_playwright() as p:
     page.fill("#input", "我正在输入的问题")
     page.click("text=@ 引用")
     assert page.input_value("#question") == "我正在输入的问题"
-    assert page.input_value("#answerProvider") == "codex"
+    assert "Codex CLI" in page.get_by_test_id("provider").inner_text()
     browser.close()

@@ -1,7 +1,7 @@
 # 本地开发
 
 ## 环境
-在仓库根目录使用 Python 3.12 建立虚拟环境。以下命令使用 Bash；
+安装 Node.js 22（含 npm），在仓库根目录使用 Python 3.12 建立虚拟环境。以下命令使用 Bash；
 Windows 可用 PowerShell，并将激活命令换成 `.venv\Scripts\Activate.ps1`。
 
 ```sh
@@ -13,11 +13,13 @@ python -m playwright install chromium
 
 ## 启动
 ```sh
+python scripts/build_frontend.py
 python app.py
 ```
 
 Flask 同时提供 API 和静态前端。访问 http://127.0.0.1:5178，
-修改 `static/` 后刷新。首次开发可直接使用演示课程。
+默认加载 `static/dist/index.html`。源码启动器首次运行或前端源码更新后会自动构建；安装包无需 Node.js。
+前端开发可另开终端，在 `frontend/` 下运行 `npm run dev`，由 Vite 代理 Flask。提交前执行 `npm run typecheck && npm run build`。未迁移的业务视图仍依赖 `static/` 下的脚本，打包时需同时保留。
 
 桌面启动：Windows 运行 `start.cmd`，Linux 或 WSL 运行 `sh start.sh`。
 Windows 和 WSL 需要 .NET Framework x64 编译器及 WebView2 Runtime。
@@ -34,15 +36,17 @@ python tests/e2e/smoke_server.py
 
 保持演示服务运行，在另一个已激活虚拟环境的终端执行：
 ```sh
+python tests/e2e/browser_theme.py
 python tests/e2e/test_workspace.py
 python tests/e2e/browser_study.py
 python tests/e2e/browser_codex.py
+python tests/e2e/browser_streams.py
 ```
 
 其他单项脚本位于 `tests/e2e/browser_*.py`。仅在 5181 端口运行隔离演示服务。
 
 ## 打包
-版本取自根目录 `VERSION`，产物写入 `dist/`。
+两个平台均需先运行 `python scripts/build_frontend.py`。版本取自根目录 `VERSION`，产物写入 `dist/`。
 
 Windows x64：安装 Python 3.12 和 NSIS 3，在 PowerShell 中执行：
 

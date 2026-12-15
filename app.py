@@ -1,4 +1,4 @@
-from flask import Response, Flask, request, jsonify, send_file, abort
+from flask import Response, Flask, request, jsonify, send_file, abort, send_from_directory
 from io import BytesIO
 from threading import RLock
 from copy import copy
@@ -101,7 +101,19 @@ def guard():
 
 @app.get("/")
 def home():
+    dist = Path(app.static_folder) / "dist"
+    if (dist / "index.html").is_file():
+        return send_from_directory(dist, "index.html", max_age=0)
     return app.send_static_file("index.html")
+
+
+@app.get("/assets/<path:name>")
+def frontend_asset(name):
+    response = send_from_directory(
+        Path(app.static_folder) / "dist/assets", name, max_age=31536000
+    )
+    response.cache_control.immutable = True
+    return response
 
 
 @app.get("/file/<id>")

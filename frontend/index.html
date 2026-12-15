@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  const preference=JSON.parse(localStorage.getItem('zhike.appearance')||'null')?.state?.mode||localStorage.theme||'system';
+  const darkMode=preference==='dark'||(preference==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);
+  document.documentElement.dataset.theme=darkMode?'dark':'light';
+  document.documentElement.style.backgroundColor=darkMode?'#0F1115':'#F6F8FA';
+</script>
+<title>知课 · Canvas 助手</title>
+<link rel="icon" href="/static/zhike.svg">
+</head>
+<body><div id="root"></div><dialog id="box" data-testid="action-dialog"></dialog><div id="toast" role="status" hidden></div>
+<script type="module" src="/src/main.tsx"></script></body>
+</html>

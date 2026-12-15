@@ -107,7 +107,7 @@ async function cliAction(op) {
 
 function chatEngine() {
   const external = read("engine", "default") === "codex";
-  return `<select id="chatEngine" ${activeChat ? "disabled" : ""} aria-label="对话模型" onchange="write('engine',this.value);redrawChat()"><option value="default">知课 · ${esc(data.model)}</option><option value="codex" ${external ? "selected" : ""}>Codex CLI</option></select>${external ? `<label><input type="checkbox" id="courseAccess">允许查课</label>` : ""}`;
+  return `<select id="chatEngine" ${activeChat ? "disabled" : ""} aria-label="对话模型" onchange="savePref('engine',this.value);redrawChat()"><option value="default">知课 · ${esc(data.model)}</option><option value="codex" ${external ? "selected" : ""}>Codex CLI</option></select>${external ? `<label><input type="checkbox" id="courseAccess">允许查课</label>` : ""}`;
 }
 function codexChat(q) {
   const courses = !!$("courseAccess")?.checked;
@@ -133,45 +133,27 @@ function codexChat(q) {
   const task = async () => {
     const key = crypto.randomUUID(),
       signal = activeChat.controller.signal;
-    signal.addEventListener(
-      "abort",
-      () => api("codex", { op: "cancel", key }).catch(() => {}),
-      { once: true },
-    );
-    activeChat.partial = "";
-    const res = await fetch("/api/codexChat", {
-      method: "POST",
-      headers: { "X-Canvas": "local", "Content-Type": "application/json" },
-      body: JSON.stringify({ q, history, courses, key, consent: true }),
-      signal,
-    });
-    if (!res.ok) throw Error("无法启动 Codex");
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let pending = "",
-      done = false;
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      pending += chunk.value;
-      const lines = pending.split("\n");
-      pending = lines.pop();
-      for (const line of lines) {
-        const f = JSON.parse(line);
-        if (f.error) throw Error(f.error);
-        if (f.phase && $("phase")) $("phase").textContent = f.phase;
-        if (f.delta) {
-          activeChat.partial += f.delta;
-          if ($("stream")) $("stream").textContent = activeChat.partial;
-          if ($("phase")) $("phase").textContent = "Codex 正在回答…";
+    if(!window.workspace) signal.addEventListener("abort",()=>api("codex",{op:"cancel",key}).catch(()=>{}),{once:true});
+    activeChat.partial="";
+    const stream=window.workspace?.stream || classicStream;
+    await stream("codexChat",{q, history, courses, key, consent:true},signal,f=>{
+      if(f.phase && $("phase")) $("phase").textContent=f.phase;
+      if(f.delta){
+        activeChat.partial+=f.delta;
+        if($("stream")){
+          if(window.workspace) workspace.markdown($("stream"),activeChat.partial);
+          else $("stream").textContent=activeChat.partial;
         }
-        if (f.done) done = true;
+        if($("phase")) $("phase").textContent="Codex 正在回答…";
       }
-    }
-    if (!done) throw Error("回答中断，请重试");
+    });
+    if(window.workspace) historyRows.push('<div class="bubble"><small>Codex</small><div class="markdown-answer">'+esc(activeChat.partial)+'</div></div>');
+    else {
     const result = await api("mathText", { text: activeChat.partial }, signal);
     historyRows.push(
       '<div class="bubble"><small>Codex</small>' + result.html + "</div>",
     );
+    }
   };
   return runChat(task, () => runChat(task));
 }

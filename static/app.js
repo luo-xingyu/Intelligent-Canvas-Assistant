@@ -57,6 +57,7 @@ function tell(msg) {
   timer = setTimeout(() => ($("toast").hidden = true), 3800);
 }
 async function api(action, obj = {}, signal) {
+  if (window.workspace) return workspace.api(action, obj, signal);
   const form = obj instanceof FormData;
   const r = await fetch("/api/" + action, {
     signal,
@@ -80,6 +81,7 @@ window.onunhandledrejection = (e) => {
 };
 function modal(html) {
   $("box").innerHTML = html + '<p class="bad" id="err"></p>';
+  window.workspace?.controls($("box"));
   if (!$("box").open) $("box").showModal();
 }
 function closeBox() {
@@ -158,12 +160,12 @@ async function sync(update = false, init = false, auto = false) {
       !document.querySelector("input:focus,textarea:focus"))
   )
     show(tab);
-  if (init && !location.hash) {
+  if (!window.workspace && init && !location.hash) {
     if (localStorage.introStep) resumeIntro();
     else if (!data.live && !localStorage.onboardingComplete) welcome(0);
   }
-  if (init && location.hash === "#updates") show(1);
-  if (init && /^#review[=/]/.test(location.hash)) {
+  if (!window.workspace && init && location.hash === "#updates") show(1);
+  if (!window.workspace && init && /^#review[=/]/.test(location.hash)) {
     pending = await api("preview", { token: location.hash.slice(8) });
     displayPreview();
   }
@@ -171,7 +173,13 @@ async function sync(update = false, init = false, auto = false) {
 function show(i) {
   tab = i;
   $("title").textContent = tabs[i];
-  navigation(i);
+  if (window.workspace) {
+    workspace.page(i, data, courses(), course, selected);
+    if ([6, 11].includes(i) || (i === 7 && !course)) {
+      $("view").replaceChildren();
+      return;
+    }
+  } else navigation(i);
   $("view").innerHTML = [
     assignments,
     news,
@@ -186,6 +194,7 @@ function show(i) {
     transfers,
     settingsPage,
   ][i]();
+  window.workspace?.controls($("view"));
   if (i === 0 && $("assignmentText")) {
     const text = $("assignmentText");
     const toggle = $("fullText");
@@ -198,6 +207,7 @@ function show(i) {
   }
   if (i === 10) refreshTransfers();
   if (i === 3) {
+    if(window.workspace) document.querySelectorAll("#history .markdown-answer").forEach(el=>workspace.markdown(el,el.textContent));
     const history = $("history"),
       card = history.querySelector(".review-card");
     history.scrollTop =
@@ -280,7 +290,7 @@ function workDetail(a) {
   return `<section id="detail" class="panel"><div class="row"><small>${esc(a.course)}</small>${src(a)}</div><h2>${esc(a.name)}</h2>
  <div class="bar workMeta">${statusTag(a)} <strong>${a.due ? fmt(a.due) + " 截止" : "无截止日期"}</strong> ${a.submitted ? "提交于 " + fmt(a.submitted) : ""} ${a.extensions?.length ? " · " + esc(a.extensions.join(" / ").toUpperCase()) : ""}</div>
  ${a.deadline && Date.parse(a.deadline) != Date.parse(a.due) ? '<p class="bad">日期冲突：说明 ' + esc(a.deadline) + " / 平台 " + esc(a.due) + "</p>" : ""}
- <div class="reading"><h3>作业说明</h3><div class="rich" id="assignmentText">${a.rich || esc(a.body || "老师暂未填写说明。").replace(/；|\n/g, "<br>")}</div><button id="fullText" hidden>展开全文 ↓</button></div>
+ <div class="reading"><h3>作业说明</h3><div class="rich" id="assignmentText">${(window.workspace && a.rich ? workspace.clean(a.rich) : a.rich) || esc(a.body || "老师暂未填写说明。").replace(/；|\n/g, "<br>")}</div><button id="fullText" hidden>展开全文 ↓</button></div>
  ${a.attachments.length ? `<div class="attachments">附件　${a.attachments.map((i) => (items[i] ? fileLink(items[i]) : "未收录")).join("　")}</div>` : ""}
  <div class="bar"><button onclick="related('${a.id}')">找相关课件</button><button onclick="dock(['${a.id}',...items['${a.id}'].attachments.filter(i=>items[i])])">结合附件问 AI</button></div><div class="checkArea"><div class="row"><strong>草稿自查</strong>${uploadChoice("inspect")}</div>
  <small>对照老师的要求检查格式与内容，不会提交到 Canvas。${data.model !== "本地规则" ? "草稿文字可能发送给已配置的模型。" : ""}</small>
@@ -530,6 +540,11 @@ function displayPreview() {
   let p = pending.preview;
   const op = p.op;
   const blocked = op === "submit" && !data.canSubmit;
+  if (window.workspace) {
+    closeBox();
+    return workspace.confirm({title:ops[op],objects:p.objects,details:explain(p.params),
+      previous:p.previous,blocked,submit:op==="submit",live:data.live,execute,cancel});
+  }
   modal(
     `<h2>确认${ops[op]}</h2>${p.objects.map(esc).join("<br>")}<pre>${esc(explain(p.params))}</pre>${p.previous ? "<p>已有待办：" + esc(p.previous.time + " " + p.previous.place + " " + p.previous.action) + "</p>" : ""}${op == "submit" ? (blocked ? "只读预览 · 真实提交已关闭，不会上传文件。" : data.live ? "将上传到真实课程，可能产生新提交记录。" : "仅模拟提交。") : ""}<div class="bar"><button class="primary" ${blocked ? "disabled" : ""} onclick="execute(this)">确认执行</button><button onclick="cancel()">取消</button></div>`,
   );
@@ -835,7 +850,17 @@ $("today").textContent = new Date().toLocaleDateString("zh-CN", {
   month: "long",
   day: "numeric",
 });
-sync(false, true).catch((e) => {
+if (window.workspace) {
+  tab = workspace.initial;
+  window.study = {
+    route(i, name="") { if(i===7 && course!==name){course=name;courseTab="a"} show(i) },
+    async review(token) { pending = await api("preview",{token});displayPreview() },
+    calendar(rows) {write("events",read("events").concat(rows));dateFocus=new Date(rows[0].due);calCourse="";show(8)},
+    history(row) {write("answers",[row,...read("answers")].slice(0,30))},
+  };
+}
+sync(false, true).then(()=>window.workspace?.ready(data)).catch((e) => {
+  window.workspace?.failed();
   $("view").innerHTML =
     `<div class="panel"><h2>无法读取课程</h2><p>${esc(e.message)}</p><button class="primary" onclick="connections()">检查 Canvas 设置</button> <button onclick="location.reload()">重试</button></div>`;
 });

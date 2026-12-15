@@ -154,44 +154,23 @@ function reference(i, ref) {
 }
 async function composeAnswer(question, ids) {
   progress("正在依据课程原文回答…");
-  const response = await fetch("/api/answer", {
-    method: "POST",
-    headers: { "X-Canvas": "local", "Content-Type": "application/json" },
-    body: JSON.stringify({ staged: true, q: question, ids }),
-    signal: AbortSignal.any([
-      activeChat.controller.signal,
-      AbortSignal.timeout(120000),
-    ]),
-  });
-  if (!response.ok) throw Error("课程资料不可用，请重新同步");
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "",
-    refs = [],
-    text = "",
-    complete = false;
-  try {
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      buffer += part.value;
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-      for (const line of lines) {
-        const event = JSON.parse(line);
-        if (event.error) throw Error(event.error);
-        if (event.refs) refs = event.refs;
-        if (event.done) complete = true;
-        if (event.text) {
-          text += event.text;
-          activeChat.partial = text;
-          if ($("stream")) {
-            $("stream").textContent = text;
-            $("history").scrollTop = $("history").scrollHeight;
-          }
-        }
+  let refs = [], text = "";
+  const signal = AbortSignal.any([activeChat.controller.signal, AbortSignal.timeout(120000)]);
+  const body = { staged:true, q:question, ids };
+  function receive(event) {
+    if(event.refs) refs=event.refs;
+    if(event.text){
+      text+=event.text;
+      activeChat.partial=text;
+      if($("stream")){
+        if(window.workspace) workspace.markdown($("stream"),text);
+        else $("stream").textContent=text;
+        $("history").scrollTop=$("history").scrollHeight;
       }
     }
-    if (!complete) throw Error("回答中断，请重试。");
+  }
+  if(window.workspace) await workspace.stream("answer",body,signal,receive);
+  else await classicStream("answer",body,signal,receive);
     const cited = [...text.matchAll(/〔(\d+)〕/g)].map((m) => Number(m[1]));
     if (
       refs.length &&
@@ -200,11 +179,27 @@ async function composeAnswer(question, ids) {
       text += "\n引用编号不完整，请展开下方原文复核。";
     }
     historyRows.push(
-      `<div class="bubble"><div class="answer">${esc(text)}</div>${refs.map((ref, i) => reference(i, ref)).join("")}</div>`,
+      `<div class="bubble"><div class="answer markdown-answer">${esc(text)}</div>${refs.map((ref, i) => reference(i, ref)).join("")}</div>`,
     );
-  } finally {
-    reader.releaseLock();
+}
+async function classicStream(action,body,signal,receive){
+  const res=await fetch("/api/"+action,{method:"POST",headers:{"X-Canvas":"local","Content-Type":"application/json"},body:JSON.stringify(body),signal});
+  if(!res.ok)throw Error("无法读取回答");
+  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest="",done=false;
+  while(true){
+    const part=await reader.read();
+    const lines=(rest+(part.value||"")).split("\n");
+    rest=part.done?"":lines.pop();
+    for(const line of lines.filter(Boolean)){
+      const frame=JSON.parse(line);
+      if(frame.error)throw Error(frame.error);
+      receive(frame);
+      if(frame.done)done=true;
+    }
+    if(part.done)break;
   }
+  if(!done)throw Error("回答中断，请重试");
 }
 async function followSearch(r) {
   if (!context.length) return;

@@ -1,0 +1,115 @@
+import {
+  LayoutDashboard,
+  BookOpen,
+  ClipboardList,
+  CalendarDays,
+  FolderOpen,
+  MessagesSquare,
+  School,
+  Settings2,
+  PanelLeft,
+  Download,
+  Moon,
+  Sun,
+  Monitor,
+} from "lucide-react";
+import { Link } from "react-router-dom";
+import { paths, titles } from "../../bridge";
+import { useThemeStore, change } from "../../stores/useThemeStore";
+import { useAppStore } from "../../stores/useAppStore";
+import { refresh, useTransferStore } from "../../stores/useTransferStore";
+const links = [
+  [6, LayoutDashboard],
+  [7, BookOpen],
+  [0, ClipboardList],
+  [2, FolderOpen],
+  [8, CalendarDays],
+  [3, MessagesSquare],
+  [4, School],
+] as const;
+export default function Sidebar() {
+  const { tab, snapshot } = useAppStore(),
+    { collapsed, mode } = useThemeStore();
+  const count = useTransferStore(
+    (s) => s.rows.filter((r) => ["等待", "传输中"].includes(r.status)).length,
+  );
+  const pending = Object.values(snapshot?.items || {}).filter(
+    (i) => i.kind === "a" && !i.submitted,
+  ).length;
+  const Mode = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
+  return (
+    <div className="sidebar">
+      <div className="logoRow">
+        <img width="32" src="/static/zhike.svg" alt="" />
+        <b>知课</b>
+        <button
+          id="collapse"
+          title="折叠侧栏"
+          data-testid="collapse"
+          onClick={() => change({ collapsed: !collapsed })}
+        >
+          <PanelLeft />
+        </button>
+      </div>
+      <div className="links">
+        {links.map(([i, Icon]) => (
+          <Link
+            key={i}
+            id={"nav" + i}
+            title={titles[i]}
+            data-testid={"nav-" + paths[i]}
+            aria-current={
+              tab === i || (i === 4 && tab === 5) ? "page" : undefined
+            }
+            to={"/" + paths[i]}
+          >
+            <Icon />
+            <span>{titles[i]}</span>
+            {i === 0 && pending > 0 && <em>{pending}</em>}
+          </Link>
+        ))}
+      </div>
+      <div className="foot">
+        <button
+          data-testid="transfers"
+          title="传输队列"
+          onClick={() => {
+            useTransferStore.setState({ open: true });
+            void refresh();
+          }}
+        >
+          <Download />
+          <span>传输队列 {count || ""}</span>
+        </button>
+        <button
+          data-testid="theme-toggle"
+          title="切换外观"
+          onClick={() =>
+            change({
+              mode:
+                document.documentElement.dataset.theme === "dark"
+                  ? "light"
+                  : "dark",
+            })
+          }
+        >
+          <Mode />
+          <span>
+            {{ light: "浅色模式", dark: "深色模式", system: "跟随系统" }[mode]}
+          </span>
+        </button>
+        <Link
+          data-testid="nav-settings"
+          id="settingsLink"
+          to="/settings"
+          aria-current={tab === 11 ? "page" : undefined}
+          title="设置"
+        >
+          <Settings2 />
+          <span>设置</span>
+        </Link>
+        <small id="mode" />
+      </div>
+    </div>
+  );
+}

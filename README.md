@@ -38,6 +38,10 @@ Linux 桌面窗口使用系统 GTK 3、WebKit2GTK 和 Python GI。缺少这些�
 
 ## 从源码运行
 
+源码版需要 Node.js 22（含 npm）和 Python 3.12。Windows 双击 `start.cmd`，Linux 运行 `sh start.sh`，WSL 可在 Windows 双击 `start-wsl.cmd`。首次启动自动安装依赖并构建前端。
+
+在「设置 → 外观」选择浅色、深色或跟随系统，调整主题色、字号和布局密度。按 `Ctrl+K` 可直接查找课程、资料或页面。
+
 环境搭建、测试和打包见[开发指南](docs/DEVELOPMENT.md)。
 
 ## 致谢与许可

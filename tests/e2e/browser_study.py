@@ -10,14 +10,16 @@ with sync_playwright() as p:
     page.set_default_timeout(6800)
     page.goto("http://127.0.0.1:5181/?desktop=1")
     for _ in range(4):
-        page.click("dialog button:text('下一步')")
-    page.click("dialog button:text('开始使用')")
-    page.click("text=选择课程")
-    page.locator("dialog .entry").first.click()
-    page.click("text=安排复习")
-    page.click("#reviewPlan .primary")
+        page.get_by_test_id("next").click()
+    page.get_by_test_id("nav-assignments").click()
+    page.wait_for_selector("#upload")
+    page.get_by_test_id("mentor").click()
+    page.get_by_test_id("review").click()
+    page.get_by_role("button", name="加入本机日历").click()
     page.click("text=打开复习材料")
-    assert page.locator("#chips button").count()
+    page.get_by_test_id("references").locator(
+        ".ant-select-selection-item"
+    ).first.wait_for()
     page.keyboard.press("Escape")
     page.click("#nav9")
     page.click("text=评分规则与试算")
@@ -45,7 +47,7 @@ with sync_playwright() as p:
     with page.expect_download() as d:
         page.click("text=导出 ICS")
     assert "BEGIN:VEVENT" in d.value.path().read_text()
-    page.click("#nav4")
+    page.get_by_test_id("nav-campus").click()
     page.evaluate(
         """() => {modal('<div id="test"></div>');currentFile='fixture';player($('test'),'fixture','/sample/1')}"""
     )
