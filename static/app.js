@@ -457,15 +457,15 @@ function fileLink(f, l = "") {
 async function previewFile(id, page = 1) {
   return openReader(id, page);
 }
-const keys = ["course", "week", "category"];
+const materialFilters = ["course", "week", "category"];
 function filtered() {
   return all("f")
-    .filter((f) => keys.every((k, i) => !filters[i] || f[k] == filters[i]))
+    .filter((f) => materialFilters.every((k, i) => !filters[i] || f[k] == filters[i]))
     .sort((a, b) => (a.week || Infinity) - (b.week || Infinity));
 }
 function fileFilters() {
   const files = all("f");
-  return keys
+  return materialFilters
     .map((k, i) => {
       const source =
         i === 1 && filters[0]
