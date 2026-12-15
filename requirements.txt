@@ -13,3 +13,4 @@ regex
 openpyxl
 markdown-it-py
 pygments
+playwright>=1.60,<2

@@ -394,7 +394,7 @@ function settingsPage() {
     .join(
       "",
     )}</select><select onchange="localStorage.font=this.value;theme()">${[15, 16, 18].map((n) => `<option value="${n}" ${n == localStorage.font ? "selected" : ""}>字号 ${n}</option>`).join("")}</select></div></section>${group(
-    "知课 3.0.1",
+    "知课 3.1.0",
     [
       ["数据与隐私", "查看模型使用范围", "privacy()"],
       ["配置向导", "重新打开首次设置", "welcome(0)"],
@@ -409,11 +409,18 @@ async function checkRelease(manual = false) {
     localStorage.lastUpdate = Date.now();
     if (r.newer || manual)
       modal(
-        `<h2>${esc(r.message)}</h2><a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases" target="_blank">查看发行版 ↗</a>　<button onclick="closeBox()">关闭</button>`,
+        `<h2>${esc(r.message)}</h2>${r.file?`<p>${esc(r.file)} · 下载安装前请保存工作。安装包将与 GitHub 发布摘要核对。</p><button class="primary" onclick="installRelease('${r.version}',this)">下载并安装</button> `:""}<a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases" target="_blank">查看发行版 ↗</a>　<button onclick="closeBox()">关闭</button>`,
       );
-  } catch {
-    if (manual) tell("无法检查更新，请稍后重试");
+  } catch (e) {
+    if (manual) tell(e.message || "无法检查更新，请稍后重试");
   }
 }
 
 const savePref = write;
+
+async function installRelease(version,button){
+ if(!confirm("下载并安装 "+version+"？系统可能要求授权。"))return
+ button.disabled=true;button.textContent="正在下载和校验…"
+ try{const r=await api("release",{install:version});button.replaceWith(document.createTextNode(r.message))}
+ catch(e){button.disabled=false;button.textContent="重试安装";tell(e.message)}
+}

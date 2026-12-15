@@ -22,26 +22,30 @@ with sync_playwright() as p:
 
     def reply(route):
         requests.append(route.request.post_data_json)
-        route.fulfill(json=dict(answer="12 月 25 日 [1]", refs=[]))
+        route.fulfill(
+            content_type="application/x-ndjson",
+            body='{"delta":"12 月 25 日"}\n{"done":true}\n',
+        )
 
-    page.route("**/api/tutor", reply)
+    page.route("**/api/codexChat", reply)
     page.goto("http://127.0.0.1:5181/?desktop=1")
     page.click("#settingsLink")
     page.click("text=外部助手")
     page.click("#askCodex")
-    assert page.input_value("#answerProvider") == "codex"
-    page.fill("#question", "截止日期？")
+    assert page.input_value("#chatEngine") == "codex"
+    page.fill("#input", "截止日期？")
     page.once("dialog", lambda d: d.dismiss())
-    page.click("#sendTutor")
+    page.press("#input", "Enter")
     assert not requests
     page.once("dialog", lambda d: d.accept())
-    page.click("#sendTutor")
-    page.wait_for_selector('#tutorResult:has-text("12 月 25 日")')
-    assert len(requests) == 1 and requests[0]["provider"] == "codex"
-    assert requests[0]["consent"] and not requests[0]["ids"]
+    page.press("#input", "Enter")
+    page.wait_for_selector('#history:has-text("12 月 25 日")')
+    assert len(requests) == 1 and not requests[0]["courses"]
+    assert requests[0]["consent"] and not requests[0]["history"]
     page.keyboard.press("Escape")
     page.click("#nav3")
     page.fill("#input", "我正在输入的问题")
-    page.click("text=用 Codex 提问")
+    page.click("text=@ 引用")
     assert page.input_value("#question") == "我正在输入的问题"
+    assert page.input_value("#answerProvider") == "codex"
     browser.close()

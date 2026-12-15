@@ -92,24 +92,31 @@ class Canvas:
             path = r.links.get("next", {}).get("url")
             params = {}
 
-    def download(self, f, progress=None):
+    def resume(self, f, part, progress):
+        from downloads import fetch
+
         url = f["download"]
         if not url.startswith("https://"):
             raise ValueError("下载地址无效")
-        with requests.get(
+        fetch(
+            url,
+            part,
+            progress,
+            self.auth if url.startswith(self.base + "/") else {},
+            redirects=True,
+        )
+
+    def download(self, f):
+        url = f["download"]
+        if not url.startswith("https://"):
+            raise ValueError("下载地址无效")
+        r = requests.get(
             url,
             headers=self.auth if url.startswith(self.base + "/") else {},
             timeout=45,
-            stream=bool(progress),
-        ) as r:
-            r.raise_for_status()
-            if not progress:
-                return r.content
-            data = bytearray()
-            for chunk in r.iter_content(128 * 1024):
-                data.extend(chunk)
-                progress(len(data))
-            return bytes(data)
+        )
+        r.raise_for_status()
+        return r.content
 
     def resources(self):
         from concurrent.futures import ThreadPoolExecutor

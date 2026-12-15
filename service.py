@@ -381,7 +381,12 @@ class Service:
         f = self.get(id, "f")
         path = self.root / f["rev"]
         if not path.exists() and self.client:
-            raw = self.client.download(f, progress) if progress else self.client.download(f)
+            if progress and hasattr(self.client,"resume"):
+                part=path.with_name(path.name+".part")
+                self.client.resume(f,part,progress)
+                part.replace(path)
+                return path.read_bytes()
+            raw = self.client.download(f)
             tmp = path.with_suffix("." + uid() + ".tmp")
             tmp.write_bytes(raw)
             tmp.replace(path)

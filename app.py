@@ -179,6 +179,49 @@ def api(action):
         d = request.get_json(silent=True) or {}
         if action == "gradeGroups" and s:
             return jsonify(student.grade_groups(s, str(d["cid"])))
+        if action == "school":
+            import school
+
+            return jsonify(school.handle(s, d))
+        if action == "codexChat":
+            obj = s
+
+            def lookup(query):
+                words = str(query).lower().split()
+                rows = [
+                    {
+                        k: x.get(k)
+                        for k in ("name", "course", "kind", "due", "submitted")
+                    }
+                    for x in obj.items.values()
+                    if x.get("kind") in ("a", "n", "f")
+                ]
+                rows.sort(
+                    key=lambda r: (
+                        -sum(w in str(r).lower() for w in words),
+                        r["kind"] != "a",
+                        str(r["due"]),
+                    )
+                )
+                return rows[:35]
+
+            def frames():
+                try:
+                    for frame in codex_bridge.stream(d, lookup if obj else None):
+                        yield json.dumps(frame) + "\n"
+                except Exception as exc:
+                    yield (
+                        json.dumps(
+                            dict(
+                                error=str(exc)
+                                if type(exc) is ValueError
+                                else "Codex 连接失败，请重新检测"
+                            )
+                        )
+                        + "\n"
+                    )
+
+            return Response(frames(), mimetype="application/x-ndjson")
         if action == "agentConfig":
             return jsonify(mcpServers={"zhike": codex_bridge.server()})
         if action == "codex":
@@ -186,11 +229,16 @@ def api(action):
                 return jsonify(codex_bridge.cancel(d["key"]))
             if d.get("op") == "probe":
                 return jsonify(
-                    message=codex_bridge.answer("仅回复 ZHIKE_OK", [], d["key"])
+                    message="".join(
+                        f.get("delta", "")
+                        for f in codex_bridge.stream(
+                            dict(key=d["key"], q="仅回复 ZHIKE_OK", consent=True)
+                        )
+                    )
                 )
             return jsonify(codex_bridge.manage(d))
         if action == "release":
-            return jsonify(student.releases())
+            return jsonify(student.releases(d.get("install")))
         if s and action in (
             "queue",
             "storage",

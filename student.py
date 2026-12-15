@@ -9,7 +9,7 @@ from service import uid
 from desktop import WSL, WIN, winpath
 import requests
 
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 guard = threading.RLock()
 queues = {}
 
@@ -308,23 +308,9 @@ def tutor(s, d, lock=guard):
     return dict(answer=answer, refs=refs)
 
 
-def releases():
-    r = requests.get(
-        "https://api.github.com/repos/luo-xingyu/Intelligent-Canvas-Assistant/releases/latest",
-        timeout=10,
-    )
-    if r.status_code == 404:
-        return dict(message="当前未找到公开发行版")
-    r.raise_for_status()
-    name = r.json()["tag_name"]
-    if not re.fullmatch(r"v?\d+\.\d+\.\d+", name):
-        return dict(message="没有可比较的稳定版本")
-    newer = tuple(map(int, name.lstrip("v").split("."))) > tuple(
-        map(int, VERSION.split("."))
-    )
-    return dict(
-        message=("可更新至 " + name if newer else "未发现更高版本"), newer=newer
-    )
+def releases(install=None):
+    import updater
+    return updater.check(VERSION,install)
 
 
 def grade_groups(s, cid):

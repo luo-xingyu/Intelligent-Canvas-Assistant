@@ -624,14 +624,14 @@ let activeChat = null,
   expansion = null;
 function chat() {
   const busy = activeChat ? "disabled" : "";
-  return `<div class="panel"><div class="row"><h2>对话助手</h2><button onclick="codexDock()" ${busy}>用 Codex 提问</button><button onclick="sessions()">历史会话</button><button onclick="taskCenter()">技能与任务</button><button onclick="connections('ai')">切换模型</button><button onclick="clearConversation()" ${busy}>清空对话</button></div>
+  return `<div class="panel"><div class="row"><h2>对话助手</h2>${chatEngine()}<button onclick="sessions()">历史会话</button><button onclick="taskCenter()">技能与任务</button><button onclick="connections('ai')">模型设置</button><button onclick="clearConversation()" ${busy}>清空对话</button></div>
  <div class="bar">${["未来三天未提交的作业", "未交作业及提交要求", "查看最新公告", "哪些课件讲过梯度下降"].map((t) => `<button ${busy} onclick="ask(this.textContent)">${t}</button>`).join("")}</div>
  <div id="history" role="log">${historyRows.join("")}
  ${inlineId ? card(inlineId) : ""}
  ${activeChat ? `<div class="answer" id="stream">${esc(activeChat.partial)}</div><div class="bubble row" role="status"><span><i class="spinner"></i><span id="phase">${esc(activeChat.phase)}</span> · <span id="elapsed">0</span> 秒</span><button onclick="activeChat.controller.abort()">停止等待</button></div>` : ""}
  ${!busy && retryChat ? '<button onclick="retryChat()">重试</button>' : ""}
  ${!busy && expansion ? `<button onclick="expandSearch()">检索其余 ${expansion.remaining.length} 份资料</button>` : ""}
- </div><form class="bar" onsubmit="event.preventDefault();ask($('input').value)"><button type="button" onclick="dock(context)">@ 引用</button><input class="grow" id="input" value="${esc(chatDraft)}" oninput="chatDraft=this.value" required placeholder="输入问题，或继续处理上一次结果"><button class="primary" ${busy}>${busy ? "处理中…" : "发送 ↑"}</button></form></div>`;
+ </div><form class="bar" onsubmit="event.preventDefault();ask($('input').value)"><button type="button" onclick="dock(context,chatDraft,'',read('engine','default'))">@ 引用</button><input class="grow" id="input" value="${esc(chatDraft)}" oninput="chatDraft=this.value" required placeholder="输入问题，或继续处理上一次结果"><button class="primary" ${busy}>${busy ? "处理中…" : "发送 ↑"}</button></form></div>`;
 }
 function redrawChat() {
   if (tab !== 3) return;
@@ -739,6 +739,7 @@ function expandSearch() {
 async function ask(q) {
   q = q.trim();
   if (activeChat || !q) return;
+  if(read("engine","default")==="codex")return codexChat(q);
   chatDraft = "";
   expansion = null;
   inlineId = null;

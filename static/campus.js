@@ -20,9 +20,9 @@ function campus(path) {
 function openCloud(key) {
   const name = items[key]?.name || "已生成的资料压缩包";
   modal(`<h2>上传到交大云盘</h2><strong>${esc(name)}</strong>
-  <p>在新窗口登录交大云盘并进入目标文件夹。请确认课程资料允许上传。</p>
-  <p>${desktopMode ? "按窗口顶部提示选择文件，再在云盘点击「上传文件」。请在传输完成前保持窗口打开。" : "当前为浏览器模式，请先下载文件，再到交大云盘选择上传。"}</p>
-  <div class="bar"><button class="primary" onclick="closeBox();campus('${desktopMode ? "upload/" + key : "pan"}')">打开交大云盘</button>
+  <p>选择个人空间中的目标文件夹，同名文件会自动重命名。请确认课程资料允许上传。</p>
+  <p>使用官方窗口时：${desktopMode ? "按窗口顶部提示选择文件，再在云盘点击「上传文件」。请在传输完成前保持窗口打开。" : "当前为浏览器模式，请先下载文件，再到交大云盘选择上传。"}</p>
+  <div class="bar">${items[key]?`<button class="primary" onclick="schoolOpen('pan','', '${key}')">选择云盘目录</button>`:""}<button onclick="closeBox();campus('${desktopMode ? "upload/" + key : "pan"}')">打开交大云盘</button>
   <button onclick="closeBox()">取消</button></div>`);
 }
 function cloudAction(key) {
@@ -48,7 +48,7 @@ function recordingPage() {
       "全部录播空间",
       "recordings",
     ) +
-    `<section class="panel campusList"><div class="row"><h3>我的课程</h3><button onclick="videoCourse='';show(4)">全部课程</button><small>${courses.length} 门</small></div>
+    schoolEntry("video") + `<section class="panel campusList"><div class="row"><h3>我的课程</h3><button onclick="videoCourse='';show(4)">全部课程</button><small>${courses.length} 门</small></div>
  ${
    courses
      .map(
@@ -93,7 +93,7 @@ function cloudPage() {
       "打开我的云盘",
       "pan",
     ) +
-    `<section class="panel campusList"><div class="row"><h3>从课程资料上传</h3><button onclick="storagePanel()">云盘同步目录</button></div>
+    schoolEntry("pan") + `<section class="panel campusList"><div class="row"><h3>从课程资料上传</h3><button onclick="storagePanel()">云盘同步目录</button></div>
  <div class="bar"><select id="panCourse" aria-label="筛选课程" onchange="filterCloud()"><option value="">全部课程</option>${courses.map((x) => `<option>${esc(x)}</option>`).join("")}</select>
  <input class="grow" type="search" id="panQuery" oninput="filterCloud()" placeholder="搜索文件名"></div>
  <div id="panFiles">${cloudRows(all("f"))}</div></section>`
