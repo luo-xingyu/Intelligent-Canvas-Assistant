@@ -70,7 +70,7 @@ function welcome(n) {
       "连接你的 Canvas",
       "验证账号后，作业、公告和资料会自动同步。",
       "连接 Canvas",
-      "localStorage.intro3=1;connections()",
+      "localStorage.onboardingComplete=1;connections()",
     ],
     [
       "选择保存位置",
@@ -112,7 +112,7 @@ document.getElementById("box").addEventListener("close", () => {
   if (localStorage.introStep && !$("box").open) resumeIntro();
 });
 function finishIntro() {
-  localStorage.intro3 = 1;
+  localStorage.onboardingComplete = 1;
   delete localStorage.introStep;
   closeBox();
 }
@@ -394,7 +394,7 @@ function settingsPage() {
     .join(
       "",
     )}</select><select onchange="localStorage.font=this.value;theme()">${[15, 16, 18].map((n) => `<option value="${n}" ${n == localStorage.font ? "selected" : ""}>字号 ${n}</option>`).join("")}</select></div></section>${group(
-    "知课 3.1.0",
+    `知课 ${esc(data.version)}`,
     [
       ["数据与隐私", "查看模型使用范围", "privacy()"],
       ["配置向导", "重新打开首次设置", "welcome(0)"],

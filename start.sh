@@ -10,4 +10,7 @@ fi
 if [ -z "${WSL_DISTRO_NAME:-}" ] && ! .venv/bin/python -c 'import PySide6.QtWebEngineWidgets' 2>/dev/null; then
   .venv/bin/python -m pip install 'PySide6>=6.7,<7'
 fi
+if [ -n "${WSL_DISTRO_NAME:-}" ] && [ -f scripts/build_native.py ]; then
+  .venv/bin/python scripts/build_native.py
+fi
 exec .venv/bin/python app.py "${1:---open}"

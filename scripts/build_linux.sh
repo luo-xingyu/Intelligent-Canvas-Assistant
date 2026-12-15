@@ -1,7 +1,9 @@
 #!/bin/bash
 # Ubuntu x86-64 build host: uv, mksquashfs, nfpm, type-2 AppImage runtime.
 set -euo pipefail
-ROOT=$(pwd)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+VERSION=$(cat VERSION)
 B=${ZHIKE_BUILD:-$(mktemp -d)}
 D="$B/ZhiKe"
 mkdir -p "$D/app/native" "$ROOT/dist"
@@ -16,7 +18,7 @@ if [[ -n "${ZHIKE_COMPAT:-}" ]]; then
  cp -a "$ZHIKE_COMPAT"/usr/lib/x86_64-linux-gnu/. "$D/compat/"
  cp -a "$ZHIKE_COMPAT"/usr/share/doc "$D/compat/"
 fi
-cp app.py canvas.py school.py downloads.py updater.py codex_bridge.py connections.py connector.py desktop.py documents.py filters.py guidance.py intelligence.py reader.py retrieval.py service.py skills.py student.py workflows.py .env.example README.md "$D/app"
+cp VERSION app.py canvas.py school.py downloads.py updater.py codex_bridge.py connections.py connector.py desktop.py documents.py filters.py guidance.py intelligence.py reader.py retrieval.py service.py skills.py student.py workflows.py .env.example README.md "$D/app"
 cp -r static "$D/app/"
 mkdir -p "$D/app/native/windows"
 cp native/windows/lecture.js "$D/app/native/windows/"
@@ -60,11 +62,11 @@ pid=$!
 mksquashfs "$D" app.sq -noappend -comp zstd -processors 3 -no-progress
 cat "${APPIMAGE_RUNTIME:-$B/runtime}" app.sq >"$out/ZhiKe-x86_64.AppImage"
 chmod +x "$out/ZhiKe-x86_64.AppImage"
-cat >nfpm.yaml <<'YAML'
+cat >nfpm.yaml <<YAML
 name: zhike
 arch: amd64
 platform: linux
-version: 3.1.0
+version: $VERSION
 maintainer: ZhiKe
 description: ZhiKe student desktop for Canvas
 contents:

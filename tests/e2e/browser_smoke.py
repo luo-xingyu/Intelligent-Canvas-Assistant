@@ -6,7 +6,7 @@ with sync_playwright() as p:
     page = b.new_page(viewport={"width": 1350, "height": 920})
     page.on("pageerror", lambda e: print("ERROR", e))
     page.set_default_timeout(4500)
-    page.add_init_script("localStorage.intro3='1'")
+    page.add_init_script("localStorage.onboardingComplete='1'")
     page.goto(os.getenv("TEST_URL", "http://127.0.0.1:5181"))
     page.click("#nav0")
     page.wait_for_selector("#upload")

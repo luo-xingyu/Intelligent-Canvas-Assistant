@@ -141,9 +141,9 @@ def test_record_batch(tmp_path, monkeypatch):
 def test_update_verified_only(monkeypatch, tmp_path, valid):
     data = b"test"
     file = "ZhiKe-x64.msi"
-    url = f"https://github.com/{updater.REPO}/releases/download/v3.2.0/{file}"
+    url = f"https://github.com/{updater.REPO}/releases/download/v2.0.0/{file}"
     release = dict(
-        tag_name="v3.2.0",
+        tag_name="v2.0.0",
         assets=[
             dict(
                 name=file,
@@ -166,19 +166,19 @@ def test_update_verified_only(monkeypatch, tmp_path, valid):
     )
     commands = []
     monkeypatch.setattr(updater.subprocess, "Popen", commands.append)
-    assert updater.check("3.1.0")["file"] == file
+    assert updater.check("1.0.0")["file"] == file
     if valid:
-        updater.check("3.1.0", "v3.2.0")
+        updater.check("1.0.0", "v2.0.0")
         assert commands[0][:2] == ["msiexec.exe", "/i"]
     else:
         with pytest.raises(ValueError):
-            updater.check("3.1.0", "v3.2.0")
+            updater.check("1.0.0", "v2.0.0")
         assert not commands
 
 
 def test_private_release(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda *a, **kw: Reply(404))
     monkeypatch.setattr(
-        updater, "github", lambda *args: b'{"tag_name":"v3.1.0","assets":[]}'
+        updater, "github", lambda *args: b'{"tag_name":"v1.0.0","assets":[]}'
     )
-    assert "最新版本" in updater.check("3.1.0")["message"]
+    assert "最新版本" in updater.check("1.0.0")["message"]

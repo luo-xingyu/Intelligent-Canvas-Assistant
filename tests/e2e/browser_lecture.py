@@ -1,5 +1,6 @@
 """Official-origin routing is simulated entirely in Playwright."""
 
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -9,7 +10,7 @@ with sync_playwright() as p:
     page.add_init_script(
         'const orig=Element.prototype.attachShadow;Element.prototype.attachShadow=function(){return orig.call(this,{mode: "open"})}'
     )
-    page.add_init_script(path="native/windows/lecture.js")
+    page.add_init_script(path=Path(__file__).resolve().parents[2] / "native/windows/lecture.js")
     page.route(
         "**/*",
         lambda r: r.fulfill(

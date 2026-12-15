@@ -1,6 +1,10 @@
 """Isolated demo for browser_smoke.py, independent of personal configuration."""
 
 import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tempfile import TemporaryDirectory
 
 os.environ.update(MODE="demo", API_KEY="", RAG="basic", RERANK="off")
@@ -9,7 +13,6 @@ from service import Service
 
 if __name__ == "__main__":
     with TemporaryDirectory() as root:
-        from pathlib import Path
         app.connections.ENV = Path(root) / ".env"
         os.environ["CANVAS_TOKEN"] = ""
         app.s = Service(root)

@@ -9,7 +9,7 @@ from service import uid
 from desktop import WSL, WIN, winpath
 import requests
 
-VERSION = "3.1.0"
+VERSION = Path(__file__).with_name("VERSION").read_text(encoding="ascii").strip()
 guard = threading.RLock()
 queues = {}
 

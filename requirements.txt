@@ -7,9 +7,7 @@ python-pptx
 beautifulsoup4
 rapidocr_onnxruntime
 mcp>=1.10,<2
-pytest
 regex
-
 openpyxl
 markdown-it-py
 pygments

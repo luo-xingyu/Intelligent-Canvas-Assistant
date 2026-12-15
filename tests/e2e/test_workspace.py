@@ -11,7 +11,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     page.on("pageerror", lambda e: errors.append(str(e)) or print(e, flush=True))
     page.goto("http://127.0.0.1:5181/?desktop=1")
     page.click("text=先体验演示课程")
-    page.screenshot(path="/tmp/home3.png")
+    page.screenshot(path="/tmp/overview.png")
     for n in [7, 0, 1, 3, 4, 5, 9, 10, 11, 8, 2]:
         page.click("#nav" + str(n) if n != 11 else "#settingsLink")
         assert page.inner_text("#view"), n
@@ -40,7 +40,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     page.click("#storeForm .primary")
     page.click("#nav2")
     page.click("text=下载到本机")
-    page.wait_for_selector("#jobs3:has-text('已下载')")
+    page.wait_for_selector("#transferList:has-text('已下载')")
     assert not errors, errors
     print(
         "PASS dashboard, navigation, preview, calendar, referenced answer, storage and transfer"

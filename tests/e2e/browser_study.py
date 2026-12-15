@@ -15,7 +15,7 @@ with sync_playwright() as p:
     page.click("text=选择课程")
     page.locator("dialog .entry").first.click()
     page.click("text=安排复习")
-    page.click("#plan3 .primary")
+    page.click("#reviewPlan .primary")
     page.click("text=打开复习材料")
     assert page.locator("#chips button").count()
     page.keyboard.press("Escape")

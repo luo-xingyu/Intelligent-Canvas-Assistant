@@ -6,7 +6,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     page = b.new_page(viewport={"width": 1120, "height": 800})
     page.set_default_timeout(5000)
-    page.add_init_script("localStorage.intro3=1")
+    page.add_init_script("localStorage.onboardingComplete=1")
     seen = []
 
     def api(route):

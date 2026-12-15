@@ -1,5 +1,5 @@
-let refs3 = [],
-  text3 = "",
+let referenceIds = [],
+  selectedExcerpt = "",
   mentorAbort;
 function typeset(el) {
   if (window.renderMathInElement)
@@ -27,22 +27,22 @@ function dock(ids = null, q = "", selection = "", provider="default") {
                 .slice(0, 6)
                 .map((x) => x.id)
             : [];
-  refs3 = ids.filter((i) => items[i]).slice(0, 12);
-  text3 = selection.slice(0, 4500);
+  referenceIds = ids.filter((i) => items[i]).slice(0, 12);
+  selectedExcerpt = selection.slice(0, 4500);
   modal(
-    `<div class="mentor" ondragover="event.preventDefault()" ondrop="event.preventDefault();addText(event.dataTransfer.files[0])"><div class="row"><h2>${icon("sparkles")} 随课问答</h2><button onclick="mentorAbort?.abort();closeBox()">关闭</button></div><div class="bar"><input id="refQuery" class="grow" placeholder="@ 搜索课程、作业和资料" oninput="pickRefs()" onfocus="pickRefs()"><select id="answerProvider" aria-label="回答方式" onchange="providerHint()"><option value="default">${esc(data.model)}</option><option value="codex">Codex CLI</option></select></div><div id="refChoices"></div><div id="chips" class="bar"></div>${text3 ? `<details><summary>选中文字 · ${text3.length} 字</summary><pre>${esc(text3)}</pre></details>` : ""}<label class="link">附加文本或字幕<input type="file" accept=".md,.txt,.srt,.vtt,.csv,.py" onchange="addText(this.files[0])"></label><small id="attached"></small><div id="tutorResult"></div><form onsubmit="event.preventDefault();tutorAsk()"><textarea id="question" rows="3" placeholder="问一个问题，或输入 @ 选择来源" oninput="if(this.value.endsWith('@')){$('refQuery').focus()}" required>${esc(q)}</textarea><small id="sendHint"></small><div class="bar"><button class="primary" id="sendTutor">发送 ↑</button><button type="button" onclick="copyContext()">复制给外部助手</button><button type="button" onclick="sessions()">问答记录</button><button type="button" onclick="studyPlan()">安排复习</button></div></form></div>`,
+    `<div class="mentor" ondragover="event.preventDefault()" ondrop="event.preventDefault();addText(event.dataTransfer.files[0])"><div class="row"><h2>${icon("sparkles")} 随课问答</h2><button onclick="mentorAbort?.abort();closeBox()">关闭</button></div><div class="bar"><input id="refQuery" class="grow" placeholder="@ 搜索课程、作业和资料" oninput="pickRefs()" onfocus="pickRefs()"><select id="answerProvider" aria-label="回答方式" onchange="providerHint()"><option value="default">${esc(data.model)}</option><option value="codex">Codex CLI</option></select></div><div id="refChoices"></div><div id="chips" class="bar"></div>${selectedExcerpt ? `<details><summary>选中文字 · ${selectedExcerpt.length} 字</summary><pre>${esc(selectedExcerpt)}</pre></details>` : ""}<label class="link">附加文本或字幕<input type="file" accept=".md,.txt,.srt,.vtt,.csv,.py" onchange="addText(this.files[0])"></label><small id="attached"></small><div id="tutorResult"></div><form onsubmit="event.preventDefault();tutorAsk()"><textarea id="question" rows="3" placeholder="问一个问题，或输入 @ 选择来源" oninput="if(this.value.endsWith('@')){$('refQuery').focus()}" required>${esc(q)}</textarea><small id="sendHint"></small><div class="bar"><button class="primary" id="sendTutor">发送 ↑</button><button type="button" onclick="copyContext()">复制给外部助手</button><button type="button" onclick="sessions()">问答记录</button><button type="button" onclick="studyPlan()">安排复习</button></div></form></div>`,
   );
   $("answerProvider").value=provider;
   providerHint();
   chips();
-  if (!refs3.length && !text3) $("refQuery").focus();
+  if (!referenceIds.length && !selectedExcerpt) $("refQuery").focus();
   else $("question").focus();
 }
 function chips() {
-  $("chips").innerHTML = refs3
+  $("chips").innerHTML = referenceIds
     .map(
       (i) =>
-        `<button onclick="refs3=refs3.filter(x=>x!=='${i}');chips()">${{ g: "反馈", n: "公告", a: "作业", f: "资料" }[items[i].kind]} · ${esc(items[i].name)} ×</button>`,
+        `<button onclick="referenceIds=referenceIds.filter(x=>x!=='${i}');chips()">${{ g: "反馈", n: "公告", a: "作业", f: "资料" }[items[i].kind]} · ${esc(items[i].name)} ×</button>`,
     )
     .join("");
 }
@@ -51,7 +51,7 @@ function pickRefs() {
   $("refChoices").innerHTML = Object.values(items)
     .filter(
       (x) =>
-        !refs3.includes(x.id) && (x.course + x.name).toLowerCase().includes(q),
+        !referenceIds.includes(x.id) && (x.course + x.name).toLowerCase().includes(q),
     )
     .slice(0, 25)
     .map(
@@ -61,11 +61,11 @@ function pickRefs() {
     .join("");
 }
 function addRef(id) {
-  if (refs3.length >= 12) {
+  if (referenceIds.length >= 12) {
     $("err").textContent = "最多选择 12 份";
     return;
   }
-  refs3.push(id);
+  referenceIds.push(id);
   chips();
   $("refChoices").innerHTML = $("refQuery").value = "";
   $("question").focus();
@@ -74,10 +74,10 @@ async function copyContext() {
   await navigator.clipboard.writeText(
     [
       $("question").value,
-      ...refs3.map(
+      ...referenceIds.map(
         (i) => items[i].name + "\n" + (items[i].body || items[i].module || ""),
       ),
-      text3,
+      selectedExcerpt,
     ].join("\n\n"),
   );
   $("err").textContent =
@@ -85,7 +85,7 @@ async function copyContext() {
 }
 async function tutorAsk() {
   let q = $("question").value.trim(),
-    ids = [...refs3],
+    ids = [...referenceIds],
     out = $("tutorResult");
   if (mentorAbort) {
     mentorAbort.abort();
@@ -93,8 +93,8 @@ async function tutorAsk() {
   }
   if (!q) { $("question").focus(); $("err").textContent="请填写问题"; return; }
   const codex=$("answerProvider").value==="codex"
-  if (codex && !confirm("通过本机 Codex CLI 发送本次问题"+(ids.length?"及 "+ids.length+" 份引用材料的相关片段":"")+(text3?"和附加文字":"")+"？使用 Codex 账号额度。")) return;
-  if (!codex && !ids.length && !text3) {
+  if (codex && !confirm("通过本机 Codex CLI 发送本次问题"+(ids.length?"及 "+ids.length+" 份引用材料的相关片段":"")+(selectedExcerpt?"和附加文字":"")+"？使用 Codex 账号额度。")) return;
+  if (!codex && !ids.length && !selectedExcerpt) {
     closeBox();
     show(3);
     ask(q);
@@ -117,7 +117,7 @@ async function tutorAsk() {
   try {
     const r = await api(
       "tutor",
-      { ids, q, selection: text3, provider:codex?"codex":"default",consent:codex,key },
+      { ids, q, selection: selectedExcerpt, provider:codex?"codex":"default",consent:codex,key },
       mentorAbort.signal,
     );
     const html = (await api("mathText", { text: r.answer })).html;
@@ -237,7 +237,7 @@ async function addText(f) {
   if (!f) return;
   if (!/\.(md|txt|srt|vtt|csv|py)$/i.test(f.name))
     return ($("err").textContent = "仅支持文本、字幕、CSV 和 Python 源码");
-  text3 = (await f.slice(0, 20000).text()).slice(0, 4500);
+  selectedExcerpt = (await f.slice(0, 20000).text()).slice(0, 4500);
   $("attached").textContent =
-    f.name + " · 将发送前 " + text3.length + " 字，替换当前选中文字";
+    f.name + " · 将发送前 " + selectedExcerpt.length + " 字，替换当前选中文字";
 }

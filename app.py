@@ -238,7 +238,7 @@ def api(action):
                 )
             return jsonify(codex_bridge.manage(d))
         if action == "release":
-            return jsonify(student.releases(d.get("install")))
+            return jsonify(currentVersion=student.VERSION, **student.releases(d.get("install")))
         if s and action in (
             "queue",
             "storage",
@@ -487,7 +487,7 @@ def api(action):
                 return jsonify(result)
             else:
                 raise ValueError("未知操作")
-            return jsonify(s.public())
+            return jsonify(version=student.VERSION, **s.public())
     except PermissionError as e:
         return jsonify(error=str(e)), 403
     except requests.RequestException as e:

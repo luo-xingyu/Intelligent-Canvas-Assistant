@@ -1,4 +1,12 @@
 Unicode True
+; makensis starts in the directory containing this script.
+!cd ".."
+!define /file VERSION "VERSION"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "ZhiKe"
+VIAddVersionKey "LegalCopyright" "ZhiKe contributors"
 SetCompressor /SOLID lzma
 Name "ZhiKe Canvas Assistant"
 OutFile "dist/ZhiKe-Setup.exe"
@@ -8,7 +16,7 @@ Page instfiles
 Section
  SetOutPath "$INSTDIR"
  File "school.py" "downloads.py" "updater.py" "codex_bridge.py" "student.py" "reader.py" "connections.py" "app.py" "canvas.py" "connector.py" "desktop.py" "documents.py" "filters.py" "guidance.py" "intelligence.py" "retrieval.py" "service.py" "setup_rag.py" "skills.py" "workflows.py"
- File ".env.example" "requirements.txt" "README.md" "start.cmd" "start-wsl.cmd" "start.sh" "tray.ps1"
+ File "VERSION" ".env.example" "requirements.txt" "README.md" "start.cmd" "start-wsl.cmd" "start.sh" "tray.ps1"
  SetOutPath "$INSTDIR\native\windows"
  File "native/windows/*"
  SetOutPath "$INSTDIR\static"
@@ -19,6 +27,7 @@ Section
  WriteUninstaller "$INSTDIR\Uninstall.exe"
 SectionEnd
 Section "Uninstall"
+ Delete "$INSTDIR\VERSION"
  Delete "$INSTDIR\school.py"
  Delete "$INSTDIR\static\school.js"
  Delete "$INSTDIR\downloads.py"

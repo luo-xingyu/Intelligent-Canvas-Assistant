@@ -1004,3 +1004,17 @@ def test_only_explicit_module_weeks():
     assert course_week("第十二周 · 实验内容") == 12
     assert course_week("Week-08 · 文件") == 8
     assert course_week("实验 12 · 2026-12-10") == 0
+
+
+def test_version_contract(s, monkeypatch):
+    from pathlib import Path
+    version = (Path(app.__file__).parent / "VERSION").read_text().strip()
+    assert post("state").json["version"] == version
+
+    def check(current, install):
+        assert current == version
+        return dict(newer=True, version="v99.0.0")
+
+    import updater
+    monkeypatch.setattr(updater, "check", check)
+    assert post("release").json == dict(currentVersion=version, newer=True, version="v99.0.0")

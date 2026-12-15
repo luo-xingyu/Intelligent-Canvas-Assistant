@@ -2,10 +2,13 @@
 
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
-import shutil, tempfile
+import os, shutil, tempfile
+from build_native import build
 import msilib as m
 from msilib import schema, sequence
 
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / "VERSION").read_text().strip()
 APP = "ZhiKe"
 
 
@@ -25,7 +28,7 @@ def stage(folder):
     )
     for name in "app canvas school downloads updater codex_bridge connections connector desktop documents filters guidance intelligence reader student retrieval service skills workflows".split():
         shutil.copy(name + ".py", folder)
-    for name in ["tray.ps1", ".env.example", "README.md"]:
+    for name in ["VERSION", "tray.ps1", ".env.example", "README.md"]:
         shutil.copy(name, folder)
     shutil.copytree("native/windows", folder / "native/windows")
     shutil.copytree("static", folder / "static")
@@ -43,7 +46,7 @@ if "%~1"=="--background" (
 
 def installer(folder):
     db = m.init_database(
-        "dist/ZhiKe-x64.msi", schema, APP, m.gen_uuid(), "3.1.0", "ZhiKe"
+        "dist/ZhiKe-x64.msi", schema, APP, m.gen_uuid(), VERSION, "ZhiKe"
     )
     m.add_tables(db, sequence)
     cab = m.CAB("zhike")
@@ -94,6 +97,8 @@ def installer(folder):
 
 
 if __name__ == "__main__":
+    os.chdir(ROOT)
+    build()
     Path("dist").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)

@@ -128,12 +128,12 @@ async function enqueue(ids, cloud = false) {
   show(10);
 }
 function transfers() {
-  return `<section class="panel">${titleRow("文件任务", "打开下载目录", "api('queue',{op:'open'})")}<p>切换页面不影响传输。退出服务前请等待任务完成。</p><div id="jobs3"></div></section>`;
+  return `<section class="panel">${titleRow("文件任务", "打开下载目录", "api('queue',{op:'open'})")}<p>切换页面不影响传输。退出服务前请等待任务完成。</p><div id="transferList"></div></section>`;
 }
 async function refreshTransfers(op, key) {
   clearTimeout(jobTimer);
   jobRows = await api("queue", { op, key });
-  if (!$("jobs3")) return;
+  if (!$("transferList")) return;
   write("downloads", [
     ...new Set([
       ...read("downloads"),
@@ -142,7 +142,7 @@ async function refreshTransfers(op, key) {
         .map((j) => j.id),
     ]),
   ]);
-  $("jobs3").innerHTML =
+  $("transferList").innerHTML =
     jobRows
       .map(
         (j) =>

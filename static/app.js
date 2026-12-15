@@ -160,10 +160,10 @@ async function sync(update = false, init = false, auto = false) {
     show(tab);
   if (init && !location.hash) {
     if (localStorage.introStep) resumeIntro();
-    else if (!data.live && !localStorage.intro3) welcome(0);
+    else if (!data.live && !localStorage.onboardingComplete) welcome(0);
   }
   if (init && location.hash === "#updates") show(1);
-  if (init && location.hash.startsWith("#review=")) {
+  if (init && /^#review[=/]/.test(location.hash)) {
     pending = await api("preview", { token: location.hash.slice(8) });
     displayPreview();
   }

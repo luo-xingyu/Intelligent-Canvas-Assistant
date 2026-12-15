@@ -6,7 +6,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page(viewport={"width": 1100, "height": 780})
     page.set_default_timeout(8000)
-    page.add_init_script("localStorage.intro3=1")
+    page.add_init_script("localStorage.onboardingComplete=1")
     page.route(
         "**/api/codex",
         lambda route: route.fulfill(

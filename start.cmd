@@ -12,6 +12,9 @@ if errorlevel 1 (
  .winenv\Scripts\python.exe -m pip install -r requirements.txt || goto fail
  copy /y requirements.txt .winenv\installed.txt >nul
 )
+if exist scripts\build_native.py (
+ .winenv\Scripts\python.exe scripts\build_native.py || goto fail
+)
 if "%~1"=="--background" (
  start "" .winenv\Scripts\pythonw.exe app.py --background
  exit /b 0

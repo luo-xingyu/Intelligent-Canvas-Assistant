@@ -1,5 +1,6 @@
 """Codex CLI adapter. Explicit registration and isolated, read-only questions."""
 
+from student import VERSION
 import asyncio
 import json
 import os
@@ -335,7 +336,7 @@ def stream(d, lookup=None):
                 id=1,
                 method="initialize",
                 params=dict(
-                    clientInfo=dict(name="zhike", version="3.1.0"),
+                    clientInfo=dict(name="zhike", version=VERSION),
                     capabilities=dict(experimentalApi=True),
                 ),
             )

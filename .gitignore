@@ -7,3 +7,9 @@ __pycache__/
 data/
 .winenv/
 dist/
+.ruff_cache/
+build/
+frontend/node_modules/
+static/dist/
+native/windows/*.exe
+native/windows/*.dll

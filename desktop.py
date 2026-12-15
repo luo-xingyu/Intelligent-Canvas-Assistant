@@ -70,7 +70,7 @@ def open_page(updates=False):
     if WIN or WSL:
         executable = Path.cwd() / "native/windows/ZhiKe.exe"
         if not executable.exists():
-            raise FileNotFoundError("缺少桌面组件，请运行 build_native.py")
+            raise FileNotFoundError("缺少桌面组件，请运行 scripts/build_native.py")
         args = [str(executable)]
     else:
         args = [

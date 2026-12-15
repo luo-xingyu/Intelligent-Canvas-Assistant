@@ -34,7 +34,7 @@ def prepare(op: str, ids: list[str], params: dict) -> dict:
     """准备待办 todo(time/place/action)、delete 或资料 download/merge/summary(folder)，仅生成预览。"""
     result = call("prepare", dict(op=op, ids=ids, params=params))
     if "token" in result:
-        result["review"] = "http://127.0.0.1:5178/#review=" + result["token"]
+        result["review"] = "http://127.0.0.1:5178/#review/" + result["token"]
     return result
 
 
