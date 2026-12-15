@@ -5,7 +5,7 @@ Unicode True
 !error "Pass /DVERSION=<version> from VERSION"
 !endif
 Name "知课"
-OutFile "dist/ZhiKe-Windows-x64-Setup.exe"
+OutFile "dist\ZhiKe-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\ZhiKe"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -28,7 +28,7 @@ Section "ZhiKe"
  SetOutPath "$INSTDIR"
  ; Extract first; never remove the working installation on a failed upgrade.
  SetOutPath "$INSTDIR\program.new"
- File /r "build/windows/*"
+ File /r "build\windows\*"
  SetOutPath "$INSTDIR"
  IfFileExists "$INSTDIR\program\VERSION" 0 activate
  ClearErrors
