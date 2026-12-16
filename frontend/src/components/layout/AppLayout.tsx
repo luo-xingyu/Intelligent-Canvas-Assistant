@@ -1,3 +1,5 @@
+import { connections, useNotice } from "../../features/workspace";
+import { Dialogs, Updates, Grades } from "../../features/Dialogs";
 import NotificationDrawer from "../overlays/NotificationDrawer";
 import QuickLookModal from "../common/QuickLookModal";
 import CampusPage from "../../pages/CampusPage";
@@ -15,6 +17,7 @@ import OverviewPage from "../../pages/OverviewPage";
 import CoursesPage from "../../pages/CoursesPage";
 import SettingsPage from "../../pages/SettingsPage";
 export default function AppLayout() {
+  const notice = useNotice((s) => s.text);
   const { snapshot, tab, course, failed, ready } = useAppStore();
   return (
     <div className={useThemeStore((s) => s.collapsed) ? "shell slim" : "shell"}>
@@ -22,7 +25,11 @@ export default function AppLayout() {
       <div className="workspace">
         <TopBar />
         <div className="content">
-          <div hidden id="stamp" />
+          {notice && (
+            <div id="toast" role="status">
+              {notice}
+            </div>
+          )}
           {!ready && !failed && <Skeleton active />}
           {snapshot && tab === 6 && <OverviewPage data={snapshot} />}
           {snapshot && tab === 7 && !course && <CoursesPage />}
@@ -35,7 +42,16 @@ export default function AppLayout() {
           {snapshot && [4, 5].includes(tab) && <CampusPage />}
           <QuickLookModal />
           <NotificationDrawer />
-          <section id="view" data-testid="page-content" />
+          <Dialogs />
+          {snapshot && tab === 1 && <Updates />}
+          {snapshot && tab === 9 && <Grades />}
+          {failed && (
+            <div className="sheet">
+              无法读取课程{" "}
+              <button onClick={() => connections()}>检查 Canvas 设置</button>{" "}
+              <button onClick={() => location.reload()}>重试</button>
+            </div>
+          )}
         </div>
       </div>
     </div>

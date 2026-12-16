@@ -1,5 +1,6 @@
 """Run only against isolated smoke_server.py, never a live account."""
 
+from demo_state import override_snapshot
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -36,7 +37,15 @@ with sync_playwright() as p:
     page.get_by_test_id("settings-ai").click()
     assert page.input_value("#modelPicker") == "qwen"
     page.keyboard.press("Escape")
-    page.evaluate('all("f").forEach(x=>x.week=0);show(2)')
+
+    def no_weeks(state):
+        for item in state["items"].values():
+            if item["kind"] == "f":
+                item["week"] = 0
+
+    override_snapshot(page, no_weeks)
+    page.reload()
+    page.get_by_test_id("nav-files").click()
     page.wait_for_selector(".fileLine")
     assert "周次" not in page.inner_text("body")
     b.close()

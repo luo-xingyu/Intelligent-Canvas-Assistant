@@ -1,4 +1,3 @@
-@import "./documents.css" layer(classic);
 :root[data-theme="light"] {
   color-scheme: light;
   --bg-canvas: #f6f8fa;
@@ -34,7 +33,7 @@
 :root {
   --accent: #0d9488;
   --ink: var(--text-primary);
-  --teal: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  --accent-text: color-mix(in srgb, var(--accent) 70%, var(--ink));
   --mist: var(--bg-canvas);
   --border: var(--border-subtle);
   --tint: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
@@ -130,7 +129,7 @@ body {
 .sidebar :is(.links, .foot) a[aria-current],
 .resource[aria-selected="true"] {
   background: var(--tint);
-  color: var(--teal);
+  color: var(--accent-text);
   font-weight: 650;
 }
 .sidebar :is(a, button):hover,
@@ -144,7 +143,7 @@ button.resource:hover {
   font-style: normal;
   border-radius: 6px;
   background: var(--tint);
-  color: var(--teal);
+  color: var(--accent-text);
   padding: 0 7px;
 }
 .foot {
@@ -201,13 +200,6 @@ button.resource:hover {
   border: 1px solid var(--border);
   background: var(--bg-surface);
 }
-.tools button.accent,
-.shell #view .primary,
-#box button.primary {
-  background: var(--teal);
-  color: var(--bg-surface);
-  border-color: transparent;
-}
 .content {
   width: 94%;
   max-width: 1440px;
@@ -250,7 +242,7 @@ button.resource:hover {
 :is(.sheet, .summary) h2 a,
 .demoNote button {
   font-size: 0.94rem;
-  color: var(--teal);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .sheet .resource,
@@ -269,7 +261,7 @@ button.resource:hover {
   border-bottom: 0;
 }
 .resource > svg:first-child {
-  color: var(--teal);
+  color: var(--accent-text);
   width: 36px;
   height: 36px;
   background: var(--tint);
@@ -311,7 +303,7 @@ button.resource:hover {
 .summary strong {
   display: block;
   font-size: 2.1rem;
-  color: var(--teal);
+  color: var(--accent-text);
   line-height: 1.35;
 }
 .demoNote {
@@ -337,11 +329,11 @@ button.resource:hover {
   background: var(--light);
   width: 30px;
   height: 30px;
-  color: white;
+  color: var(--on-accent);
 }
 [data-theme="dark"] .sheet .swatches button:not(.ant-btn) {
   background: var(--dark);
-  color: #101320;
+  color: var(--on-accent);
 }
 .swatches button[aria-pressed="true"] {
   outline: 2px solid var(--accent);
@@ -356,7 +348,7 @@ button.resource:hover {
 .example strong,
 .hljs-keyword,
 .hljs-title {
-  color: var(--teal);
+  color: var(--accent-text);
 }
 .hljs-string {
   color: var(--status-success);
@@ -378,54 +370,6 @@ pre {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-}
-#box {
-  background: var(--bg-elevated);
-  color: var(--ink);
-  border-color: var(--border);
-}
-:is(#view, #box)
-  :is(
-    button,
-    input,
-    textarea,
-    select,
-    .panel,
-    .bubble,
-    .entry,
-    .line,
-    .fileLine,
-    th,
-    td,
-    .reading
-  ) {
-  border-color: var(--border);
-  font-size: inherit;
-}
-:is(#view, #box)
-  :is(button, input, select, textarea, .panel, .bubble, .reading, th, td) {
-  background: var(--bg-surface);
-  color: var(--ink);
-}
-:is(#view, #box) :is(button:hover, .active, [aria-pressed="true"], .mine) {
-  background: var(--tint);
-  color: var(--teal);
-}
-:is(#view, #box) :is(.link, a) {
-  color: var(--teal);
-}
-:is(#view, #box) :is(small, .muted) {
-  color: var(--text-secondary);
-}
-:is(#view, #box) .panel {
-  padding: var(--pad);
-}
-:is(#view, #box) :is(button, input, select, textarea) {
-  padding-block: calc(var(--row) * 0.55);
-  border-radius: 8px;
-}
-:is(#view, #box) .bad {
-  color: var(--status-urgent);
 }
 @media (max-width: 1050px) {
   .split {
@@ -497,39 +441,6 @@ pre {
     var(--bg-surface)
   );
 }
-#view em.hot {
-  color: var(--status-warning);
-}
-#view .square {
-  background: var(--tint);
-  color: var(--teal);
-}
-#view :is(.rich, .line, .paper),
-#box .paper {
-  color: var(--ink);
-}
-#view .rich :is(p, span, div, strong, li),
-#box .paper :is(p, span, div) {
-  color: inherit !important;
-  background: transparent !important;
-}
-#view .fileLine:focus-visible {
-  outline: 2px solid var(--accent);
-}
-.tools button.accent:hover {
-  background: var(--accent);
-  color: var(--bg-surface);
-}
-#view .fileLine,
-#view .entry {
-  padding-block: var(--row);
-}
-#view .entry {
-  width: 100%;
-}
-#view :is(button, input, select, textarea):disabled {
-  opacity: 0.65;
-}
 @media (prefers-reduced-motion: no-preference) {
   .sheet,
   .summary {
@@ -566,7 +477,7 @@ pre {
   padding-top: var(--pad);
 }
 .shell a {
-  color: var(--teal);
+  color: var(--accent-text);
 }
 .sidebar .links a,
 .sidebar .foot a {
@@ -574,7 +485,7 @@ pre {
 }
 .sidebar .foot #mode {
   font-size: 0.88rem;
-  color: var(--teal);
+  color: var(--accent-text);
   background: var(--tint);
   padding: 8px;
   border-radius: 22px;
@@ -649,7 +560,7 @@ pre {
 .weekStrip i {
   font-size: 0.77rem;
   font-style: normal;
-  color: var(--teal);
+  color: var(--accent-text);
   min-height: 1.3rem;
 }
 .quick {
@@ -708,7 +619,7 @@ pre {
 }
 .workItem:hover {
   background: var(--tint);
-  color: var(--teal);
+  color: var(--accent-text);
 }
 .sheet .backList {
   display: none;
@@ -745,7 +656,7 @@ pre {
 }
 .rule strong {
   font-size: 0.92rem;
-  color: var(--teal);
+  color: var(--accent-text);
   margin-right: 10px;
 }
 .rule summary,
@@ -820,65 +731,6 @@ summary {
 .files:has(.selection) {
   padding-bottom: 110px;
 }
-#box:has(.filePreview) {
-  width: min(1320px, 95vw);
-  height: 92vh;
-}
-#box .filePreview iframe {
-  height: 75vh;
-}
-#box #fileBody {
-  max-height: 77vh;
-}
-#box:has(.filePreview) .dialogExit {
-  display: none;
-}
-#box .dialogExit {
-  float: right;
-  font-size: 1.45rem;
-  padding: 0 8px;
-  border: none;
-}
-#box {
-  width: min(700px, 94vw);
-  padding: 25px;
-  max-height: 92vh;
-}
-#box::backdrop {
-  background: rgba(8, 17, 33, 0.4);
-  backdrop-filter: blur(3px);
-}
-.serviceForm {
-  line-height: 1.8;
-}
-.serviceForm :is(select, input, textarea, button) {
-  color: var(--ink);
-  background: var(--bg-surface);
-  border-color: var(--border-strong);
-}
-.serviceForm :is(input:not([type="checkbox"]), select) {
-  display: block;
-  width: 100%;
-  margin: 6px 0 15px;
-}
-.serviceForm button:hover {
-  background: var(--tint);
-}
-.serviceForm .primary,
-.serviceForm .bar button.primary {
-  background: var(--teal);
-  color: var(--bg-surface);
-}
-.serviceForm
-  :is(
-    .switcher,
-    .connections > .row,
-    .codexPanel > .row button,
-    #tasks > .row button,
-    button[onclick="closeBox()"]
-  ) {
-  display: none;
-}
 .settingsGrid {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
@@ -902,7 +754,7 @@ summary {
 }
 .sheet.settingsNav button:is(:hover, [aria-pressed="true"]) {
   background: var(--tint);
-  color: var(--teal);
+  color: var(--accent-text);
 }
 .settingsGrid .example {
   margin: 16px 0 22px;
@@ -970,7 +822,7 @@ summary {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .calendarGrid span {
-  color: var(--teal);
+  color: var(--accent-text);
   background: var(--tint);
   border-left: 3px solid currentColor;
   font-size: 0.84rem;
@@ -1033,51 +885,50 @@ summary {
 .talking.collapsed .engine {
   grid-column: 1/-1;
 }
-.collapsed .sessionBar,
-.automating ~ #view {
+.collapsed .sessionBar {
   display: none;
 }
-.content:has(.talking:not(.collapsed)) #view {
-  margin-left: 258px;
+.talking:not(.collapsed) .chatPanel {
+  grid-column: 2;
 }
 .chatPanel,
 .automating > .sheet {
   margin-top: 14px;
 }
-#view .chatPanel {
+.chatPanel {
   padding: var(--row);
 }
-#view #history {
+#history {
   height: calc(100dvh - 390px);
   max-height: none;
   min-height: 260px;
   overflow: auto;
 }
-#view .bubble {
+.bubble {
   background: var(--bg-canvas);
   border-radius: 12px;
   margin: 12px 0;
 }
-#view .mine {
+.mine {
   background: var(--tint);
   color: var(--ink);
   margin-left: auto;
 }
-#view .composer {
+.composer {
   border: 1px solid var(--border-strong);
   padding: 9px;
   border-radius: 12px;
 }
-#view .composer textarea {
+.composer textarea {
   width: 100%;
   border: 0;
   resize: vertical;
 }
-#view .composer button {
+.composer button {
   font-size: 0.9rem;
   padding: 5px 9px;
 }
-#view .composer .primary {
+.composer .primary {
   margin-left: auto;
 }
 .codeSample {
@@ -1157,7 +1008,7 @@ summary {
   .assistant.talking {
     display: block;
   }
-  .content:has(.talking:not(.collapsed)) #view {
+  .talking:not(.collapsed) .chatPanel {
     margin: 0;
   }
   .engine {
@@ -1174,10 +1025,325 @@ summary {
     grid-template-columns: 1fr;
   }
 }
-#fileBody [role="tab"][aria-selected="true"] {
-  color: var(--accent);
-  border-color: currentColor;
+* {
+  box-sizing: border-box;
 }
-#fileBody [hidden] {
+@layer defaults {
+  :where(button, input, select, textarea) {
+    font: inherit;
+    color: inherit;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 7px 12px;
+    max-width: 100%;
+  }
+  :where(button, summary, a, select) {
+    cursor: pointer;
+  }
+}
+:where(a) {
+  color: var(--accent-text);
+}
+:where(h1, h2, h3, p) {
+  margin: 5px 0 12px;
+}
+:where(h3) {
+  font-size: 1.12rem;
+}
+:where(small, .muted) {
+  font-size: 0.93rem;
+  color: var(--text-secondary);
+}
+:where(pre) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+:where(details) {
+  margin: 12px 0;
+}
+svg.lucide {
+  width: 18px;
+  height: 18px;
+  vertical-align: -4px;
+  stroke-width: 1.8;
+  flex: none;
+}
+kbd {
+  background: var(--bg-canvas);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.tools button.accent,
+.tools button.accent:hover,
+.ant-btn.ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):not(
+    .ant-btn-background-ghost
+  ) {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+  box-shadow: none;
+}
+.ant-btn.ant-btn-primary:not(:disabled):hover,
+.tools button.accent:hover {
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--on-accent) 32%, transparent);
+}
+.ant-btn.ant-btn-link:not(:disabled) {
+  color: var(--accent);
+}
+.ant-btn.ant-btn-link:not(:disabled):hover {
+  text-decoration: underline;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.line {
+  padding: var(--row) 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.line:last-child {
+  border-bottom: none;
+}
+.line small,
+.requirement small {
+  display: block;
+}
+.bad,
+#history [role="alert"] {
+  color: var(--status-urgent);
+}
+#toast {
+  position: fixed;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2100;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  padding: 10px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 6px 26px var(--bg-hover);
+}
+.grow {
+  flex: 1;
+  min-width: 120px;
+}
+.serviceForm {
+  max-width: 720px;
+  line-height: 1.8;
+}
+.serviceForm fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.serviceForm h2,
+.actionBody h2 {
+  font-size: 1.24rem;
+  margin: 0 0 20px;
+}
+.serviceForm :is(section, details),
+.actionBody details,
+.review-card {
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 14px;
+  margin-block: 14px;
+}
+.serviceForm label:not(.ant-checkbox-wrapper),
+.actionBody form label:not(.ant-checkbox-wrapper) {
+  display: block;
+  font-weight: 500;
+  margin: 12px 0;
+}
+.serviceForm label > :is(select, .ant-input, .ant-input-affix-wrapper),
+.actionBody form label > .ant-input {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.serviceForm label > .ant-input-affix-wrapper {
+  display: flex;
+}
+.serviceForm .ant-checkbox-wrapper {
+  display: flex;
+  margin: 12px 0;
+  align-items: center;
+}
+.serviceForm p {
+  color: var(--text-secondary);
+}
+.serviceForm .flow,
+.step,
+.actionBody .flow,
+#fileBody .flow {
+  margin: 12px 0;
+}
+#connectionStatus:not(:empty),
+.highlight {
+  background: var(--tint);
+  border-radius: 8px;
+  padding: 10px;
+}
+#storeForm section {
+  padding: 16px;
+}
+#fileBody {
+  margin-top: 12px;
+  max-height: 73vh;
+  padding: var(--row);
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  overflow: auto;
+}
+#fileBody iframe {
+  width: 100%;
+  height: 68vh;
+  border: 0;
+}
+#fileBody .paper {
+  padding: var(--pad);
+  background: var(--bg-surface);
+  overflow: auto;
+}
+#movie {
+  width: 100%;
+  max-height: 50vh;
+}
+#timeline button {
+  display: block;
+  white-space: normal;
+  height: auto;
+  text-align: left;
+}
+.campusHero {
+  background: linear-gradient(110deg, var(--tint), var(--bg-surface));
+}
+.campusHero h2 {
+  margin: 0;
+}
+.campusHero p {
+  margin-block: 12px;
+  color: var(--text-secondary);
+}
+.campusHero svg {
+  color: var(--accent-text);
+}
+.talking.collapsed .chatPanel {
+  grid-column: 1/-1;
+}
+.chatPanel {
+  min-width: 0;
+}
+#history {
+  padding: 0 10px 12px;
+  overflow-wrap: anywhere;
+}
+.bubble {
+  max-width: 90%;
+  width: fit-content;
+  padding: 12px 16px;
+  white-space: pre-wrap;
+}
+.markdown {
+  white-space: normal;
+}
+.bubble p:last-child {
+  margin-bottom: 0;
+}
+.requirement {
+  margin-block: 10px;
+}
+.welcomeChat {
+  max-width: 560px;
+  margin: clamp(20px, 12vh, 170px) auto 0;
+}
+.welcomeChat p {
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+}
+.welcomeChat .ant-btn {
+  border-radius: 20px;
+}
+#history input[type="file"] {
+  width: 100%;
+}
+.actionBody > button:last-child {
+  display: block;
+  margin: 18px 0 0 auto;
+}
+.actionBody pre,
+.serviceForm pre {
+  max-height: 42vh;
+  overflow: auto;
+}
+.ant-modal-body .sheet {
+  background: var(--bg-surface);
+}
+
+#today {
+  display: block;
+}
+:where(.sidebar, .sheet) button:not(.ant-btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.actionBody .ant-modal-close,
+.actionBody button,
+.actionBody .ant-btn {
+  max-width: 100%;
+}
+.actionBody h2 {
+  padding-right: 28px;
+}
+.actionBody > button:last-child {
+  margin-top: 18px;
+}
+.serviceForm :is(select, input, textarea):focus-visible,
+.actionBody select:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.actionBody .step select {
+  flex: 1;
+}
+.actionBody > form > input {
+  margin-bottom: 12px;
+}
+.chatPanel .composer textarea.ant-input {
+  resize: none;
+  box-shadow: none;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+}
+.composer .flow {
+  margin-top: 8px;
+}
+#connectionStatus:empty {
   display: none;
+}
+.welcomeChat h2 {
+  font-size: 1.45rem;
+}
+#fileBody .paper {
+  min-height: 12vh;
+}
+#fileBody :is(th, td) {
+  border: 1px solid var(--border-subtle);
+}
+.ant-modal .ant-modal-content {
+  border: 1px solid var(--border-subtle);
+}
+#history .bubble[role="alert"] {
+  border-inline-start: 3px solid var(--status-urgent);
 }

@@ -1,4 +1,5 @@
-import { ServiceForm } from "./AssistantPage";
+import { privacy, checkRelease } from "../features/workspace";
+import { ServiceForm } from "../features/SettingsForms";
 import { useState } from "react";
 import { ColorPicker, Segmented, Switch, Button } from "antd";
 import { Check, ChevronRight, BookOpen, Clock3 } from "lucide-react";

@@ -1,3 +1,4 @@
+import { todo, study, dock } from "../../features/workspace";
 import { Drawer, Button, Empty } from "antd";
 import { useAppStore, set } from "../../stores/useAppStore";
 import { date, pref } from "../../pages/shared";

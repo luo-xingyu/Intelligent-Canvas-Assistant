@@ -32,7 +32,7 @@ with sync_playwright() as p:
     ask("查看最新公告")
     page.wait_for_selector("#phase")
     assert page.locator("form button.primary").is_disabled()
-    page.locator("#view").screenshot(
+    page.locator(".chatPanel").screenshot(
         path=os.path.join(tempfile.gettempdir(), "chat-wait.png")
     )
     held.pop().fulfill(status=502, json={"error": "模型暂时不可用"})
@@ -95,7 +95,7 @@ with sync_playwright() as p:
     ask("把这条会议公告加入待办")
     click("预览待办")
     click("确认执行")
-    page.locator("dialog button").first.click()
+    page.get_by_text("查看待办", exact=True).click()
     assert "携带演示文件" in page.inner_text(".panel")
     print("会议待办", round(time.perf_counter() - start, 3))
     start = time.perf_counter()
@@ -111,6 +111,6 @@ with sync_playwright() as p:
     click("打包 / 合并 / 摘要")
     click("合并资料")
     click("确认执行")
-    page.wait_for_selector("dialog a")
-    print(page.inner_text("dialog"))
+    page.wait_for_selector(".actionBody a")
+    print(page.inner_text(".actionBody"))
     b.close()

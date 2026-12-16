@@ -1,28 +1,27 @@
+import {
+  useMessages,
+  newSession,
+  renameSession,
+  removeSession,
+  sessions,
+  study,
+  clearConversation,
+  connections,
+} from "../features/workspace";
+import { Chat } from "../features/Chat";
+import { Skills } from "../features/Skills";
 import { Button, Segmented, Switch } from "antd";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { PanelLeft, Pencil, Trash2 } from "lucide-react";
 import { useChatStore } from "../stores/useChatStore";
 import { useData } from "./shared";
-declare global {
-  function clearConversation(): void;
-}
-export function ServiceForm({ section }: { section: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    study.form(ref.current!, section);
-  }, [section]);
-  return (
-    <div
-      key={section}
-      className="serviceForm"
-      id={"service-" + section}
-      ref={ref}
-    >
-      正在读取…
-    </div>
-  );
-}
 export default function AssistantPage() {
+  useEffect(
+    () => () => {
+      useMessages.setState({ allowCourses: false });
+    },
+    [],
+  );
   const { engine, sessions: history, busy, count } = useChatStore(),
     data = useData();
   const [section, open] = useState("对话助手"),
@@ -88,13 +87,19 @@ export default function AssistantPage() {
                 { label: "校内模型 · " + data.model, value: "default" },
                 { label: "Codex CLI", value: "codex" },
               ]}
-              onChange={(v) => study.session(v)}
+              onChange={(v) => {
+                useMessages.setState({ allowCourses: false });
+                study.session(v);
+              }}
             />
             {engine === "codex" && (
               <label>
                 <Switch
                   disabled={busy}
                   id="courseAccess"
+                  onChange={(allowCourses) =>
+                    useMessages.setState({ allowCourses })
+                  }
                   data-testid="course-access"
                 />{" "}
                 允许只读查课
@@ -108,10 +113,13 @@ export default function AssistantPage() {
               模型设置
             </Button>
           </div>
+          <Chat />
         </>
       ) : (
         <div className="sheet">
-          <ServiceForm section="skills" />
+          <div id="assistant-skills">
+            <Skills />
+          </div>
         </div>
       )}
     </div>

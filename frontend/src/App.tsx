@@ -1,9 +1,10 @@
+import { study, tell } from "./features/workspace";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useLocation, useNavigate } from "react-router-dom";
 import { start, route } from "./bridge";
-import { buildAntdTheme } from "./theme/buildAntdTheme";
+import { foreground, buildAntdTheme } from "./theme/buildAntdTheme";
 import { useAppStore } from "./stores/useAppStore";
 import { useThemeStore } from "./stores/useThemeStore";
 import AppLayout from "./components/layout/AppLayout";
@@ -33,6 +34,10 @@ export default function App() {
     root.dataset.density = a.density;
     root.style.backgroundColor = "var(--bg-canvas)";
     root.style.setProperty("--accent", config.token!.colorPrimary!);
+    root.style.setProperty(
+      "--on-accent",
+      foreground(config.token!.colorPrimary!),
+    );
     root.style.fontSize = a.font + "px";
   }, [a, dark]);
   useEffect(() => start(navigate), []);
@@ -53,6 +58,7 @@ export default function App() {
   }, [pathname, ready]);
   return (
     <ConfigProvider
+      button={{ autoInsertSpace: false }}
       locale={zhCN}
       theme={config}
       componentSize={a.density === "compact" ? "small" : "middle"}

@@ -1,3 +1,11 @@
+import {
+  study,
+  tell,
+  enqueue,
+  openCloud,
+  dock,
+  prepare,
+} from "../features/workspace";
 import { useTransferStore } from "../stores/useTransferStore";
 import {
   Button,

@@ -39,25 +39,3 @@ export function useProfile() {
 export function pref<T>(key: string, defaultValue: T): T {
   return JSON.parse(localStorage.getItem(key) || "null") ?? defaultValue;
 }
-declare global {
-  function todo(id: string): Promise<void>;
-  function deleteTodo(id: string): Promise<void>;
-  function gradeCalc(i: number): void;
-  function getRecording(cid: string, button: HTMLButtonElement): void;
-  function enqueue(ids: string[], cloud?: boolean): Promise<void>;
-  function openCloud(id: string): void;
-  function prepare(op: string, ids: string[], params: object): Promise<void>;
-  function rules(): void;
-  function typeset(element: HTMLElement): void;
-  function show(i: number): void;
-  function newSession(i?: number): void;
-  function removeSession(i: number): void;
-  function renameSession(i: number): void;
-  function newSkill(): void;
-  function openReader(id: string, page?: number): Promise<void>;
-  function exportCal(): void;
-  function addEvent(): void;
-  function removeEvent(key: number): void;
-  function openPlan(key: number): void;
-  function closeBox(): void;
-}

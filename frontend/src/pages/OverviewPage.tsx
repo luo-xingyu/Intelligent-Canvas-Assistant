@@ -1,3 +1,10 @@
+import {
+  jump,
+  connections,
+  dock,
+  openPlan,
+  review,
+} from "../features/workspace";
 import { Due, courseColor, pref } from "./shared";
 import { dayKey, shift } from "./CalendarPage";
 import { useState } from "react";

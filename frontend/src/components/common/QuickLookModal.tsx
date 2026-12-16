@@ -1,37 +1,369 @@
-import { useEffect } from "react";
-let order: string[] = [],
-  index = -1;
+import { SaveButton } from "./SaveButton";
+import { useState, useEffect, useRef } from "react";
+import { Button, Modal, Input, Alert, Slider, Tabs, Tree, Spin } from "antd";
+import { useLook, closePreview } from "../../stores/usePreview";
+import DOMPurify from "dompurify";
+import { api } from "../../api/endpoints";
+import { useAppStore } from "../../stores/useAppStore";
+import {
+  tell,
+  dock,
+  typeset,
+  openCloud,
+  read,
+  write,
+  saveToSyncFolder,
+} from "../../features/workspace";
 export function preview(ids: string[], id: string, page = 1) {
-  order = ids;
-  index = ids.indexOf(id);
-  return openReader(id, page);
+  write(
+    "recent",
+    [id, ...read("recent").filter((v: string) => v !== id)].slice(0, 50),
+  );
+  useLook.setState({ ids, id, page });
+}
+type Entry = [number, string];
+function Media({ id, url }: { id: string; url: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [notes, update] = useState<Entry[]>(read(id + ".notes")),
+    [subs, load] = useState<Entry[]>(read(id + ".subs")),
+    [note, type] = useState(""),
+    [query, search] = useState("");
+  const rows = [...notes, ...subs]
+    .sort((a, b) => a[0] - b[0])
+    .filter((x) => x[1].includes(query));
+  async function importFile(file?: File) {
+    if (!file) return;
+    const text = (await file.text()).replace(/\r/g, "");
+    const entries: Entry[] = text.split(/\n\n+/).flatMap((block) => {
+      const m = block.match(
+        /(?:(\d+):)?(\d\d):(\d\d)[.,]\d+ -->[^\n]*\n([\s\S]+)/,
+      );
+      return m
+        ? [[+(m[1] || 0) * 3600 + +m[2] * 60 + +m[3], m[4]] as Entry]
+        : [];
+    });
+    write(id + ".subs", entries);
+    load(entries);
+  }
+  return (
+    <>
+      <video
+        id="movie"
+        ref={video}
+        src={url}
+        controls
+        playsInline
+        onLoadedMetadata={(e) =>
+          (e.currentTarget.currentTime = Number(read(id + ".time") || 0))
+        }
+        onTimeUpdate={(e) =>
+          write(
+            id + ".time",
+            e.currentTarget.ended ? 0 : e.currentTarget.currentTime,
+          )
+        }
+        onError={() => tell("此编码不支持，请下载播放")}
+      />
+      <div className="flow">
+        <select
+          aria-label="倍速"
+          defaultValue={1}
+          onChange={(e) => (video.current!.playbackRate = +e.target.value)}
+        >
+          {[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
+            <option key={v} value={v}>
+              {v}×
+            </option>
+          ))}
+        </select>
+        <Input
+          id="note"
+          className="grow"
+          value={note}
+          placeholder="记录当前时间点的重点"
+          onChange={(e) => type(e.target.value)}
+        />
+        <Button
+          disabled={!note.trim()}
+          onClick={() => {
+            const next: Entry[] = [
+              ...notes,
+              [video.current!.currentTime, note],
+            ];
+            write(id + ".notes", next);
+            update(next);
+            type("");
+          }}
+        >
+          记笔记
+        </Button>
+      </div>
+      <div className="flow">
+        <label>
+          导入字幕{" "}
+          <input
+            type="file"
+            accept=".srt,.vtt"
+            onChange={(e) => void importFile(e.target.files?.[0])}
+          />
+        </label>
+        <Input
+          id="subSearch"
+          className="grow"
+          placeholder="搜索字幕和笔记"
+          onChange={(e) => search(e.target.value)}
+        />
+        <Button
+          onClick={() =>
+            dock(
+              [id],
+              "总结这些课堂内容，保留时间点",
+              document.getElementById("timeline")!.innerText,
+            )
+          }
+        >
+          总结选中范围
+        </Button>
+      </div>
+      <div id="timeline">
+        {rows.map(([t, text], i) => (
+          <Button
+            type="text"
+            key={i}
+            onClick={() => (video.current!.currentTime = t)}
+          >
+            {new Date(t * 1000).toISOString().slice(11, 19)}　{text}
+          </Button>
+        ))}
+      </div>
+    </>
+  );
+}
+type Branch = { key: string; title: string; children?: Branch[] };
+function tree(files: string[]) {
+  const root: Branch[] = [];
+  for (const path of files) {
+    const bits = path.split("/");
+    let list = root,
+      key = "";
+    bits.forEach((title, i) => {
+      key += title + "/";
+      if (i === bits.length - 1) {
+        list.push({ key: path, title });
+        return;
+      }
+      let node = list.find((n) => n.key === key);
+      if (!node) {
+        node = { key, title, children: [] };
+        list.push(node);
+      }
+      list = node.children!;
+    });
+  }
+  return root;
+}
+function Paper({ html }: { html: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => typeset(ref.current!), [html]);
+  return (
+    <div
+      className="paper prose"
+      ref={ref}
+      dangerouslySetInnerHTML={{
+        __html: DOMPurify.sanitize(html, {
+          FORBID_ATTR: ["style", "color", "bgcolor"],
+        }),
+      }}
+    />
+  );
+}
+function Reader({
+  id,
+  page,
+  name,
+}: {
+  id: string;
+  page: number;
+  name: string;
+}) {
+  const [member, choose] = useState<string>(),
+    [index, turn] = useState(page - 1),
+    [error, fail] = useState(""),
+    [result, set] = useState<Awaited<ReturnType<typeof api<"read">>>>();
+  useEffect(() => {
+    const c = new AbortController();
+    fail("");
+    set(undefined);
+    api("read", { id, member }, c.signal)
+      .then((r) => {
+        turn((i) => Math.max(0, Math.min(i, (r.parts?.length || 1) - 1)));
+        set(r);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) fail(e.message);
+      });
+    return () => c.abort();
+  }, [id, member]);
+  const parts = result?.parts || [];
+  return (
+    <>
+      {member && <Button onClick={() => choose(undefined)}>← 压缩包</Button>}
+      {error ? (
+        <Alert type="error" message={error} />
+      ) : !result ? (
+        <Spin />
+      ) : result.files ? (
+        <Tree.DirectoryTree
+          treeData={tree(result.files)}
+          onSelect={(_, v) => {
+            if (!v.node.children) {
+              turn(0);
+              choose(String(v.node.key));
+            }
+          }}
+        />
+      ) : (
+        <>
+          {parts.length > 1 &&
+            (/\.xlsx$/i.test(member || name) ? (
+              <Tabs
+                activeKey={String(index)}
+                onChange={(i) => turn(+i)}
+                items={parts.map(([label], i) => ({ label, key: String(i) }))}
+              />
+            ) : (
+              <div className="flow">
+                <Button disabled={!index} onClick={() => turn(index - 1)}>
+                  上一页
+                </Button>
+                <select
+                  aria-label="页码"
+                  value={index}
+                  onChange={(e) => turn(+e.target.value)}
+                >
+                  {parts.map(([label], i) => (
+                    <option key={i} value={i}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  disabled={index >= parts.length - 1}
+                  onClick={() => turn(index + 1)}
+                >
+                  下一页
+                </Button>
+              </div>
+            ))}
+          <Paper html={parts[index]?.[1] || "无可预览的内容"} />
+        </>
+      )}
+    </>
+  );
+}
+function Photo({ url }: { url: string }) {
+  const [angle, rotate] = useState(0),
+    [zoom, scale] = useState(100);
+  return (
+    <>
+      <Button onClick={() => rotate(angle + 90)}>旋转</Button>
+      <Slider min={50} max={250} value={zoom} onChange={scale} />
+      <img
+        alt="预览"
+        src={url}
+        style={{
+          maxWidth: "100%",
+          transform: "rotate(" + angle + "deg) scale(" + zoom / 100 + ")",
+        }}
+      />
+    </>
+  );
 }
 export default function QuickLookModal() {
+  const { ids, id, page } = useLook(),
+    file = useAppStore((s) => s.snapshot?.items[id]),
+    i = ids.indexOf(id);
   useEffect(() => {
-    const box = document.querySelector<HTMLDialogElement>("#box")!;
-    const reset = () => {
-      order = [];
-      index = -1;
-    };
-    const move = (e: KeyboardEvent) => {
+    if (!id) return;
+    function move(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        closePreview();
+        return;
+      }
       if (
-        !box.open ||
-        !box.querySelector("#fileBody") ||
-        !["ArrowUp", "ArrowDown"].includes(e.key) ||
-        (e.target as HTMLElement).closest("input,textarea,select,video")
+        (e.target as HTMLElement).closest(
+          "input,textarea,select,video,[role=slider]",
+        )
       )
         return;
-      const next = index + (e.key === "ArrowDown" ? 1 : -1);
-      if (!order[next]) return;
-      e.preventDefault();
-      preview(order, order[next]);
-    };
-    box.addEventListener("close", reset);
+      const next =
+        e.key === "ArrowDown"
+          ? ids[i + 1]
+          : e.key === "ArrowUp"
+            ? ids[i - 1]
+            : null;
+      if (next) {
+        e.preventDefault();
+        preview(ids, next);
+      }
+    }
     window.addEventListener("keydown", move);
-    return () => {
-      box.removeEventListener("close", reset);
-      window.removeEventListener("keydown", move);
-    };
-  }, []);
-  return null;
+    return () => window.removeEventListener("keydown", move);
+  }, [id, i, ids]);
+  if (!file) return null;
+  const url = "/file/" + id;
+  return (
+    <Modal
+      open
+      width="90vw"
+      style={{ top: "4vh" }}
+      title={file.name}
+      footer={null}
+      onCancel={closePreview}
+      data-testid="quick-look"
+    >
+      <div className="flow">
+        <Button disabled={i <= 0} onClick={() => preview(ids, ids[i - 1])}>
+          上一份 ↑
+        </Button>
+        <Button disabled={!ids[i + 1]} onClick={() => preview(ids, ids[i + 1])}>
+          下一份 ↓
+        </Button>
+        <Button
+          type="primary"
+          onClick={() => dock([id], "", window.getSelection()?.toString())}
+        >
+          问 AI
+        </Button>
+        <Button
+          onClick={() => {
+            closePreview();
+            openCloud(id);
+          }}
+        >
+          上传到交大云盘
+        </Button>
+        {"showDirectoryPicker" in window && (
+          <SaveButton
+            label="保存到云盘同步目录"
+            save={(report) => saveToSyncFolder(id, report)}
+          />
+        )}
+        <a download href={url}>
+          下载原件
+        </a>
+      </div>
+      <div key={id} id="fileBody">
+        {/\.pdf$/i.test(file.name) ? (
+          <iframe title="PDF 预览" src={url + "#page=" + page} />
+        ) : /\.(mp4|webm|mov|m4v|ogv|mp3|ogg|wav|m4a)$/i.test(file.name) ? (
+          <Media id={id} url={url} />
+        ) : /\.(png|jpg|jpeg|gif|webp)$/i.test(file.name) ? (
+          <Photo url={url} />
+        ) : (
+          <Reader name={file.name} id={id} page={page} />
+        )}
+      </div>
+    </Modal>
+  );
 }

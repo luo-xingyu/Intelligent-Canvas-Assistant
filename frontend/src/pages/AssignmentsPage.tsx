@@ -1,3 +1,12 @@
+import {
+  typeset,
+  study,
+  show,
+  dock,
+  previewFile,
+  rules,
+  prepare,
+} from "../features/workspace";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Button,
@@ -35,13 +44,13 @@ function Description({ a }: { a: Assignment }) {
         ref={ref}
         style={{ maxHeight: more ? "none" : 320 }}
         className="prose"
-        dangerouslySetInnerHTML={{
-          __html: a.rich
-            ? DOMPurify.sanitize(a.rich)
-            : DOMPurify.sanitize(
-                new Option(a.body || "老师暂未填写说明。").innerHTML,
-              ).replace(/；|\n/g, "<br>"),
-        }}
+        {...(a.rich
+          ? { dangerouslySetInnerHTML: { __html: DOMPurify.sanitize(a.rich) } }
+          : {
+              children: (a.body || "老师暂未填写说明。")
+                .split(/；|\n/)
+                .map((line, i) => <div key={i}>{line}</div>),
+            })}
       />
       {long && (
         <Button type="link" onClick={() => toggle(!more)}>

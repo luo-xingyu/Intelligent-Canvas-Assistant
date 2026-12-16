@@ -1,3 +1,4 @@
+import { study, enterCourse, jump } from "../../features/workspace";
 import { Input, Modal, Empty } from "antd";
 import { useState } from "react";
 import { Search, ArrowRight } from "lucide-react";

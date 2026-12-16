@@ -16,7 +16,9 @@ with sync_playwright() as p:
             body='{"text":"**公式** $x^2$"}\n{"done":true}',
         ),
     )
-    page.evaluate("""async () => runChat(()=>composeAnswer("课程资料",["f0"]))""")
+    page.route("**/api/chat", lambda r: r.fulfill(json={"op": "answer", "ids": ["f0"]}))
+    page.get_by_test_id("chat-input").fill("课程资料")
+    page.get_by_test_id("chat-send").click()
     expect(page.locator("#history .markdown strong")).to_have_text("公式")
     expect(page.locator("#history .katex")).to_have_count(1)
     requests, cancels = [], []

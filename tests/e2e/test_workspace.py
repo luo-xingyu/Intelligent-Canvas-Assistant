@@ -34,7 +34,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     page.click("#nav8")
     page.click("text=添加日程")
     page.fill("input[name=subject]", "期末复习")
-    page.click("dialog .primary")
+    page.click(".actionBody .primary")
     page.wait_for_selector("text=期末复习")
     page.click("#nav2")
     page.locator(".fileLine input").first.check()

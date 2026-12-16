@@ -1,3 +1,4 @@
+import { connections, syncSettings } from "../../features/workspace";
 import { Modal, Steps, Button } from "antd";
 import { useState } from "react";
 import { set, useAppStore } from "../../stores/useAppStore";

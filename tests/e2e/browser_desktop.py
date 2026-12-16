@@ -1,5 +1,6 @@
 """Student workspace on smoke_server.py. Block all action confirmations."""
 
+from demo_state import snapshot
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
@@ -19,7 +20,7 @@ with sync_playwright() as p:
     expect(test("skip")).not_to_be_visible()
     expect(test("deadline-0")).to_be_visible()
     expect(test("sync")).to_be_enabled()
-    assert page.evaluate("data.live === false")
+    snapshot(page)
     test("nav-courses").click()
     test("course-0").click()
     tabs = test("course-tabs").get_by_role("tab")

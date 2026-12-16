@@ -1,6 +1,7 @@
 """Run against smoke_server.py, never a live account."""
 
 from uuid import uuid4
+from demo_state import snapshot
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -24,20 +25,21 @@ with sync_playwright() as p:
     page.press("#input", "Enter")
     page.wait_for_selector("#skillPlan")
     assert page.input_value("#skillName") == name
-    page.click("dialog button:text('保存')")
+    page.click(".actionBody button:has-text('保存')")
     page.locator("#tasks .line").filter(has_text=name).first.locator(
-        "button:text('运行')"
+        "button:has-text('运行')"
     ).click()
     page.wait_for_selector("#jobList em:text('完成')")
-    page.locator("dialog").screenshot(path="/tmp/tasks.png")
-    before = page.evaluate("data.todos")
+    page.locator(".actionBody").screenshot(path="/tmp/tasks.png")
+    before = snapshot(page)["todos"]
     page.locator("#tasks .line").filter(has_text="会议提醒").first.locator(
-        "button:text('运行')"
+        "button:has-text('运行')"
     ).click()
-    page.click("button:text('核对并确认')")
-    page.get_by_role("button", name="取消操作").click()
-    page.wait_for_function("!pending")
-    assert page.evaluate("data.todos") == before
+    page.click("button:has-text('核对并确认')")
+    with page.expect_response("**/api/cancel") as cancelled:
+        page.get_by_role("button", name="取消操作").click()
+    assert cancelled.value.ok
+    assert snapshot(page)["todos"] == before
     assert not errors, errors
     print("PASS: skill generation, execution, confirmation and cancellation")
     browser.close()

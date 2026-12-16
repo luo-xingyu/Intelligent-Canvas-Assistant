@@ -1,5 +1,6 @@
 """Run against smoke_server.py. No real submission or desktop notifications."""
 
+from demo_state import snapshot, override_snapshot
 from playwright.sync_api import sync_playwright
 import os, tempfile
 from urllib.parse import urljoin
@@ -28,7 +29,7 @@ with sync_playwright() as p:
     page.select_option("#cadence", "5")
     page.locator("#service-sync .primary").click()
     assert page.evaluate("notifyLog.length===1")
-    page.evaluate("notifyUpdates(data)")
+    page.locator("#service-sync .primary").click()
     assert page.evaluate("notifyLog.length===1")
 
     def chat():
@@ -36,15 +37,21 @@ with sync_playwright() as p:
 
     def ask(q):
         page.fill("#input", q)
-        page.press("#input", "Enter")
-        page.wait_for_function("!activeChat")
+        with page.expect_response("**/api/chat"):
+            page.press("#input", "Enter")
+        page.wait_for_selector("#phase", state="hidden")
 
     chat()
     ask(
         "帮我看看最近有哪些作业还没有完成，按照紧急程度排序，并告诉我每个作业需要提交什么"
     )
     assert page.locator(".requirement").count() == 10
-    assert page.evaluate("context.join()") == "a0,a1,a2"
+    key = "canvas.chat.v1." + snapshot(page)["profile"]
+    assert page.evaluate("k => JSON.parse(localStorage[k]).context", key) == [
+        "a0",
+        "a1",
+        "a2",
+    ]
     page.reload()
     page.wait_for_selector("#nav0")
     chat()
@@ -72,33 +79,41 @@ with sync_playwright() as p:
     page.locator("#history summary").first.click()
     page.locator("#history details[open] button").first.click()
     page.wait_for_selector(".highlight")
-    page.locator("dialog button").last.click()
+    page.locator(".actionBody button").last.click()
     ask("合并这些文件")
     page.get_by_text("确认执行", exact=True).click()
     page.get_by_text("选择目录并保存文件", exact=True).click()
-    page.wait_for_selector('dialog button:has-text("已保存 4 项")')
+    page.wait_for_selector('.actionBody button:has-text("已保存 4 项")')
     assert page.evaluate(
         "async()=>{const d=await navigator.storage.getDirectory();return (await (await d.getFileHandle('合集.pdf')).getFile()).size>500}"
     )
-    page.locator("dialog button").last.click()
+    page.locator(".actionBody button").last.click()
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_text("清空对话", exact=True).click()
-    assert page.evaluate("!context.length&&!localStorage.getItem(historyKey)")
+    assert page.evaluate("k => !localStorage.getItem(k)", key)
+    page.get_by_text("引用 0 份").wait_for()
     page.locator(f"#nav{2}").click()
     if page.get_by_text("清空", exact=True).count():
         page.get_by_text("清空", exact=True).click()
     page.locator(".fileLine input[type=checkbox]").first.check()
     page.get_by_text("修改资料类型", exact=True).click()
-    week = page.evaluate("items[chosen[0]].week")
+    selected = (
+        page.locator(".fileLine")
+        .first.get_attribute("data-testid")
+        .removeprefix("file-")
+    )
+    week = snapshot(page)["items"][selected]["week"]
     page.select_option("#labelType", "实验资料")
     page.get_by_text("预览修改", exact=True).click()
     page.get_by_text("确认执行", exact=True).click()
-    page.wait_for_selector("dialog:has-text('已更新 1 份资料')")
-    page.locator("dialog button").last.click()
-    assert page.evaluate("items[chosen[0]].week") == week
-    assert page.evaluate("items[chosen[0]].category") == "实验资料"
+    page.wait_for_selector(".actionBody:has-text('已更新 1 份资料')")
+    page.locator(".actionBody button").last.click()
+    assert snapshot(page)["items"][selected]["week"] == week
+    assert snapshot(page)["items"][selected]["category"] == "实验资料"
     page.clock.install()
-    page.evaluate("data.live=true;scheduleSync()")
+    override_snapshot(page, lambda state: state.update(live=True))
+    page.reload()
+    page.get_by_test_id("file-search").wait_for()
     with page.expect_response("**/api/sync") as refresh:
         page.clock.fast_forward(300001)
     assert refresh.value.status == 200

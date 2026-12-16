@@ -1,3 +1,12 @@
+import {
+  campus,
+  study,
+  review,
+  gradeCalc,
+  jump,
+  todo,
+  dock,
+} from "../features/workspace";
 import { useState, useEffect } from "react";
 import { Button, Tabs, Empty, Segmented } from "antd";
 import { Link } from "react-router-dom";
@@ -5,9 +14,6 @@ import { useAppStore, set } from "../stores/useAppStore";
 import { api } from "../api/endpoints";
 import { Due, date, useData } from "./shared";
 import FilesPage from "./FilesPage";
-declare global {
-  function campus(path: string): void;
-}
 function Videos({ cid }: { cid?: string }) {
   const [tools, load] = useState<{ tool: string; label: string }[]>([]),
     [note, msg] = useState("");

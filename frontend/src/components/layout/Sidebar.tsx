@@ -1,3 +1,4 @@
+import { connections } from "../../features/workspace";
 import {
   LayoutDashboard,
   BookOpen,

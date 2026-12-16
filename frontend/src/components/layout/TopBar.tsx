@@ -1,3 +1,4 @@
+import { sync, dock } from "../../features/workspace";
 import { Bell, Search, Sparkles, GraduationCap, RefreshCw } from "lucide-react";
 import { Badge, Tooltip } from "antd";
 import { Link } from "react-router-dom";

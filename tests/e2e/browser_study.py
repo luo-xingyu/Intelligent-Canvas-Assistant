@@ -1,5 +1,6 @@
 """End-to-end study loop on smoke_server.py, no remote writes."""
 
+from demo_state import override_snapshot
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -8,6 +9,9 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)) or print(e, flush=True))
     page.set_default_timeout(6800)
+    override_snapshot(
+        page, lambda state: state["items"]["f0"].update(name="课堂录像.mp4")
+    )
     page.goto("http://127.0.0.1:5181/?desktop=1")
     for _ in range(4):
         page.get_by_test_id("next").click()
@@ -46,22 +50,20 @@ with sync_playwright() as p:
     page.fill("#input", "未来三天未提交的作业")
     page.press("#input", "Enter")
     page.wait_for_selector("#history .line")
-    page.wait_for_function("!activeChat")
+    page.wait_for_selector("#phase", state="hidden")
     page.click("text=问答记录")
-    page.locator("dialog").get_by_text("新建对话").click()
+    page.locator(".actionBody").get_by_text("新建对话").click()
     page.click("text=问答记录")
-    page.locator("dialog .line button").first.click()
+    page.locator(".actionBody .line button").first.click()
     page.wait_for_selector("#history .archived")
     page.click("#nav8")
     with page.expect_download() as d:
         page.click("text=导出 ICS")
     assert "BEGIN:VEVENT" in d.value.path().read_text()
     page.get_by_test_id("nav-campus").click()
-    page.evaluate(
-        """() => {modal('<div id="test"></div>');currentFile='fixture';player($('test'),'fixture','/sample/1')}"""
-    )
+    page.get_by_text("播放", exact=True).click()
     page.set_input_files(
-        "dialog input[type=file]",
+        "#fileBody input[type=file]",
         dict(
             name="intro.vtt",
             mimeType="text/vtt",
