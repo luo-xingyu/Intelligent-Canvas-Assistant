@@ -11,6 +11,8 @@ if [ ! -x "$runtime/bin/python3" ]; then
     trap 'rm -rf "$temp"' EXIT
     tar -xzf "$here/runtime.tar.gz" -C "$temp"
     mv -T "$temp/runtime" "$runtime"
+    rmdir "$temp"
+    trap - EXIT
 fi
 unset PYTHONHOME PYTHONPATH
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
