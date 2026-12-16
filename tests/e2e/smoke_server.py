@@ -20,4 +20,9 @@ if __name__ == "__main__":
 
         app.s.sync()
         threading.Thread(target=app.worker, daemon=True).start()
+
+        @app.app.get("/__e2e__/demo")
+        def demo_only():
+            return {"isolated": app.s.client is None}
+
         app.app.run(port=5181)

@@ -18,11 +18,17 @@ with sync_playwright() as p:
             else None
         ),
     )
-    page.route("**/native/**", lambda r: (native.append(r.request.url), r.abort()))
+    page.route("**/native/**", lambda r: (native.append(r.request.url), r.fulfill(status=204)))
     page.route("**/api/confirm", lambda r: (confirmations.append(True), r.abort()))
     page.goto("http://127.0.0.1:5181/?desktop=1")
     test = page.get_by_test_id
     test("skip").click()
+    # Inspect the actual stylesheets served by Flask, including generated styles.
+    styles = page.evaluate("""() => Array.from(document.styleSheets,
+        sheet => Array.from(sheet.cssRules, rule => rule.cssText).join(' ')
+    ).join(' ')""")
+    assert "--accent" in styles
+    assert "invert(" not in styles.lower()
     test("nav-settings").click()
     html = page.locator("html")
     expect(html).to_have_attribute("data-theme", "light")
@@ -69,10 +75,14 @@ with sync_playwright() as p:
     page.go_back()
     expect(test("theme-mode")).to_be_visible()
     test("nav-campus").click()
-    test("campus-tabs").get_by_text("交大云盘").click()
+    tabs = test("campus-tabs").get_by_role("tab")
+    expect(tabs).to_have_count(2)
+    expect(test("page-content")).to_contain_text("课堂回放")
+    tabs.nth(1).click()
     page.wait_for_selector("#panFiles")
     page.evaluate("campus('pan')")
-    page.wait_for_timeout(200)
+    tabs.first.click()
+    expect(test("page-content")).to_contain_text("课堂回放")
     assert native == ["http://127.0.0.1:5181/native/pan"]
     page.route(
         "**/api/preview",

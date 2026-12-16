@@ -14,7 +14,10 @@ with sync_playwright() as p:
     )
     page.goto("http://127.0.0.1:5181/?desktop=1")
     test = page.get_by_test_id
+    expect(test("skip")).to_be_visible()
     test("skip").click()
+    expect(test("skip")).not_to_be_visible()
+    expect(test("deadline-0")).to_be_visible()
     expect(test("sync")).to_be_enabled()
     assert page.evaluate("data.live === false")
     test("nav-courses").click()
@@ -26,6 +29,8 @@ with sync_playwright() as p:
         expect(tabs.nth(i)).to_have_attribute("aria-selected", "true")
         expect(test("course-tabs").get_by_role("tabpanel")).to_be_visible()
     test("nav-files").click()
+    expect(page.locator("input#q")).to_have_count(1)
+    expect(test("search-mode")).to_contain_text("按文件名")
     test("file-search").fill("优化基础")
     rows = page.locator(".fileLine")
     expect(rows).to_have_count(1)
@@ -41,6 +46,8 @@ with sync_playwright() as p:
     rows.first.get_by_role("checkbox").check()
     expect(test("file-actions")).to_contain_text("已选 1 项")
     test("nav-assignments").click()
+    test("work-a0").click()
+    expect(page.locator("#detail h1")).to_have_text("Survey 调研报告")
     test("work-a1").click()
     expect(page.locator("#detail h1")).to_have_text("梯度下降实验")
     test("draft-upload").set_input_files(
@@ -54,11 +61,17 @@ with sync_playwright() as p:
     expect(test("confirm-action")).to_contain_text("学号_姓名.pdf")
     page.get_by_role("button", name="取消操作").click()
     test("nav-settings").click()
-    for section in ["canvas", "ai", "codex", "storage", "sync", "about"]:
+    expect(test("theme-mode")).to_be_visible()
+    for section, control in {
+        "canvas": '[name="CANVAS_TOKEN"]',
+        "ai": "#modelPicker",
+        "codex": "#askCodex",
+        "storage": "#storeForm input[name=local]",
+        "sync": "#cadence",
+        "about": '[data-testid="update"]',
+    }.items():
         test("settings-" + section).click()
-        expect(page.locator(".settingsGrid > .sheet").last).not_to_contain_text(
-            "正在读取…"
-        )
+        expect(page.locator(control)).to_be_visible()
     assert not errors, errors
     b.close()
     print("PASS course tabs, file navigation, draft preview, settings")

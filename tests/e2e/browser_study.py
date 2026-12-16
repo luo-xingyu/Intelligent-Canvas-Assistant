@@ -14,7 +14,16 @@ with sync_playwright() as p:
     page.get_by_test_id("nav-assignments").click()
     page.wait_for_selector("#upload", state="attached")
     page.get_by_test_id("mentor").click()
+    page.get_by_test_id("mentor-drawer").wait_for()
     page.get_by_test_id("review").click()
+    plan = page.get_by_test_id("review-plan")
+    plan.get_by_role("dialog").wait_for()
+    for i in range(3):
+        assert plan.get_by_test_id(f"review-name-{i}").input_value().strip()
+    plan.get_by_test_id("add-round").click()
+    plan.get_by_test_id("review-name-3").wait_for()
+    plan.get_by_title("删除轮次").last.click()
+    plan.get_by_test_id("review-name-3").wait_for(state="detached")
     page.get_by_role("button", name="加入学习日历").click()
     page.click("text=打开复习材料")
     page.get_by_test_id("references").locator(

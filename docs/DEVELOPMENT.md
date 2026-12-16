@@ -28,24 +28,28 @@ Windows 和 WSL 需要 .NET Framework x64 编译器及 WebView2 Runtime。
 GTK 3 和 WebKit2GTK 4.1（兼容 4.0）。未安装时使用默认浏览器，
 诊断信息保存在 `$XDG_DATA_HOME/zhike/desktop.log`（默认 `~/.local/share`）。
 
-## 测试
+## 验收
+
+在项目根目录执行单元测试，检查并构建正式前端，然后启动隔离演示服务：
+
 ```sh
-python -m pytest
+python -m pytest tests/unit/
+cd frontend
+npm run typecheck
+npm run build
+cd ..
 python tests/e2e/smoke_server.py
 ```
 
-保持演示服务运行，在另一个已激活虚拟环境的终端执行：
+等终端显示 `http://127.0.0.1:5181` 后，在另一个已激活虚拟环境的终端、项目根目录执行：
+
 ```sh
-python tests/e2e/browser_theme.py
-python tests/e2e/browser_desktop.py
-python tests/e2e/browser_student.py
-python tests/e2e/test_workspace.py
-python tests/e2e/browser_study.py
-python tests/e2e/browser_codex.py
-python tests/e2e/browser_streams.py
+python tests/e2e/run_browser.py
 ```
 
-其他单项脚本位于 `tests/e2e/browser_*.py`。仅在 5181 端口运行隔离演示服务。
+脚本在每个场景开始前检查演示服务标识，按顺序执行所有 `browser_*.py` 和 `test_workspace.py`。不要并行运行：同一作业只保留一份当前草稿，另一个场景上传文件会让原预览失效。失败时查看最后打印的脚本名和断言，重启演示服务可重置临时数据。结束后在服务终端按 Ctrl+C。
+
+演示环境验证提交预览与取消。录屏、云盘和 Codex CLI 使用模拟接口验证界面交互，真实账号授权和传输需另行验收。
 
 ## 打包
 两个平台均需先运行 `python scripts/build_frontend.py`。版本取自根目录 `VERSION`，产物写入 `dist/`。
