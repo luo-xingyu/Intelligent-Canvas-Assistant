@@ -6,7 +6,7 @@
     <a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases/latest">
       <img src="https://img.shields.io/github/v/release/luo-xingyu/Intelligent-Canvas-Assistant?label=Release&color=0D9488" alt="Latest Release" />
     </a>
-    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20WSL-475569" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-475569" alt="Platform" />
     <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Ant%20Design%205-1677FF" alt="Frontend" />
   </p>
 </div>
@@ -33,8 +33,7 @@
 前往 [GitHub Releases](https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases/latest) 下载对应平台安装包：
 
 - **Windows（x64）**：下载 `ZhiKe-Windows-x64-Setup.exe`，双击运行安装向导。
-- **Linux（x86-64）**：下载 `ZhiKe-Linux-x86_64.AppImage`，右键打开文件属性，在「权限」里允许作为程序执行，然后双击启动。桌面窗口使用系统 GTK 3 和 WebKit2GTK。
-- **WSL 2（x64）**：已有 WSL 发行版的 Windows 用户可下载 `ZhiKe-WSL-x64.zip`，解压到 Windows 本地文件夹，双击 `start-wsl.cmd`。首次启动会在 WSL 用户目录展开运行环境，不需要另装 Python 或 Node.js。没有使用 WSL 的习惯，直接选 Windows 安装版就好。
+- **Linux（x86-64）**：下载 `ZhiKe-Linux-x86_64.AppImage`，右键打开文件属性，在「权限」里允许作为程序执行，然后双击启动。
 
 ## 快速上手
 
@@ -44,9 +43,9 @@
 
 ### 连接交大云盘和课程录屏
 
-在「校园服务」里选择「交大云盘 → 连接并浏览目录」或「课程录屏 → 选择课次批量下载」，点击登录，在新窗口完成学校认证。两个服务需要分别登录，浏览器组件只需准备一次。
+在「校园服务」中，打开「交大云盘 → 连接并浏览目录」或「课程录屏 → 选择课次批量下载」，按提示登录学校账号。两个服务需要分别登录。
 
-知课会先试用现有浏览器。WSL 优先打开 Windows 上的 Edge 或 Chrome，无法使用时再尝试 WSLg。若没有可用浏览器，选择「下载并继续」，确认后会下载 Chromium（约 210 MB），完成后自动回到登录。Ubuntu / Debian 会先尝试将缺少的图形库放到用户目录；如需系统权限，会另行询问。Linux 需要可显示窗口的桌面环境。
+如果提示缺少登录组件，点击「下载并继续」。下载完成后，知课会自动打开登录窗口。
 
 ### 管理运行环境
 
