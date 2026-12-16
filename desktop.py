@@ -13,6 +13,13 @@ DEFAULT = dict(enabled=False, login=False, minutes=15, hours=48)
 tray = None
 
 
+def windows_process(start, args, **kwargs):
+    if WSL:
+        from scripts.wsl_interop import launch
+        return launch(start, args, **kwargs)
+    return start(args, **kwargs)
+
+
 def winpath(path):
     return (
         sp.check_output(["wslpath", "-w", str(path)], text=True).strip()
@@ -41,7 +48,8 @@ def login(enabled):
             )
         else:
             script += "Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue"
-        sp.run(
+        windows_process(
+            sp.run,
             [
                 "powershell.exe",
                 "-NoProfile",
@@ -90,7 +98,7 @@ def open_page(updates=False):
         ]
     if updates:
         args.append("--updates")
-    return sp.Popen(args)
+    return windows_process(sp.Popen, args)
 
 
 def start_tray(callback):
@@ -98,7 +106,8 @@ def start_tray(callback):
     if WIN or WSL:
         if tray and tray.poll() is None:
             return
-        tray = sp.Popen(
+        tray = windows_process(
+            sp.Popen,
             [
                 "powershell.exe",
                 "-NoProfile",

@@ -99,6 +99,7 @@ def windows_login(site):
     if not os.getenv("WSL_DISTRO_NAME") or not windows_node():
         return False
     import playwright
+    from desktop import windows_process
 
     def win(path):
         return subprocess.check_output(
@@ -119,8 +120,8 @@ def windows_login(site):
             LOGIN.get(site, ""),
             BASE,
         ]
-        with subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf8"
+        with windows_process(
+            subprocess.Popen, cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf8"
         ) as child:
             for line in child.stdout:
                 value = json.loads(line)

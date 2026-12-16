@@ -52,7 +52,10 @@ def build():
         (stage / "Version.cs").write_text(
             f'[assembly: System.Reflection.AssemblyVersion("{version}")]'
         )
-        subprocess.run(
+        from wsl_interop import launch
+
+        launch(
+            subprocess.run,
             [
                 str(compiler),
                 "/nologo",

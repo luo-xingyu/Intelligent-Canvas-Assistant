@@ -6,7 +6,7 @@ import json, os, re, subprocess, threading
 from intelligence import now, ai, model
 from guidance import evidence
 from service import uid
-from desktop import WSL, WIN, winpath
+from desktop import WSL, WIN, winpath, windows_process
 import requests
 
 VERSION = Path(__file__).with_name("VERSION").read_text(encoding="ascii").strip()
@@ -74,7 +74,8 @@ def queue(s, d):
             if WIN:
                 os.startfile(str(p))
             else:
-                subprocess.Popen(
+                windows_process(
+                    subprocess.Popen,
                     ["explorer.exe", winpath(p)] if WSL else ["xdg-open", str(p)]
                 )
         elif d.get("op") in ("retry", "cancel", "pause", "resume"):
