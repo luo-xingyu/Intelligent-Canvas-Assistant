@@ -4,7 +4,7 @@
   <p>面向上海交通大学 Canvas 的学生端本地学习与 AI 桌面助手</p>
   <p>
     <a href="https://github.com/luo-xingyu/Intelligent-Canvas-Assistant/releases/latest">
-      <img src="https://img.shields.io/github/v/release/luo-xingyu/Intelligent-Canvas-Assistant?label=Release&color=0D9488" alt="Latest Release" />
+      <img src="https://img.shields.io/badge/Release-Latest-0D9488" alt="Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-475569" alt="Platform" />
     <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Ant%20Design%205-1677FF" alt="Frontend" />
