@@ -1,3 +1,4 @@
+import { Runtime } from "../features/Runtime";
 import { privacy, checkRelease } from "../features/workspace";
 import { ServiceForm } from "../features/SettingsForms";
 import { useState } from "react";
@@ -178,6 +179,7 @@ export default function SettingsPage({ data }: { data: Snapshot }) {
                 onChange={(v) => (localStorage.updates = v ? "yes" : "no")}
               />
             </div>
+            <Runtime />
           </>
         ) : (
           <>

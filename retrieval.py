@@ -8,6 +8,43 @@ from pathlib import Path
 
 mutex = Lock()
 model_dir = Path("data/qwen")
+rank_dir = Path("data/bge-reranker")
+
+
+def enabled(key):
+    folder = model_dir if key == "embedding" else rank_dir
+    flag = folder / "enabled"
+    if flag.exists():
+        return flag.read_text().strip() == "yes"
+    return key == "embedding" and os.getenv("RAG") == "qwen"
+
+
+def validate_model(key, folder):
+    if key == "embedding":
+        vector("检索", load_model(folder))
+    else:
+        score_pair(load_model(folder, 512), "课程", "课程资料")
+
+
+@lru_cache
+def ranker():
+    return load_model(rank_dir, 512)
+
+
+def score_pair(model, query, doc):
+    import numpy as np
+
+    tok, session = model
+    pair = tok.encode(query, doc)
+    data = {
+        "input_ids": pair.ids,
+        "attention_mask": pair.attention_mask,
+        "token_type_ids": pair.type_ids,
+    }
+    inputs = {
+        i.name: np.array([data[i.name]], dtype=np.int64) for i in session.get_inputs()
+    }
+    return float(session.run(None, inputs)[0].flatten()[0])
 
 
 def terms(text):
@@ -35,23 +72,27 @@ def bm25(docs, q):
 
 @lru_cache
 def encoder():
+    return load_model(model_dir)
+
+
+def load_model(folder, length=1024):
     import onnxruntime as ort
     from tokenizers import Tokenizer
 
-    t = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
-    t.enable_truncation(max_length=1024)
+    t = Tokenizer.from_file(str(folder / "tokenizer.json"))
+    t.enable_truncation(max_length=length)
     opt = ort.SessionOptions()
     opt.intra_op_num_threads = 4
     session = ort.InferenceSession(
-        str(model_dir / "model_int8.onnx"), opt, providers=["CPUExecutionProvider"]
+        str(folder / "model_int8.onnx"), opt, providers=["CPUExecutionProvider"]
     )
     return t, session
 
 
-def vector(text):
+def vector(text, model=None):
     import numpy as np
 
-    tok, session = encoder()
+    tok, session = model or encoder()
     ids = np.array([tok.encode(text).ids], dtype=np.int64)
     inputs = {
         v.name: np.empty((1, 8, 0, 128), dtype=np.float32)
@@ -82,7 +123,44 @@ def collection(root):
 
 def dense(root, ids, docs, q):
     with mutex:
-        db = collection(root)
+        try:
+            db = collection(root)
+        except ModuleNotFoundError as exc:
+            if exc.name != "chromadb":
+                raise
+            # Standalone builds use an exact cosine index without a Chroma server.
+            import sqlite3, numpy as np
+            from contextlib import closing
+
+            query = np.asarray(
+                vector(
+                    "Instruct: Retrieve course materials relevant to the student's question.\nQuery: "
+                    + q
+                )
+            )
+            with (
+                closing(sqlite3.connect(Path(root) / "vectors.sqlite")) as cache,
+                cache,
+            ):
+                cache.execute(
+                    "CREATE TABLE IF NOT EXISTS vectors(id TEXT PRIMARY KEY, vec BLOB)"
+                )
+                scores = []
+                for i, key in enumerate(ids):
+                    row = cache.execute(
+                        "SELECT vec FROM vectors WHERE id=?", (key,)
+                    ).fetchone()
+                    if row:
+                        vec = np.frombuffer(row[0], dtype=np.float32)
+                    else:
+                        vec = np.asarray(vector(docs[i]), dtype=np.float32)
+                        cache.execute(
+                            "INSERT INTO vectors VALUES(?,?)", (key, vec.tobytes())
+                        )
+                    score = float(vec @ query)
+                    if score > 0.28:
+                        scores.append((score, i))
+                return [i for _, i in sorted(scores, reverse=True)[:24]]
         for start in range(0, len(ids), 64):
             group = ids[start : start + 64]
             cached = set(db.get(ids=group, include=[])["ids"])
@@ -126,7 +204,7 @@ def hybrid(files, rows, q, root):
         ],
         [i for i in sorted(range(len(rows)), key=lambda i: -rows[i][3]) if rows[i][3]],
     ]
-    if root and rows and os.getenv("RAG") == "qwen":
+    if root and rows and enabled("embedding"):
         counter = Counter()
         ids = []
         for r in rows:
@@ -144,7 +222,13 @@ def hybrid(files, rows, q, root):
     for rank in ranks:
         for pos, i in enumerate(rank, 1):
             rows[i][3] += 100 / (60 + pos)
-    if os.getenv("RERANK") == "qwen" and root and rows:
+    if root and rows and enabled("rerank"):
+        selected = sorted(
+            [i for i, r in enumerate(rows) if r[3]], key=lambda i: -rows[i][3]
+        )[:16]
+        for i in selected:
+            rows[i][3] += 10 / (1 + math.exp(-score_pair(ranker(), q, docs[i])))
+    elif os.getenv("RERANK") == "qwen" and root and rows:
         import requests
 
         selected = sorted(

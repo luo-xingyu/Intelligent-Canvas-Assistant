@@ -53,6 +53,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: python scripts/build_windows.py
+      - name: Stage Windows shell for WSL
+        shell: pwsh
+        run: |
+          python -c "import shutil; shutil.copytree('build/windows', 'build/wsl', ignore=shutil.ignore_patterns('runtime'))"
+          Copy-Item build/windows/runtime/Lib/site-packages/playwright/driver/* build/wsl/native/windows/ -Recurse -Force
+          Copy-Item scripts/wsl-launch.cmd build/wsl/start-wsl.cmd
+          Copy-Item scripts/wsl-launch.sh build/wsl/wsl-launch.sh
+          & build/wsl/native/windows/node.exe build/wsl/native/windows/login.cjs (Resolve-Path build/wsl/native/windows/package).Path probe
+          if ($LASTEXITCODE) { throw "Windows browser failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-shell
+          include-hidden-files: true
+          path: build/wsl/
       - name: Build and test installer
         shell: pwsh
         run: |
@@ -69,7 +83,7 @@ jobs:
           compression-level: 0
 
   build-linux:
-    needs: build-frontend
+    needs: [build-frontend, build-windows]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +105,16 @@ jobs:
           dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run --self-test
           dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract >/dev/null
           xvfb-run -a /usr/bin/python3 tests/e2e/linux_shell.py squashfs-root/app
+          xvfb-run -a squashfs-root/runtime/bin/python3 -c 'import sys;sys.path.insert(0,"squashfs-root/app");exec(open("scripts/check_login.py").read())'
+      - uses: actions/download-artifact@v4
+        with:
+          name: wsl-shell
+          path: wsl
+      - name: Build WSL distribution
+        run: |
+          test -f wsl/.env.example && test ! -e wsl/.env
+          tar -C squashfs-root -czf wsl/runtime.tar.gz runtime
+          (cd wsl && zip -q -r -0 ../dist/ZhiKe-WSL-x64.zip .)
       - name: Test Fedora runtime and GTK
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo fedora:latest bash -ec '
@@ -102,7 +126,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux
-          path: dist/ZhiKe-Linux-x86_64.AppImage
+          path: |
+            dist/ZhiKe-Linux-x86_64.AppImage
+            dist/ZhiKe-WSL-x64.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -119,7 +145,7 @@ jobs:
           path: dist
       - name: Generate checksums
         working-directory: dist
-        run: sha256sum ZhiKe-Windows-x64-Setup.exe ZhiKe-Linux-x86_64.AppImage > SHA256SUMS.txt
+        run: sha256sum ZhiKe-Windows-x64-Setup.exe ZhiKe-Linux-x86_64.AppImage ZhiKe-WSL-x64.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: checksums
@@ -131,8 +157,10 @@ jobs:
           files: |
             dist/ZhiKe-Windows-x64-Setup.exe
             dist/ZhiKe-Linux-x86_64.AppImage
+            dist/ZhiKe-WSL-x64.zip
             dist/SHA256SUMS.txt
           body: |
-            精简桌面运行时，支持下载校验和应用内升级。
+            首次连接交大云盘和课程录屏时自动检测浏览器，缺少组件时可确认下载。设置 → 关于与更新 → 运行环境可管理浏览器、OCR、检索模型和 Codex CLI。
+            - WSL x64：解压到 Windows 本地目录，双击 start-wsl.cmd。
             - Windows x64：运行 Setup.exe 安装或升级。
             - Linux x86-64：为 AppImage 添加执行权限后运行。

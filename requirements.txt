@@ -14,3 +14,4 @@ openpyxl
 markdown-it-py
 pygments
 playwright>=1.60,<2
+tokenizers>=0.21,<1

@@ -1,0 +1,140 @@
+import { useEffect, useState } from "react";
+import { Button, Progress, Popconfirm, Alert } from "antd";
+import { api } from "../api/endpoints";
+import { useAppStore } from "../stores/useAppStore";
+
+const labels = {
+  browser: [
+    "校园登录浏览器与系统依赖",
+    "缺少可用的登录组件时，可下载 Chromium（约 210 MB），并在用户目录补齐依赖。",
+  ],
+  embedding: ["本地向量检索", "Qwen3-Embedding-0.6B · 约 625 MB"],
+  rerank: ["本地精排", "BGE Reranker Base · 约 296 MB"],
+  codex: ["Codex CLI", "从 npm 下载官方客户端，仅供知课使用。"],
+  ocr: ["图片文字识别", "RapidOCR"],
+};
+
+export function Runtime({ resume = null }) {
+  const [jobs, set] = useState({});
+  const [error, report] = useState("");
+  const [request, action] = useState({ op: resume ? "status" : "scan" });
+  useEffect(() => {
+    let timer;
+    const controller = new AbortController();
+    async function poll(body) {
+      try {
+        const result = await api("runtime", body, controller.signal);
+        if (controller.signal.aborted) return;
+        set(result.jobs);
+        const embedding = result.jobs.embedding;
+        if (!resume && embedding?.state === "ready") {
+          useAppStore.setState(({ snapshot }) =>
+            snapshot && snapshot.rag !== embedding.enabled
+              ? { snapshot: { ...snapshot, rag: embedding.enabled } }
+              : {},
+          );
+        }
+        report("");
+        const browser = result.jobs.browser;
+        if (resume && browser?.state === "ready" && request.op !== "status") {
+          resume();
+          return;
+        }
+        if (Object.values(result.jobs).some((j) => j.state === "busy"))
+          timer = setTimeout(() => poll({ op: "status" }), 700);
+      } catch (e) {
+        if (!controller.signal.aborted) report(e.message);
+      }
+    }
+    poll(request);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [request]);
+  return (
+    <div className="stack">
+      {!resume && <h3>运行环境</h3>}
+      {error && <Alert type="error" message={error} />}
+      {(resume ? ["browser"] : Object.keys(labels)).map((key) => {
+        const [name, desc] = labels[key];
+        const job = jobs[key] || {};
+        const busy = job.state === "busy";
+        const ready = job.state === "ready";
+        const model = ["embedding", "rerank"].includes(key);
+        const go = (op) => action({ op, key, confirm: true });
+        return (
+          <div
+            key={key}
+            data-testid={"runtime-" + key}
+            className="preference"
+            style={{ flexWrap: "wrap", gap: 12 }}
+          >
+            <div style={{ flex: "1 1 240px" }}>
+              <b>{name}</b>
+              {(resume || !ready || model) && <div>{desc}</div>}
+              {(!resume || busy || request.op !== "status") && (
+                <div role="status">{job.text}</div>
+              )}
+              {busy && job.percent != null && (
+                <Progress
+                  percent={Math.min(job.percent, 100)}
+                  size="small"
+                  status="active"
+                />
+              )}
+            </div>
+            {!busy && (
+              <div className="flow">
+                {!resume && (
+                  <Button onClick={() => go("check")}>
+                    {key === "browser" ? "试开窗口" : "检测"}
+                  </Button>
+                )}
+                {ready && model && (
+                  <Button
+                    onClick={() => go(job.enabled ? "disable" : "enable")}
+                  >
+                    {job.enabled ? "停用" : "启用"}
+                  </Button>
+                )}
+                {key !== "ocr" && (resume || !ready) && (
+                  <Popconfirm
+                    title={
+                      key === "browser"
+                        ? "下载并修复登录组件？"
+                        : "下载" + name + "？"
+                    }
+                    description={desc}
+                    okText="确认下载"
+                    cancelText="暂不下载"
+                    onConfirm={() => go("install")}
+                  >
+                    <Button type="primary">
+                      {resume
+                        ? "下载并继续"
+                        : job.state === "error"
+                          ? "修复"
+                          : "下载"}
+                    </Button>
+                  </Popconfirm>
+                )}
+                {job.system && (
+                  <Popconfirm
+                    title="允许系统安装浏览器依赖？"
+                    description="系统将弹窗请求管理员授权，安装共享图形库或 Chromium。"
+                    onConfirm={() => go("system")}
+                    okText="继续"
+                    cancelText="取消"
+                  >
+                    <Button>授权安装系统组件</Button>
+                  </Popconfirm>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

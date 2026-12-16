@@ -1,3 +1,4 @@
+import { Runtime } from "./Runtime";
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Empty, Input, Select } from "antd";
 import { Video, Cloud, Folder } from "lucide-react";
@@ -199,6 +200,7 @@ export function School({ site, upload }) {
     [rows, set] = useState(),
     [note, msg] = useState(""),
     [login, retry] = useState(false),
+    [repair, fix] = useState(false),
     [ids, check] = useState([]),
     [types, pick] = useState(["字幕", "课件"]),
     [busy, wait] = useState(false),
@@ -221,6 +223,7 @@ export function School({ site, upload }) {
           return;
         }
         if (r.status !== "已连接") {
+          fix(!!r.repair);
           msg(
             r.status === "未连接"
               ? "请使用学校账号登录，会话保留到退出服务。"
@@ -243,6 +246,7 @@ export function School({ site, upload }) {
     set(null);
     check([]);
     retry(false);
+    fix(false);
     msg(op.name === "login" ? "正在打开登录窗口…" : "正在连接…");
     load(op.name);
     return () => {
@@ -285,8 +289,9 @@ export function School({ site, upload }) {
   return (
     <>
       <h2>{video ? "录播资料库" : "我的云盘"}</h2>
-      {note && <p role="status">{note}</p>}
-      {login && (
+      {note && !repair && <p role="status">{note}</p>}
+      {repair && <Runtime resume={() => start({ name: "login" })} />}
+      {login && !repair && (
         <Button onClick={() => start({ name: "login" })}>
           登录{video ? "录播空间" : "交大云盘"}
         </Button>

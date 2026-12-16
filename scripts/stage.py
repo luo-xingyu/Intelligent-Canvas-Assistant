@@ -5,7 +5,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-MODULES = """app canvas school downloads updater codex_bridge connections connector
+MODULES = """app canvas school runtime_manager downloads updater codex_bridge connections connector
 desktop documents filters guidance intelligence reader student retrieval service skills workflows""".split()
 
 
@@ -38,6 +38,7 @@ def payload(dest, windows=False):
     else:
         shutil.copy2(ROOT / "native/linux_window.py", dest / "native")
     shutil.copy2(ROOT / "native/windows/lecture.js", native)
+    shutil.copy2(ROOT / "native/windows/login.cjs", native)
 
 
 def prune(folder):

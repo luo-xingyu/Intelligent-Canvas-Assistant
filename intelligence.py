@@ -1,3 +1,4 @@
+import retrieval
 from connections import model_config
 import os, re, json, requests, time
 from collections import Counter
@@ -266,7 +267,7 @@ def search(files, q, *, semantic=True, root=None):
     from retrieval import hybrid
 
     hybrid(files, rows, q, root)
-    if semantic and ai() and os.getenv("RAG") != "qwen":
+    if semantic and ai() and not retrieval.enabled("embedding"):
         if len(rows) > 24:
             synonyms = model(
                 '为课程检索给出不超过六个同义表达，返回 {"terms":["术语"]}', q

@@ -23,6 +23,8 @@ if (Get-ChildItem $program -Recurse -Force | Where-Object { $_.Name -in @("pytes
 Push-Location $root
 & "$program/runtime/python.exe" -B -c 'import app; from documents import reader; reader();print(app.student.VERSION)'
 if ($LASTEXITCODE) { throw "Embedded Python failed" }
+& "$program/runtime/python.exe" -B "$PSScriptRoot/check_login.py"
+if ($LASTEXITCODE) { throw "Login window failed" }
 Pop-Location
 $p = Start-Process "$root/Uninstall.exe" -ArgumentList "/S" -Wait -PassThru
 if ($p.ExitCode -or (Test-Path $program) -or (Get-Content "$root/data/probe") -ne "keep" -or (Get-Content "$root/.env") -ne "MODE=demo") { throw "Uninstall or upgrade failed" }

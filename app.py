@@ -191,6 +191,9 @@ def api(action):
         d = request.get_json(silent=True) or {}
         if action == "gradeGroups" and s:
             return jsonify(student.grade_groups(s, str(d["cid"])))
+        if action == "runtime":
+            import runtime_manager
+            return jsonify(runtime_manager.handle(d))
         if action == "school":
             import school
 

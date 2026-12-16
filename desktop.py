@@ -23,7 +23,7 @@ def winpath(path):
 
 def login(enabled):
     if WIN or WSL:
-        target = winpath(Path.cwd() / ("start-wsl.cmd" if WSL else "start.cmd"))
+        target = winpath((APP_DIR if WSL else Path.cwd()) / ("start-wsl.cmd" if WSL else "start.cmd"))
         args = "--background"
         if WIN and (APP_DIR / "runtime/pythonw.exe").is_file():
             target = str(APP_DIR / "runtime/pythonw.exe")

@@ -25,6 +25,7 @@ type Outputs = {
   };
   videoTools: { tool: string; label: string }[];
   school: Fields;
+  runtime: Fields;
   agentConfig: { mcpServers: Fields };
   codex: Fields;
   dashboard: Board;
@@ -125,6 +126,7 @@ type Inputs = {
   analyze: { id: string };
   mathText: { text: string };
   school: { site: "video" | "pan"; [key: string]: unknown };
+  runtime: Fields;
 };
 export async function api<A extends keyof Outputs>(
   action: A,

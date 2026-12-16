@@ -34,7 +34,13 @@ def server():
     }
 
 
+def managed_cli():
+    return Path.home() / ".zhike/bin" / ("codex.exe" if os.name == "nt" else "codex")
+
+
 def cli():
+    if managed_cli().is_file():
+        return [str(managed_cli())]
     exe = shutil.which("codex")
     if not exe and os.name == "nt":
         bins = Path(os.getenv("LOCALAPPDATA", ".")) / "OpenAI/Codex/bin"

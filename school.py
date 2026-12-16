@@ -1,6 +1,6 @@
 """Dedicated interactive school sessions. Never read the user's existing browser profile."""
 
-import os, shutil, sysconfig, threading, time
+import json, subprocess, os, shutil, sysconfig, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit, quote
 import requests
@@ -32,17 +32,118 @@ def browser_env():
     return dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(filter(None, paths)))
 
 
+REPAIR = "未能启动校园登录浏览器，请下载或修复登录组件。"
+
+
 def login_error(error):
     detail = str(error)
-    if "error while loading shared libraries" in detail or "missing dependencies" in detail:
-        return "登录浏览器缺少系统依赖。请在项目目录运行 .venv/bin/python -m playwright install-deps chromium 后重试。"
     if "Missing X server" in detail or "XServer" in detail:
-        return "无法显示登录窗口，请在图形桌面或启用 WSLg 后重试。"
-    if "Executable doesn't exist" in detail:
-        return "未找到登录浏览器，请安装 Chrome 或运行 python -m playwright install chromium。"
-    if "net::ERR_" in detail:
+        return "无法显示登录窗口，请使用图形桌面或启用 WSLg。"
+    if "net::ERR_" in detail or "Page.goto" in detail:
         return "学校登录页加载失败，请检查网络连接后重试。"
-    return "登录窗口已关闭或启动失败，请检查 Chrome / Edge 或 Chromium 后重试。"
+    if "closed" in detail and "launch" not in detail:
+        return "登录已取消"
+    return REPAIR
+
+
+def candidates():
+    if os.name == "nt":
+        for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            if os.getenv(name):
+                for rel in (
+                    "Microsoft/Edge/Application/msedge.exe",
+                    "Google/Chrome/Application/chrome.exe",
+                ):
+                    path = Path(os.environ[name]) / rel
+                    if path.is_file():
+                        yield str(path)
+    else:
+        for name in ("google-chrome", "chromium", "chromium-browser"):
+            if shutil.which(name):
+                yield shutil.which(name)
+    yield None  # Playwright-managed browser, including custom cache paths
+    if os.name != "nt" and not os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
+        for path in sorted(
+            (Path.home() / ".cache/ms-playwright").glob(
+                "chromium-*/chrome-linux*/chrome"
+            ),
+            reverse=True,
+        ):
+            yield str(path)
+
+
+def launch(pw, probe=False):
+    for exe in dict.fromkeys(candidates()):
+        try:
+            return pw.chromium.launch(
+                headless=probe,
+                executable_path=exe or pw.chromium.executable_path,
+                chromium_sandbox=True,
+                env=browser_env(),
+                timeout=15000,
+            )
+        except Exception as exc:
+            failure = exc
+            if login_error(exc) != REPAIR:
+                raise
+    raise failure
+
+
+def windows_node():
+    bundled = Path(__file__).resolve().parent / "native/windows/node.exe"
+    return str(bundled) if bundled.is_file() else shutil.which("node.exe")
+
+
+def windows_login(site):
+    """WSL: keep the isolated Windows browser session off the network and disk IPC."""
+    if not os.getenv("WSL_DISTRO_NAME") or not windows_node():
+        return False
+    import playwright
+
+    def win(path):
+        return subprocess.check_output(
+            ["wslpath", "-w", str(path)], text=True, timeout=5
+        ).strip()
+
+    opened = False
+    try:
+        cmd = [
+            windows_node(),
+            win(Path(__file__).resolve().parent / "native/windows/login.cjs"),
+            win(
+                (Path(__file__).resolve().parent / "native/windows/package")
+                if (Path(__file__).resolve().parent / "native/windows/package").exists()
+                else Path(playwright.__file__).parent / "driver/package"
+            ),
+            site,
+            LOGIN.get(site, ""),
+            BASE,
+        ]
+        with subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf8"
+        ) as child:
+            for line in child.stdout:
+                value = json.loads(line)
+                if value == "open":
+                    opened = True
+                    if site not in ("probe", "scan"):
+                        states[site] = "正在登录"
+                elif value == "loaded":
+                    continue
+                elif opened and value:
+                    with guard:
+                        sessions[site] = value
+                        states[site] = "已连接"
+            if opened and site not in ("probe", "scan") and states[site] == "正在登录":
+                states[site] = (
+                    "学校登录页加载失败，请重试。"
+                    if child.wait()
+                    else "登录已取消或超时"
+                )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        if opened and site not in ("probe", "scan"):
+            states[site] = "登录窗口异常退出，请重试。"
+    return opened
 
 
 def sign_in(site):
@@ -60,40 +161,10 @@ def interactive(site):
     try:
         from playwright.sync_api import sync_playwright
 
+        if windows_login(site):
+            return
         with sync_playwright() as pw:
-            exe = next(
-                (
-                    shutil.which(n)
-                    for n in ["google-chrome", "chromium", "chromium-browser"]
-                    if shutil.which(n)
-                ),
-                None,
-            )
-            if not exe and os.name != "nt":
-                candidates = list(
-                    (Path.home() / ".cache/ms-playwright").glob(
-                        "chromium-*/chrome-linux*/chrome"
-                    )
-                )
-                if candidates:
-                    exe = str(max(candidates, key=lambda x: x.stat().st_mtime))
-            if os.name == "nt":
-                exe = next(
-                    (
-                        str(p)
-                        for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
-                        for f in (
-                            "Google/Chrome/Application/chrome.exe",
-                            "Microsoft/Edge/Application/msedge.exe",
-                        )
-                        if (p := Path(os.getenv(k, ".")) / f).is_file()
-                    ),
-                    None,
-                )
-            browser = pw.chromium.launch(
-                headless=False, executable_path=exe, chromium_sandbox=True,
-                env=browser_env(), timeout=20000,
-            )
+            browser = launch(pw)
             context = browser.new_context()
             found = []
 
@@ -447,7 +518,9 @@ def handle(s, d):
     if op == "login":
         sign_in(site)
     if op in ("login", "status"):
-        return dict(status=states.get(site, "未连接"))
+        return dict(
+            status=states.get(site, "未连接"), repair=states.get(site) == REPAIR
+        )
     if op == "logout":
         if states.get(site) in PENDING:
             raise ValueError("请先关闭登录窗口")

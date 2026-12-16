@@ -1,3 +1,4 @@
+import retrieval
 import json, os, secrets, re, requests
 from pathlib import Path
 from datetime import timedelta
@@ -370,7 +371,7 @@ class Service:
             synced=self.s.get("synced"),
             desktop=self.s.get("desktop"),
             profile=self.root.name,
-            rag=os.getenv("RAG") == "qwen",
+            rag=retrieval.enabled("embedding"),
             live=bool(self.client),
             canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",
             model=os.getenv("MODEL") if ai() else "本地规则",
