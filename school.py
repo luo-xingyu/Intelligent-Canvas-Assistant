@@ -1,6 +1,6 @@
 """Dedicated interactive school sessions. Never read the user's existing browser profile."""
 
-import os, shutil, threading, time
+import os, shutil, sysconfig, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit, quote
 import requests
@@ -16,16 +16,43 @@ LOGIN = {
 sessions = {}
 states = {}
 guard = threading.RLock()
+OPENING = "正在打开登录窗口"
+PENDING = (OPENING, "正在登录")
+
+
+def browser_env():
+    # Optional user-local runtime for Linux/WSL without system-wide packages.
+    arch = sysconfig.get_config_var("MULTIARCH")
+    if os.name == "nt" or not arch:
+        return None
+    libs = Path.home() / ".local/share/zhike/browser/usr/lib" / arch
+    if not libs.is_dir():
+        return None
+    paths = [str(libs), os.environ.get("LD_LIBRARY_PATH", "")]
+    return dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(filter(None, paths)))
+
+
+def login_error(error):
+    detail = str(error)
+    if "error while loading shared libraries" in detail or "missing dependencies" in detail:
+        return "登录浏览器缺少系统依赖。请在项目目录运行 .venv/bin/python -m playwright install-deps chromium 后重试。"
+    if "Missing X server" in detail or "XServer" in detail:
+        return "无法显示登录窗口，请在图形桌面或启用 WSLg 后重试。"
+    if "Executable doesn't exist" in detail:
+        return "未找到登录浏览器，请安装 Chrome 或运行 python -m playwright install chromium。"
+    if "net::ERR_" in detail:
+        return "学校登录页加载失败，请检查网络连接后重试。"
+    return "登录窗口已关闭或启动失败，请检查 Chrome / Edge 或 Chromium 后重试。"
 
 
 def sign_in(site):
     if site not in LOGIN:
         raise ValueError("未知站点")
     with guard:
-        if states.get(site) == "正在登录":
+        if states.get(site) in PENDING:
             return
         sessions.pop(site, None)
-        states[site] = "正在登录"
+        states[site] = OPENING
     threading.Thread(target=interactive, args=(site,), daemon=True).start()
 
 
@@ -64,7 +91,8 @@ def interactive(site):
                     None,
                 )
             browser = pw.chromium.launch(
-                headless=False, executable_path=exe, chromium_sandbox=True
+                headless=False, executable_path=exe, chromium_sandbox=True,
+                env=browser_env(), timeout=20000,
             )
             context = browser.new_context()
             found = []
@@ -91,20 +119,21 @@ def interactive(site):
 
             context.on("response", observe)
             page = context.new_page()
+            page.bring_to_front()
+            states[site] = "正在登录"
             page.goto(LOGIN[site], wait_until="commit", timeout=60000)
             end = time.monotonic() + 420
             while context.pages and time.monotonic() < end and not found:
                 context.pages[-1].wait_for_timeout(350)
-            if found:
-                with guard:
+            browser.close()
+            with guard:
+                if found:
                     sessions[site] = found[-1]
                     states[site] = "已连接"
-            browser.close()
-    except Exception:
-        states[site] = "登录窗口未完成，请检查 Chrome / Edge 或 Chromium 并重新登录"
-    finally:
-        if states[site] == "正在登录":
-            states[site] = "登录已取消或超时"
+                else:
+                    states[site] = "登录已取消或超时"
+    except Exception as error:
+        states[site] = login_error(error)
 
 
 def auth(site):
@@ -420,7 +449,7 @@ def handle(s, d):
     if op in ("login", "status"):
         return dict(status=states.get(site, "未连接"))
     if op == "logout":
-        if states.get(site) == "正在登录":
+        if states.get(site) in PENDING:
             raise ValueError("请先关闭登录窗口")
         sessions.pop(site, None)
         states.pop(site, None)

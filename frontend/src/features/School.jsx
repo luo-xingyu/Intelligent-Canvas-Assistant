@@ -211,13 +211,21 @@ export function School({ site, upload }) {
     async function load(action) {
       try {
         const r = await call(action, {}, c.signal);
-        if (r.status === "正在登录") {
-          msg("请在新窗口完成学校登录。");
+        if (r.status === "正在打开登录窗口" || r.status === "正在登录") {
+          msg(
+            r.status === "正在登录"
+              ? "请在新窗口完成学校登录。"
+              : "正在打开登录窗口…",
+          );
           timer = setTimeout(() => load("status"), 1200);
           return;
         }
         if (r.status !== "已连接") {
-          msg(r.status + " · 请使用学校账号登录，会话保留到退出服务。");
+          msg(
+            r.status === "未连接"
+              ? "请使用学校账号登录，会话保留到退出服务。"
+              : r.status,
+          );
           retry(true);
           return;
         }
@@ -235,7 +243,7 @@ export function School({ site, upload }) {
     set(null);
     check([]);
     retry(false);
-    msg("正在连接…");
+    msg(op.name === "login" ? "正在打开登录窗口…" : "正在连接…");
     load(op.name);
     return () => {
       c.abort();
