@@ -73,6 +73,12 @@ export default function AssignmentsPage() {
     [course, limit] = useState(""),
     [q, type] = useState(""),
     [mobile, detail] = useState(!!selection);
+  const target = useAppStore((s) => s.checkTarget);
+  const [error, fail] = useState(""),
+    [extracting, extract] = useState(false);
+  function go(id: string) {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }
   const [busy, wait] = useState(false),
     [result, report] = useState<Result>();
   const order = (a: Assignment) =>
@@ -98,7 +104,15 @@ export default function AssignmentsPage() {
     }
   }, [selection]);
   useEffect(() => {
-    if (a) study.select(a.id);
+    fail("");
+    if (a) {
+      study.select(a.id);
+      if (target === a.id) {
+        detail(true);
+        set({ checkTarget: undefined });
+        requestAnimationFrame(() => go("selfCheck"));
+      } else if (window.scrollY > 0) window.scrollTo(0, 0);
+    }
   }, [a?.id]);
   function reset() {
     set({ selection: undefined });
@@ -107,10 +121,11 @@ export default function AssignmentsPage() {
   async function analyze() {
     const x = await api("analyze", { id: a.id });
     Object.assign(a, x);
-    show(0);
+    if (useAppStore.getState().tab === 0) show(0);
   }
   async function check(file: File) {
     wait(true);
+    fail("");
     report(undefined);
     try {
       if (a.pending) await analyze();
@@ -122,6 +137,8 @@ export default function AssignmentsPage() {
       requestAnimationFrame(() =>
         document.getElementById("checks")?.scrollIntoView({ block: "nearest" }),
       );
+    } catch (e) {
+      fail((e as Error).message);
     } finally {
       wait(false);
     }
@@ -221,7 +238,13 @@ export default function AssignmentsPage() {
               message={"说明中另有日期：" + a.deadline + "，请核对截止时间"}
             />
           )}
-          <div className="flow filterRow">
+          <div className="flow workTools">
+            <Button type="primary" onClick={() => go("selfCheck")}>
+              草稿自查
+            </Button>
+            <Button onClick={() => go("requirements")}>
+              提交要求{a.rules?.length ? " · " + a.rules.length : ""}
+            </Button>
             <Button
               onClick={() => {
                 set({ fileQuery: { course: a.course, q: a.name } });
@@ -238,7 +261,6 @@ export default function AssignmentsPage() {
               结合附件问 AI
             </Button>
           </div>
-          <WorkContext a={a} data={data} />
           <h3>作业说明</h3>
           <Description a={a} />
           <div className="flow">
@@ -255,10 +277,26 @@ export default function AssignmentsPage() {
                 ),
             )}
           </div>
-          <div className="flow between">
+          <WorkContext a={a} data={data} />
+          <div id="requirements" className="flow between workHeading">
             <h3>提交要求</h3>
             <div className="flow">
-              <Button style={{ color: "var(--accent)" }} onClick={analyze}>
+              <Button
+                style={{ color: "var(--accent)" }}
+                loading={extracting}
+                disabled={busy}
+                onClick={async () => {
+                  extract(true);
+                  fail("");
+                  try {
+                    await analyze();
+                  } catch (e) {
+                    fail((e as Error).message);
+                  } finally {
+                    extract(false);
+                  }
+                }}
+              >
                 {a.pending ? "提取要求" : "重新提取"}
               </Button>
               <Button
@@ -271,27 +309,42 @@ export default function AssignmentsPage() {
               </Button>
             </div>
           </div>
-          {a.rules?.map(([key, value, source], i) => (
-            <details className="rule" key={i}>
-              <summary>
-                <strong>{key}</strong>{" "}
-                {key === "命名" ? value.replaceAll("[.]", ".") : value}
-              </summary>
-              {source}
-            </details>
-          ))}
+          {error && <Alert type="error" message={error} />}
+          {!a.rules?.length && (
+            <small>
+              {a.pending
+                ? "点击提取要求，整理老师说明中的格式、命名和篇幅限制。"
+                : "未发现明确要求，请以老师的说明为准。"}
+            </small>
+          )}
+          <div className="ruleGrid">
+            {a.rules?.map(([key, value, source], i) => (
+              <details className="rule" key={i}>
+                <summary>
+                  <strong>{key}</strong>{" "}
+                  {key === "命名" ? value.replaceAll("[.]", ".") : value}
+                </summary>
+                {source}
+              </details>
+            ))}
+          </div>
           {(a.error || !!a.missing?.length) && (
             <Alert
               type="warning"
               message={a.error || "部分附件未能解析，请核对原件"}
             />
           )}
-          <h3>草稿自查</h3>
+          <div id="selfCheck" className="flow between workHeading">
+            <h3>草稿自查</h3>
+            <Button type="text" onClick={() => go("detail")}>
+              返回说明 ↑
+            </Button>
+          </div>
           <Drafts a={a} data={data} latest={result?.draft} />
           <Upload.Dragger
             id="upload"
             data-testid="draft-upload"
-            disabled={busy}
+            disabled={busy || extracting}
             beforeUpload={(f) => {
               void check(f);
               return false;

@@ -17,6 +17,7 @@ export function closeBox() {
   closePreview();
 }
 export const useMessages = create(() => ({
+  revision: 0,
   rows: [],
   draft: "",
   active: null,
@@ -462,17 +463,22 @@ function newSession(i) {
     picked = i == null ? null : list.splice(i, 1)[0],
     old = localStorage.getItem(historyKey);
   if (old && savedRows.length)
-    list.unshift({ title: savedRows[0].text.slice(0, 28), raw: old });
+    list.unshift({
+      title: read("activeTitle", "") || savedRows[0].text.slice(0, 28),
+      raw: old,
+      at: Date.now(),
+    });
   write("sessions", list.slice(0, 25));
+  write("activeTitle", picked?.title || "");
   if (picked) localStorage.setItem(historyKey, picked.raw);
   else localStorage.removeItem(historyKey);
   loadConversation();
   closeBox();
   show(3);
 }
-function renameSession(i) {
-  let list = read("sessions"),
-    v = prompt("会话名称", list[i].title);
+function renameSession(i, value) {
+  const list = read("sessions"),
+    v = value.trim();
   if (v) {
     list[i].title = v;
     write("sessions", list);
@@ -775,6 +781,7 @@ let historyKey,
   preferences,
   syncTimer;
 function loadConversation() {
+  useMessages.setState(({ revision }) => ({ revision: revision + 1 }));
   chatDraft = "";
   draft = null;
   checked = null;
@@ -831,6 +838,7 @@ async function clearConversation() {
   expansion = null;
   retryChat = null;
   localStorage.removeItem(historyKey);
+  write("activeTitle", "");
   redrawChat();
 }
 function checkHere(file) {

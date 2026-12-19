@@ -29,6 +29,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     page.keyboard.press("Control+k")
     page.fill("#global", "优化基础")
     test("result-0").click()
+    page.wait_for_function("document.querySelector('#fileBody .pdfSheet')?.naturalWidth > 0")
+    page.get_by_text("原版 PDF", exact=True).click()
     page.wait_for_selector("#fileBody iframe")
     page.keyboard.press("Escape")
     page.click("#nav8")

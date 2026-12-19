@@ -35,6 +35,7 @@ import { set, useAppStore } from "../stores/useAppStore";
 import { pref, useProfile, useData, date } from "./shared";
 import FileTypeIcon from "../components/common/FileTypeIcon";
 import { preview } from "../components/common/QuickLookModal";
+const PAGE_SIZE = 30;
 const folder = (x: Material) => x.folder || x.module?.split(" · ")[0] || "";
 const options = (values: string[]) =>
   [...new Set(values.filter(Boolean))].map((value) => ({
@@ -349,14 +350,18 @@ export default function FilesPage({ scope }: { scope?: string }) {
           dataSource={rows}
           rowKey="id"
           pagination={{
-            pageSize: 30,
+            pageSize: PAGE_SIZE,
             hideOnSinglePage: true,
             showSizeChanger: false,
           }}
           scroll={{ x: 650 }}
           tableLayout="fixed"
           rowSelection={{
-            hideSelectAll: rows.length <= 20,
+            hideSelectAll: rows.length <= PAGE_SIZE,
+            columnTitle: (node) =>
+              rows.length > PAGE_SIZE ? (
+                <span title="全选本页">{node}</span>
+              ) : null,
             selectedRowKeys: selected,
             preserveSelectedRowKeys: true,
             onChange: (v) => pick(v.map(String)),

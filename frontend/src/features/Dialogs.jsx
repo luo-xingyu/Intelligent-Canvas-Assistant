@@ -261,6 +261,143 @@ function Grade({ index }) {
     </>
   );
 }
+function SessionHistory() {
+  const [query, search] = useState(""),
+    [editing, edit] = useState(null),
+    [name, change] = useState("");
+  const term = query.trim().toLowerCase();
+  const threads = read("sessions")
+    .map((x, i) => ({ ...x, i, rows: JSON.parse(x.raw).rows || [] }))
+    .filter(
+      (x) =>
+        x.title.toLowerCase().includes(term) ||
+        x.rows.some((r) => r.text.toLowerCase().includes(term)),
+    );
+  const answers = read("answers").filter((r) =>
+    (r.q + " " + r.answer).toLowerCase().includes(term),
+  );
+  return (
+    <div className="historyBrowser">
+      <div className="flow between">
+        <h2>会话与问答</h2>
+        <Button onClick={() => newSession()}>＋ 新建对话</Button>
+      </div>
+      <Input
+        allowClear
+        placeholder="搜索会话标题、问题或回答"
+        value={query}
+        onChange={(e) => {
+          search(e.target.value);
+          edit(null);
+        }}
+      />
+      {!threads.length && !answers.length && (
+        <p>
+          {term
+            ? "没有匹配的记录"
+            : "开始另一段对话后，就能在这里找回之前的聊天。"}
+        </p>
+      )}
+      {threads.map(({ i, title, rows, at }) => (
+        <div className="line flow" key={i}>
+          {editing === i ? (
+            <>
+              <Input
+                autoFocus
+                className="grow"
+                aria-label="会话名称"
+                maxLength={60}
+                value={name}
+                onChange={(e) => change(e.target.value)}
+              />
+              <Button
+                type="primary"
+                disabled={!name.trim()}
+                onClick={() => {
+                  renameSession(i, name);
+                  edit(null);
+                }}
+              >
+                保存
+              </Button>
+              <Button onClick={() => edit(null)}>取消</Button>
+            </>
+          ) : (
+            <>
+              <button className="historyTitle" onClick={() => newSession(i)}>
+                <b>{title}</b>
+                <small>
+                  {at ? new Date(at).toLocaleDateString() + " · " : ""}
+                  {rows.length} 条消息 ·{" "}
+                  {
+                    (
+                      rows.find(
+                        (r) => term && r.text.toLowerCase().includes(term),
+                      ) || rows.at(-1)
+                    )?.text
+                  }
+                </small>
+              </button>
+              <Button
+                type="text"
+                onClick={() => {
+                  edit(i);
+                  change(title);
+                }}
+              >
+                重命名
+              </Button>
+              <Button
+                type="text"
+                danger
+                onClick={async () => {
+                  if (await confirmAction("删除会话「" + title + "」？")) {
+                    edit(null);
+                    removeSession(i);
+                  }
+                }}
+              >
+                删除
+              </Button>
+            </>
+          )}
+        </div>
+      ))}
+      {!!answers.length && (
+        <>
+          <div className="flow between">
+            <h3>随课问答</h3>
+            <Button
+              type="text"
+              onClick={async () => {
+                if (await confirmAction("删除全部随课问答记录？")) {
+                  write("answers", []);
+                  modal("sessions");
+                }
+              }}
+            >
+              清空问答
+            </Button>
+          </div>
+          {answers.map((r, i) => (
+            <details key={i}>
+              <summary>{r.q}</summary>
+              <pre>{r.answer}</pre>
+              <Button
+                onClick={() => {
+                  closeBox();
+                  dock(r.ids, r.q);
+                }}
+              >
+                重新提问
+              </Button>
+            </details>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
 function Content({ kind, args: a }) {
   switch (kind) {
     case "settings":
@@ -381,37 +518,7 @@ function Content({ kind, args: a }) {
         </form>
       );
     case "sessions":
-      return (
-        <>
-          <h2>会话与问答</h2>
-          <Button onClick={() => newSession()}>＋ 新建对话</Button>
-          {read("sessions").map((r, i) => (
-            <div className="line row" key={i}>
-              <Button onClick={() => newSession(i)}>{r.title}</Button>
-              <Button onClick={() => renameSession(i)}>重命名</Button>
-              <Button onClick={() => removeSession(i)}>删除</Button>
-            </div>
-          ))}
-          <h3>随课问答</h3>
-          {read("answers").map((r, i) => (
-            <details key={i}>
-              <summary>{r.q}</summary>
-              <pre>{r.answer}</pre>
-              <Button onClick={() => dock(r.ids, r.q)}>重新提问</Button>
-            </details>
-          ))}
-          <Button
-            onClick={async () => {
-              if (await confirmAction("删除随课问答记录？")) {
-                write("answers", []);
-                modal("sessions");
-              }
-            }}
-          >
-            清空问答
-          </Button>
-        </>
-      );
+      return <SessionHistory />;
     case "excerpt":
       return (
         <>
@@ -539,6 +646,7 @@ export function Updates() {
         {!data.live && (
           <Button onClick={() => sync(true)}>模拟公告与评分更新</Button>
         )}
+        {!data.news.length && <p>暂无课程动态</p>}
         {data.news.map((n, i) => {
           const x = items[n.id];
           return (
@@ -558,12 +666,14 @@ export function Updates() {
                 )}
                 <pre>{n.body}</pre>
                 {x.error}
-                <Source x={x} />
-                {x.kind === "n" && n.body === x.body && (
-                  <Button onClick={() => todo(x.id)}>
-                    {data.todos[x.id] ? "更新待办" : "设置待办"}
-                  </Button>
-                )}
+                <div className="flow">
+                  <Source x={x} />
+                  {x.kind === "n" && n.body === x.body && (
+                    <Button onClick={() => todo(x.id)}>
+                      {data.todos[x.id] ? "更新待办" : "设置待办"}
+                    </Button>
+                  )}
+                </div>
               </article>
             )
           );
@@ -579,9 +689,11 @@ export function Updates() {
             </p>
             {t.action}
             <p>{t.syncedCanvas ? "已同步 Canvas" : "仅本机"}</p>
-            {items[t.source] && <Source x={items[t.source]} />}
-            <Button onClick={() => todo(t.source)}>修改时间与同步</Button>
-            <Button onClick={() => deleteTodo(t.source)}>删除</Button>
+            <div className="flow">
+              {items[t.source] && <Source x={items[t.source]} />}
+              <Button onClick={() => todo(t.source)}>修改时间与同步</Button>
+              <Button onClick={() => deleteTodo(t.source)}>删除</Button>
+            </div>
           </div>
         ))}
         {!Object.keys(data.todos).length && "从公告中添加第一条待办。"}

@@ -15,6 +15,7 @@ export type Review = {
 export type Release = { message: string; file?: string; version: string };
 type State = {
   selection?: string;
+  checkTarget?: string;
   fileQuery?: { course: string; q: string };
   date?: string;
   notifications?: boolean;

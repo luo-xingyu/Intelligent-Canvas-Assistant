@@ -840,57 +840,31 @@ summary {
   color: var(--text-primary);
   border-color: var(--status-success);
 }
-.assistant.talking {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 12px 18px;
-  grid-template-rows: auto auto;
-  position: relative;
+ .assistant.talking {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:14px;
+  max-width:1120px;
+  margin:auto;
 }
-.assistant > .ant-segmented {
-  grid-column: 1/-1;
-  justify-self: start;
-}
-.sessionBar {
-  position: absolute;
-  top: 46px;
-  left: 0;
-  width: 240px;
-  height: calc(100dvh - 160px);
-  overflow: auto;
-}
-.sessionBar small {
-  margin-top: 18px;
-}
-.sessionRow {
-  display: flex;
-  margin-top: 12px;
-}
-.sessionRow button:first-child {
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
-}
-.sessionRow button:not(:first-child) {
-  opacity: 0;
-}
-.sessionRow:is(:hover, :focus-within) button {
-  opacity: 1;
-}
-.engine {
-  grid-column: 2;
-}
-.talking.collapsed .engine {
-  grid-column: 1/-1;
-}
-.collapsed .sessionBar {
-  display: none;
-}
-.talking:not(.collapsed) .chatPanel {
-  grid-column: 2;
-}
+.assistant > .ant-segmented {justify-self:start}
+.assistant .engine,.assistant .chatPanel {grid-column:1/-1}
+.assistant .engine small {margin-left:auto}
+.assistant .engine {gap:6px}
+.assistant .chatPanel {margin-top:0;display:flex;flex-direction:column;min-height:400px;height:calc(100dvh - 230px)}
+.assistant #history {flex:1;min-height:0; height:auto}
+.assistant .composer {margin-top:auto}
+.assistant .welcomeChat {margin:clamp(24px,9vh,100px) auto 22px}
+.welcomeChat .flow {display:grid;grid-template-columns:1fr 1fr}
+.welcomeChat .flow .ant-btn {height:auto;white-space:normal;justify-content:flex-start;text-align:left;border-radius:10px;padding:12px;background:var(--bg-canvas);border-color:var(--border)}
+.historyBrowser .historyTitle {flex:1;min-width:120px;text-align:left;border:none;background:none;padding:0;color:var(--ink)}
+.historyBrowser .historyTitle :is(b,small) {display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.historyBrowser .historyTitle:hover {color:var(--accent-text)}
+.historyBrowser .flow {gap:6px}
+.historyBrowser .line {padding:12px 0;margin:0;border-bottom:1px solid var(--border)}
+.historyBrowser>.ant-input-affix-wrapper {margin-bottom:12px}
+.historyBrowser .line:last-child {border:0}
 .chatPanel,
 .automating > .sheet {
   margin-top: 14px;
@@ -998,21 +972,6 @@ summary {
   }
   .tree {
     max-height: 180px;
-  }
-  .sessionBar {
-    position: static;
-    width: auto;
-    height: auto;
-    max-height: 190px;
-  }
-  .assistant.talking {
-    display: block;
-  }
-  .talking:not(.collapsed) .chatPanel {
-    margin: 0;
-  }
-  .engine {
-    margin-top: 12px;
   }
   .shell .sidebar #mode {
     display: none;
@@ -1239,9 +1198,6 @@ kbd {
 .campusHero svg {
   color: var(--accent-text);
 }
-.talking.collapsed .chatPanel {
-  grid-column: 1/-1;
-}
 .chatPanel {
   min-width: 0;
 }
@@ -1432,4 +1388,64 @@ kbd {
  .tools button.find {width:auto;min-width:0}
  .sheet.settingsNav {grid-template-columns:repeat(2,minmax(0,1fr))}
  .workLayout > .workList {position:static}
+}
+
+/* One weekly schedule, followed by the work and materials students can open. */
+.homeFlow,.homeColumns {display:grid;gap:var(--pad);min-width:0}
+.homeFlow {grid-template-columns:minmax(0,1fr)}
+.homeWeek {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:3%;align-items:center}
+.homeWeek h2 {grid-column:1/-1}
+.homeWeek > div {margin-top:0}
+.homeWeek .weekStrip a {border:1px solid var(--border-subtle)}
+.homeWeek .weekStrip a:first-child {border-color:var(--accent)}
+.homeWeek .weekStrip .hasDue i {font-weight:650}
+.homeColumns {grid-template-columns:minmax(0,1.35fr) minmax(335px,1fr)}
+.homeColumns .stack {align-content:start}
+.homeColumns .quick {opacity:1}
+.homeColumns .reviewTools .filterRow {margin:12px 0 6px}
+.homeCourses {min-width:0}
+.homeCourses > h2 {font-size:1.18rem;display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+.homeCourses > h2 a {font-size:.94rem;font-weight:500}
+.homeColumns .resource {padding-block:10px}
+.homeColumns .sheet .resource > span:last-child {min-width:0}
+.homeFlow .resource small {overflow-wrap:anywhere}
+.homeFlow .resource > small {white-space:nowrap}
+.homeColumns .stack:has(.reviewTools) {gap:12px}
+.homeColumns .reviewTools {padding-block:16px}
+.homeColumns .reviewTools h2 {margin-bottom:8px}
+.workDetail h1 {font-size:1.55rem;line-height:1.35;margin:12px 0;overflow-wrap:anywhere}
+.workDetail .workTools {margin:14px 0 18px;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--border-subtle)}
+.workDetail .workHeading {margin:18px 0 10px}
+.workDetail .workHeading h3 {margin:0}
+.workDetail,.workHeading,#checks {scroll-margin-top:76px}
+.workDetail .prose {overflow-x:auto;line-height:1.75;margin-bottom:12px}
+.workDetail .ruleGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:7px;align-items:start}
+.ruleGrid details.rule {margin:0;background:var(--bg-canvas);padding:10px 12px;border:0;border-radius:8px;overflow-wrap:anywhere}
+.ruleGrid details[open] summary {margin-bottom:8px}
+.workDetail .ant-upload-drag .ant-upload-drag-container {vertical-align:middle}
+.workDetail .ant-upload-drag svg {vertical-align:middle;margin-right:5px;color:var(--accent-text)}
+.workDetail .flow .ant-btn {white-space:normal;max-width:100%;height:auto;min-height:32px}
+.workDetail .ant-btn-link {padding-inline:0}
+.workList .workItem {border-radius:10px;border-block:1px solid var(--border);border-right:1px solid var(--border);overflow-wrap:anywhere}
+.workList .workItem[aria-pressed=true] {border-left-color:var(--accent)}
+.pdfNav {position:sticky;top:0;z-index:1;justify-content:center;padding:8px;background:var(--bg-surface);border:1px solid var(--border);border-radius:9px;margin-bottom:10px}
+.pdfSheet {display:block;width:100%;max-width:940px;margin:auto;box-shadow:0 1px 6px var(--border)}
+@media(max-width:1120px){
+ .homeWeek {grid-template-columns:minmax(0,1fr)}
+ .homeWeek>div:first-of-type {margin-bottom:14px}
+ .homeWeek strong {font-size:1.55rem}
+ .homeColumns {grid-template-columns:minmax(0,1.2fr) minmax(295px,1fr);gap:14px}
+ .homeFlow .sheet {padding:15px}
+ .homeFlow .resource {gap:7px;flex-wrap:wrap}
+ .homeFlow .resourceLink {min-width:135px}
+ .homeColumns .quick {order:3;width:100%;padding-left:43px}
+ .homeFlow .resource>span:not(.monogram,.ant-tag) {min-width:90px}
+ .workDetail .workTools .ant-btn {padding-inline:9px}
+}
+@media(max-width:840px){
+ .homeColumns,.assistant.talking {grid-template-columns:minmax(0,1fr)}
+ .assistant .chatPanel {height:calc(100dvh - 290px)}
+ .welcomeChat .flow {grid-template-columns:1fr}
+ .assistant .engine small {margin-left:0}
+ .assistant .chatActions {gap:6px}
 }

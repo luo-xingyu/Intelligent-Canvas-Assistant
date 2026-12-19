@@ -1,0 +1,38 @@
+"""Follow an overview shortcut and resume a renamed conversation in the demo."""
+from playwright.sync_api import expect, sync_playwright
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page(viewport={"width": 1024, "height": 768}, color_scheme="dark")
+    page.add_init_script("localStorage.onboardingComplete='1'")
+    page.set_default_timeout(6000)
+    page.goto("http://127.0.0.1:5181/?desktop=1")
+    t = page.get_by_test_id
+    t("nav-overview").click()
+    page.get_by_text("自查", exact=True).first.click()
+    expect(page.locator("#selfCheck")).to_be_in_viewport()
+    page.get_by_text("返回说明", exact=False).click()
+    expect(page.get_by_text("作业说明", exact=True)).to_be_in_viewport()
+    t("nav-assistant").click()
+    question = "未来三天未提交的作业"
+    page.fill("#input", question)
+    page.press("#input", "Enter")
+    page.wait_for_selector("#history .line")
+    page.wait_for_selector("#phase", state="hidden")
+    t("new-session").click()
+    page.get_by_text("问答记录").first.click()
+    history = page.locator(".historyBrowser")
+    query = history.get_by_placeholder("搜索会话标题、问题或回答")
+    query.fill("不匹配的内容")
+    expect(history).to_contain_text("没有匹配的记录")
+    query.fill("三天")
+    history.get_by_text("重命名").click()
+    history.get_by_label("会话名称").fill("本周作业")
+    history.get_by_text("保存", exact=True).click()
+    history.locator(".historyTitle").click()
+    expect(page.locator("#history")).to_contain_text(question)
+    t("new-session").click()
+    page.get_by_text("问答记录").first.click()
+    expect(history.locator(".historyTitle")).to_contain_text("本周作业")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    browser.close()

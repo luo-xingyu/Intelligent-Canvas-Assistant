@@ -1,3 +1,4 @@
+import { resourceLabel } from "./resourceLabel";
 import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { Button, Input, Select, Spin, Tag } from "antd";
 import {
@@ -277,9 +278,7 @@ export function Chat() {
             onChange={pick}
             onBlur={() => choose(false)}
             options={Object.values(items).map((x) => ({
-              label: [x.name, x.course, x.folder || x.module]
-                .filter(Boolean)
-                .join(" · "),
+              label: [x.name, resourceLabel(x)].filter(Boolean).join(" · "),
               value: x.id,
             }))}
           />

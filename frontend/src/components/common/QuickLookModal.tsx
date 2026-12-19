@@ -3,7 +3,17 @@ import StudyTabs, { pin } from "../../features/StudyTabs";
 import ReadingPane from "../../features/ReadingPane";
 import { SaveButton } from "./SaveButton";
 import { useState, useEffect, useRef } from "react";
-import { Button, Modal, Input, Alert, Slider, Tabs, Tree, Spin } from "antd";
+import {
+  Button,
+  Modal,
+  Input,
+  Alert,
+  InputNumber,
+  Slider,
+  Tabs,
+  Tree,
+  Spin,
+} from "antd";
 import { useLook, closePreview } from "../../stores/usePreview";
 import DOMPurify from "dompurify";
 import { api } from "../../api/endpoints";
@@ -295,6 +305,110 @@ export function Photo({ url }: { url: string }) {
     </>
   );
 }
+function PDFReader({
+  id,
+  page,
+  turn,
+}: {
+  id: string;
+  page: number;
+  turn: (page: number) => void;
+}) {
+  const [count, setCount] = useState(0),
+    [native, original] = useState(false),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api("pageText", { id, page }, ctrl.signal)
+      .then((r) => {
+        setCount(r.count);
+        if (r.page !== page) turn(r.page);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail(true);
+      });
+    return () => ctrl.abort();
+  }, [id]);
+  useEffect(() => {
+    const move = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input,textarea,select") || native)
+        return;
+      if (e.key === "ArrowRight" && page < count) {
+        e.preventDefault();
+        turn(page + 1);
+      }
+      if (e.key === "ArrowLeft" && page > 1) {
+        e.preventDefault();
+        turn(page - 1);
+      }
+    };
+    window.addEventListener("keydown", move);
+    return () => window.removeEventListener("keydown", move);
+  }, [page, count, native]);
+  return (
+    <>
+      <div className="pdfNav flow">
+        {!native && (
+          <>
+            <Button
+              size="small"
+              disabled={page <= 1}
+              onClick={() => turn(page - 1)}
+            >
+              上一页
+            </Button>
+            <InputNumber
+              key={page}
+              aria-label="跳转页码"
+              size="small"
+              min={1}
+              max={count || undefined}
+              defaultValue={page}
+              controls={false}
+              style={{ width: 58 }}
+              onPressEnter={(e) => e.currentTarget.blur()}
+              onBlur={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isInteger(n) && n > 0 && n <= count) turn(n);
+                else e.target.value = String(page);
+              }}
+            />{" "}
+            / {count || "…"}
+            <Button
+              size="small"
+              disabled={page >= count}
+              onClick={() => turn(page + 1)}
+            >
+              下一页
+            </Button>
+          </>
+        )}
+        <Button type="link" size="small" onClick={() => original(!native)}>
+          {native ? "返回分页" : "原版 PDF"}
+        </Button>
+      </div>
+      {native ? (
+        <iframe
+          title="PDF 预览"
+          src={"/file/" + id + "#pagemode=none&page=" + page}
+        />
+      ) : failed ? (
+        <Alert
+          type="warning"
+          message="此页无法渲染，请切换到原版 PDF 或下载原件。"
+        />
+      ) : (
+        <img
+          className="pdfSheet"
+          key={page}
+          src={"/reading/" + id + "/" + page}
+          alt={"第 " + page + " 页"}
+          onError={() => fail(true)}
+        />
+      )}
+    </>
+  );
+}
 export default function QuickLookModal() {
   const [side, toggle] = useState(false),
     [excerpt, select] = useState("");
@@ -396,14 +510,11 @@ export default function QuickLookModal() {
                   src={"/reading/" + id + "/" + page}
                   alt={"第 " + page + " 页"}
                   style={{ width: "100%", display: "block" }}
-                  onError={() => tell("页面渲染失败，可收起侧栏查看原文")}
+                  onError={() => tell("页面渲染失败，请收起侧栏并选择原版 PDF")}
                 />
               </PageLayer>
             ) : (
-              <iframe
-                title="PDF 预览"
-                src={url + "#pagemode=none&page=" + page}
-              />
+              <PDFReader key={id} id={id} page={page} turn={turn} />
             )
           ) : /\.(mp4|webm|mov|m4v|ogv|mp3|ogg|wav|m4a)$/i.test(file.name) ? (
             <Media id={id} url={url} />

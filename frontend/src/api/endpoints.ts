@@ -13,6 +13,7 @@ type Board = { skills: Record<string, Fields>; jobs: Job[] };
 type Hits = [string, string, string, number, string][];
 type Parts = [string, string][];
 type Outputs = {
+  pageText: { count: number; page: number; text: string };
   studyAid: Fields;
   migrateNotes: Fields;
   cloudFile: Response;
@@ -77,6 +78,7 @@ type Outputs = {
   };
 };
 type Inputs = {
+  pageText: { id: string; page: number };
   studyAid: Fields;
   migrateNotes: Fields;
   state: Fields;

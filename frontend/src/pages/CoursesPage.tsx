@@ -104,7 +104,7 @@ export default function CoursesPage({
         </Modal>
       )}
       <div className={compact ? "sheet" : "courseCards"}>
-        {visible.map(({ name, i, style }) => {
+        {(compact ? visible.slice(0, 6) : visible).map(({ name, i, style }) => {
           const list = Object.values(data.items).filter(
             (x) => x.course === name,
           );

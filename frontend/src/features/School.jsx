@@ -1,3 +1,4 @@
+import { resourceLabel } from "./resourceLabel";
 import { confirmAction } from "./confirmAction";
 import { PlayLesson, historyList, timeText } from "./CampusPreview";
 import { read, write } from "./workspace";
@@ -202,7 +203,8 @@ export function CampusContent({ video, data }) {
                   <span>
                     <strong>{f.name}</strong>
                     <small>
-                      {f.course} {f.size != null ? " · " + bytes(f.size) : ""}
+                      {resourceLabel(f)}
+                      {f.size != null ? " · " + bytes(f.size) : ""}
                     </small>
                   </span>
                 </div>

@@ -1,3 +1,4 @@
+import { resourceLabel } from "../../features/resourceLabel";
 import { useSourceSearch } from "./SourceSearch";
 import { study, enterCourse, jump } from "../../features/workspace";
 import { Input, Modal, Empty, Checkbox } from "antd";
@@ -32,9 +33,7 @@ export default function CommandPalette() {
     })),
     ...Object.values(snapshot.items).map((x) => ({
       label: x.name,
-      group: [x.course, ("folder" in x && x.folder) || x.module]
-        .filter(Boolean)
-        .join(" · "),
+      group: resourceLabel(x),
       run: () => jump(x.id),
       body: x.body || "",
     })),
