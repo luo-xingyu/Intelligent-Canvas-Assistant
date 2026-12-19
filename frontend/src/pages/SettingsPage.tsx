@@ -18,7 +18,7 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
   const [params, setParams] = useSearchParams();
   const names: Record<string, string> = {
     appearance: "外观与主题",
-    canvas: "Canvas账号",
+    canvas: "Canvas 账号",
     ai: "AI 模型",
     codex: "外部助手与 MCP",
     storage: "存储与云盘同步",
