@@ -354,7 +354,9 @@ export default function FilesPage({ scope }: { scope?: string }) {
             showSizeChanger: false,
           }}
           scroll={{ x: 650 }}
+          tableLayout="fixed"
           rowSelection={{
+            hideSelectAll: rows.length <= 20,
             selectedRowKeys: selected,
             preserveSelectedRowKeys: true,
             onChange: (v) => pick(v.map(String)),
@@ -410,7 +412,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
                       <small>
                         {[
                           x.course,
-                          x.category,
+                          folder(x) || x.category,
                           x.week ? "第 " + x.week + " 周" : "",
                         ]
                           .filter(Boolean)
@@ -459,6 +461,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
             },
             {
               title: "操作",
+              fixed: "right",
               width: 128,
               render: (_, x) => (
                 <Space size={0}>

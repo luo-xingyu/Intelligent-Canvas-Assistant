@@ -1,9 +1,28 @@
+import { usePrompt } from "../../features/confirmAction";
 import { Modal, Alert } from "antd";
 import { set, useAppStore } from "../../stores/useAppStore";
 import { useState } from "react";
 export default function ConfirmActionModal() {
   const r = useAppStore((s) => s.review),
     [busy, wait] = useState(false);
+  const prompt = usePrompt((s) => s.current);
+  if (prompt)
+    return (
+      <Modal
+        open
+        zIndex={2200}
+        data-testid="confirm-prompt"
+        title="请确认操作"
+        okText="确认"
+        cancelText="取消"
+        onCancel={() => prompt.finish(false)}
+        onOk={() => prompt.finish(true)}
+      >
+        <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {prompt.text}
+        </p>
+      </Modal>
+    );
   if (!r) return null;
   const close = () => set({ review: undefined });
   return (

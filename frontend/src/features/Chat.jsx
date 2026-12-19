@@ -1,5 +1,5 @@
-import { useEffect, useRef, lazy, Suspense } from "react";
-import { Button, Input, Spin, Tag } from "antd";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { Button, Input, Select, Spin, Tag } from "antd";
 import {
   items,
   previewFile,
@@ -8,7 +8,6 @@ import {
   fmt,
   ask,
   read,
-  dock,
   excerpt,
   useMessages,
   editMessage,
@@ -136,7 +135,14 @@ function Draft({ id, result, busy }) {
         选择草稿自查，不会提交到 Canvas。
         {data.model !== "本地规则" && "草稿文字可能发送给已配置的模型。"}
       </p>
+      <Button
+        disabled={busy}
+        onClick={() => document.getElementById("upload")?.click()}
+      >
+        选择自查文件
+      </Button>
       <input
+        hidden
         id="upload"
         type="file"
         disabled={busy}
@@ -194,6 +200,12 @@ export function Chat() {
   useEffect(() => {
     if (!active) input.current?.focus({ preventScroll: true });
   }, [!!active]);
+  const [refs, pick] = useState([]),
+    [choosing, choose] = useState(false);
+  useEffect(() => {
+    if (!rows.length) pick([]);
+  }, [rows.length]);
+  const submit = () => ask(draft, refs);
   const prompts = [
     "未来三天未提交的作业",
     "未交作业及提交要求",
@@ -247,9 +259,31 @@ export function Chat() {
         className="composer"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(draft);
+          submit();
         }}
       >
+        {(choosing || refs.length > 0) && (
+          <Select
+            mode="multiple"
+            autoFocus
+            defaultOpen
+            disabled={!!active}
+            maxCount={12}
+            style={{ width: "100%" }}
+            data-testid="chat-references"
+            placeholder="选择课件、公告或作业"
+            optionFilterProp="label"
+            value={refs}
+            onChange={pick}
+            onBlur={() => choose(false)}
+            options={Object.values(items).map((x) => ({
+              label: [x.name, x.course, x.folder || x.module]
+                .filter(Boolean)
+                .join(" · "),
+              value: x.id,
+            }))}
+          />
+        )}
         <Input.TextArea
           id="input"
           ref={input}
@@ -265,14 +299,15 @@ export function Chat() {
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
-              if (!active) ask(draft);
+              if (!active) submit();
             }
           }}
         />
         <div className="flow">
           <Button
             type="text"
-            onClick={() => dock(context, draft, "", read("engine", "default"))}
+            disabled={!!active}
+            onClick={() => choose(!choosing)}
           >
             @ 引用资料
           </Button>

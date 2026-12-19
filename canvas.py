@@ -239,6 +239,7 @@ class Canvas:
                     possible=a.get("points_possible"),
                     late=s.get("late"),
                     group=a.get("assignment_group_id"),
+                    omit=bool(a.get("omit_from_final_grade")), excused=bool(s.get("excused")),
                 )
                 g.update(
                     version=s.get("graded_at"),

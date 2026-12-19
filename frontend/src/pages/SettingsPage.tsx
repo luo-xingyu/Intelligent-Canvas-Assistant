@@ -161,7 +161,11 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
             </div>
           </>
         ) : section === "local" ? (
-          <LocalData data={data} />
+          data ? (
+            <LocalData data={data} />
+          ) : (
+            <p>正在读取账号信息…</p>
+          )
         ) : section === "about" ? (
           <>
             <h2>关于与更新</h2>

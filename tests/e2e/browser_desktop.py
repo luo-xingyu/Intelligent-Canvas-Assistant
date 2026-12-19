@@ -67,7 +67,7 @@ with sync_playwright() as p:
     expect(test("theme-mode")).to_be_visible()
     for section, control in {
         "canvas": '[name="CANVAS_TOKEN"]',
-        "ai": "#modelPicker",
+        "ai": '[data-testid="model-picker"]',
         "codex": "#askCodex",
         "storage": "#storeForm input[name=local]",
         "sync": "#cadence",

@@ -1,3 +1,4 @@
+import { Chapters } from "./Chapters";
 import { useEffect, useState, useRef } from "react";
 import { Button, Input, Select, Alert, Segmented, Checkbox } from "antd";
 import { api } from "../api/endpoints";
@@ -87,14 +88,16 @@ export default function LectureTools({ lesson, player, position }) {
         )}
         <Segmented
           value={mode}
-          options={["笔记", "字幕"]}
+          options={["笔记", "字幕", "章节"]}
           onChange={(v) => {
             select(v);
-            if (v === "字幕") load();
+            if (v !== "笔记") load();
           }}
         />
       </div>
-      {mode === "笔记" ? (
+      {mode === "章节" && !busy && !error ? (
+        <Chapters {...{ lesson, subs, player }} />
+      ) : mode === "笔记" ? (
         <div className="flow">
           <Input
             className="grow"
@@ -132,7 +135,7 @@ export default function LectureTools({ lesson, player, position }) {
           )}
         </div>
       )}
-      {!!(mode === "笔记" ? notes : subs).length && (
+      {mode !== "章节" && !!(mode === "笔记" ? notes : subs).length && (
         <>
           <Input
             allowClear

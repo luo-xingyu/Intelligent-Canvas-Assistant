@@ -243,9 +243,13 @@ def api(action):
                     s = obj
                     return jsonify(version=student.VERSION, **s.public())
             if action not in {"state", "storage", "calendar", "pageText", "notebook",
-                              "localHits", "parts", "read", "queue", "windowClosed",
+                              "migrateNotes", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
+        if action == "migrateNotes" and s:
+            return jsonify(student.migrate_notes(s, d))
+        if action == "studyAid" and s:
+            return jsonify(student.study_aid(s, d))
         if action == "notebook" and s:
             return jsonify(student.notebook(s, d))
         if action == "pageText" and s:
@@ -256,7 +260,16 @@ def api(action):
                 raise ValueError("请选择 PDF")
             with pymupdf.open(stream=obj.file(f["id"]), filetype="pdf") as doc:
                 page = min(max(int(d["page"]), 1), len(doc))
-                return jsonify(count=len(doc), page=page, text=doc[page-1].get_text(sort=True))
+                sheet = doc[page - 1]
+                lines = []
+                for block in sheet.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES).get("blocks", []):
+                    for line in block.get("lines", []):
+                        box = pymupdf.Rect(line["bbox"]) * sheet.rotation_matrix
+                        text = "".join(span["text"] for span in line["spans"])
+                        if text.strip() and not box.is_empty:
+                            lines.append([text, box.x0 / sheet.rect.width, box.y0 / sheet.rect.height,
+                                          box.width / sheet.rect.width, box.height / sheet.rect.height])
+                return jsonify(count=len(doc), page=page, text=sheet.get_text(sort=True), lines=lines)
         if action == "localHits" and s:
             # Search previously extracted pages only. Never download or call AI while typing.
             query = str(d.get("q", "")).strip().lower()

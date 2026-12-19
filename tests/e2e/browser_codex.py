@@ -34,11 +34,11 @@ with sync_playwright() as p:
     page.click("#askCodex")
     assert "Codex CLI" in page.locator(".ant-segmented-item-selected").last.inner_text()
     page.fill("#input", "截止日期？")
-    page.once("dialog", lambda d: d.dismiss())
     page.press("#input", "Enter")
+    page.get_by_test_id("confirm-prompt").get_by_role("button",name="取消",exact=True).click()
     assert not requests
-    page.once("dialog", lambda d: d.accept())
     page.press("#input", "Enter")
+    page.get_by_test_id("confirm-prompt").get_by_role("button",name="确认",exact=True).click()
     page.wait_for_selector('#history:has-text("12 月 25 日")')
     assert len(requests) == 1 and not requests[0]["courses"]
     assert requests[0]["consent"] and not requests[0]["history"]
@@ -46,6 +46,7 @@ with sync_playwright() as p:
     page.click("#nav3")
     page.fill("#input", "我正在输入的问题")
     page.click("text=@ 引用")
-    assert page.input_value("#question") == "我正在输入的问题"
-    assert "Codex CLI" in page.get_by_test_id("provider").inner_text()
+    assert page.input_value("#input") == "我正在输入的问题"
+    page.get_by_test_id("chat-references").wait_for()
+    assert not page.get_by_test_id("mentor-drawer").is_visible()
     browser.close()

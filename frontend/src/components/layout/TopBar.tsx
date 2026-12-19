@@ -1,6 +1,13 @@
 import { sync, dock } from "../../features/workspace";
 import { useState } from "react";
-import { Bell, Search, Sparkles, GraduationCap, RefreshCw, UserRound } from "lucide-react";
+import {
+  Bell,
+  Search,
+  Sparkles,
+  GraduationCap,
+  RefreshCw,
+  UserRound,
+} from "lucide-react";
 import { Badge, Button, Popover, Tooltip } from "antd";
 import { Link, useNavigate } from "react-router-dom";
 import { set, useAppStore } from "../../stores/useAppStore";
@@ -14,7 +21,9 @@ export default function TopBar() {
   const [accountOpen, setAccountOpen] = useState(false);
   const account = snapshot?.live
     ? snapshot.accountName || "账号名称不可用"
-    : snapshot ? "演示课程" : "未连接";
+    : snapshot
+      ? "演示课程"
+      : "未连接";
   return (
     <div className="top">
       <div>
@@ -48,6 +57,7 @@ export default function TopBar() {
         </button>
         <Link id="nav9" data-testid="grades" title="成绩与反馈" to="/grades">
           <GraduationCap />
+          <span>成绩</span>
         </Link>
         <Badge count={count} size="small">
           <button

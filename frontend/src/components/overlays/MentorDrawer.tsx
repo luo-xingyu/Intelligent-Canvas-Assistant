@@ -132,9 +132,16 @@ export default function MentorDrawer() {
             allow(false);
           }}
         >
-          拖入文本或字幕，最多引用 4500 字
+          <Button
+            onClick={() => document.getElementById("mentor-file")?.click()}
+          >
+            选择文本或字幕
+          </Button>{" "}
+          或拖入文件，最多引用 4500 字
           <input
             type="file"
+            hidden
+            id="mentor-file"
             aria-label="附加文本"
             data-testid="attachment"
             accept=".txt,.srt,.md,.csv,.vtt,.py"

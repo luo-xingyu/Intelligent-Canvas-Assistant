@@ -1,3 +1,4 @@
+import { layer, AnnotationList } from "./PageLayer";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { Alert, Button, Input, Segmented, Select, Checkbox } from "antd";
 import { api } from "../api/endpoints";
@@ -41,6 +42,13 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
     api("pageText", { id: file.id, page }, c.signal)
       .then((r) => {
         show(r);
+        layer.setState({
+          id: file.id,
+          page: r.page,
+          lines: r.lines || [],
+          rects: [],
+          marks: read(file.id + ".highlights"),
+        });
         if (r.page !== page) turn(r.page);
       })
       .catch((e) => {
@@ -48,20 +56,20 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
       });
     return () => c.abort();
   }, [file.id, page, pdf]);
-  async function append(text) {
+  async function append(text, sourcePage = page) {
     if (!text.trim()) return;
     save(true);
     fail("");
     try {
       const r = await api("notebook", {
         id: file.id,
-        page,
+        page: sourcePage,
         text,
         op: "append",
         confirm: true,
       });
       set(r);
-      edit("");
+      if (text === draft && read(file.id + ".noteDraft", "") === draft) edit("");
       tell("已追加到 Markdown 笔记");
     } catch (e) {
       fail(e.message);
@@ -121,7 +129,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
     <aside className="readingPane stack" data-testid="reading-pane">
       <Segmented
         block
-        options={["问答", "笔记", "书签"]}
+        options={["问答", "笔记", "书签", ...(pdf ? ["批注"] : [])]}
         value={tab}
         onChange={(v) => {
           mode(v);
@@ -166,9 +174,15 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
           </p>
         </details>
       )}
+      {tab === "批注" && (
+        <AnnotationList {...{ file, turn, page, selection, clear, append }} />
+      )}
       {selection && (
         <div>
           <blockquote>{selection.slice(0, 200)}</blockquote>
+          {pdf && tab !== "批注" && (
+            <Button onClick={() => mode("批注")}>高亮与批注</Button>
+          )}
           <Button
             type="link"
             onClick={() => {

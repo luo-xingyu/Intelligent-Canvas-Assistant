@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import renderMathInElement from "katex/contrib/auto-render";
 import { create } from "zustand";
 import { api } from "../api/endpoints";
@@ -89,7 +90,7 @@ export function reminders() {
   return { threshold, ...preferences };
 }
 export async function verifyFiles() {
-  if (!confirm("重新下载已缓存的课程文件并逐字节核验？")) return;
+  if (!(await confirmAction("重新下载已缓存的课程文件并逐字节核验？"))) return;
   tell("正在核验已缓存文件…");
   data = await api("sync", { verify: true });
   items = data.items;
@@ -681,9 +682,9 @@ setInterval(checkLocalTodos, 5000);
 async function saveToSyncFolder(id, progress) {
   const f = items[id];
   if (
-    !confirm(
+    !(await confirmAction(
       "请选择交大云盘客户端已同步的本地文件夹。保存后由客户端上传，请确认这份课程资料允许同步。",
-    )
+    ))
   )
     return;
   let directory;
@@ -726,7 +727,9 @@ async function enqueue(ids, cloud = false) {
   }
   if (
     cloud &&
-    !confirm("将 " + ids.length + " 份资料写入交大云盘同步目录，确认有权上传？")
+    !(await confirmAction(
+      "将 " + ids.length + " 份资料写入交大云盘同步目录，确认有权上传？",
+    ))
   )
     return;
   await api("queue", { ids, cloud });
@@ -808,10 +811,12 @@ function saveConversation() {
     tell("本机存储空间不足，未保存本次对话");
   }
 }
-function clearConversation() {
+async function clearConversation() {
   if (
     activeChat ||
-    !confirm("清空这台设备上当前账户的对话和上下文？不会删除待办或课程文件。")
+    !(await confirmAction(
+      "清空这台设备上当前账户的对话和上下文？不会删除待办或课程文件。",
+    ))
   )
     return;
   historyRows = [];
@@ -926,21 +931,21 @@ async function followSearch(r) {
   if (op && tab === 3)
     await prepare(op, context, { folder: "复习资料", topic: r.query });
 }
-function codexChat(q) {
+async function codexChat(q) {
   const courses = !!useMessages.getState().allowCourses;
   const history = savedRows.slice(-8).map((x) => ({
     role: x.mine ? "user" : "assistant",
     text: x.text.slice(0, 1800),
   }));
   if (
-    !confirm(
+    !(await confirmAction(
       "发送本次问题" +
         (history.length ? "和最近 " + history.length + " 条对话" : "") +
         "给 Codex？" +
         (courses
           ? "本次允许查询课程、作业截止时间、公告和课件标题。"
           : "不读取课程。"),
-    )
+    ))
   )
     return;
   chatDraft = "";
@@ -1060,9 +1065,44 @@ function expandSearch() {
   const retry = () => runChat(task, retry);
   retry();
 }
-async function ask(q) {
+async function ask(q, selectedRefs = []) {
   q = q.trim();
   if (activeChat || !q) return;
+  if (selectedRefs.length) {
+    const provider = read("engine", "default"),
+      ids = selectedRefs.slice();
+    if (
+      provider === "codex" &&
+      !(await confirmAction(
+        "将问题和选中的 " + ids.length + " 份资料发送给 Codex？",
+      ))
+    )
+      return;
+    chatDraft = "";
+    inlineId = null;
+    expansion = null;
+    context = ids;
+    historyRows.push({ text: q, mine: true });
+    const task = async (request) => {
+      const key = crypto.randomUUID();
+      if (provider === "codex")
+        activeChat.controller.signal.addEventListener(
+          "abort",
+          () => api("codex", { op: "cancel", key }).catch(() => {}),
+          { once: true },
+        );
+      const r = await request("tutor", {
+        q,
+        ids,
+        provider,
+        key,
+        consent: provider === "codex",
+      });
+      historyRows.push({ text: r.answer, markdown: true, refs: r.refs });
+    };
+    const retry = () => runChat(task, retry);
+    return retry();
+  }
   if (read("engine", "default") === "codex") return codexChat(q);
   chatDraft = "";
   expansion = null;

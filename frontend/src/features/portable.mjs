@@ -1,0 +1,85 @@
+const str = (x) => typeof x === "string";
+const num = Number.isFinite;
+const list = (v, f) => Array.isArray(v) && v.every(f);
+const record = (v) => v && typeof v === "object" && !Array.isArray(v);
+const timed = (x) => Array.isArray(x) && num(x[0]) && x[0] >= 0 && str(x[1]);
+const grade = (x) => record(x) && str(x.name);
+export function portable(k, v) {
+  if (/^(openTabs|recent|review\.progress\..+)$/.test(k)) return list(v, str);
+  if (k === "courseStyles")
+    return (
+      record(v) &&
+      Object.values(v).every(
+        (x) =>
+          record(x) &&
+          (!x.alias || str(x.alias)) &&
+          (!x.color || /^#[\da-f]{6}$/i.test(x.color)) &&
+          (!x.group || str(x.group)),
+      )
+    );
+  if (k === "lecture.history")
+    return list(
+      v,
+      (x) =>
+        str(x.name) && /^\d+$/.test(x.id) && num(x.time) && num(x.duration),
+    );
+  if (/^lecture\.\d+\.chapters$/.test(k))
+    return list(v, (x) => timed(x) && str(x[2]));
+  if (/^(lecture\.\d+|[\w-]+)\.(notes|subs)$/.test(k)) return list(v, timed);
+  if (/^[\w-]+\.bookmarks$/.test(k)) return list(v, Number.isInteger);
+  if (/^[\w-]+\.readingPage$/.test(k)) return Number.isInteger(v) && v > 0;
+  if (/^[\w-]+\.noteDraft$/.test(k)) return str(v);
+  if (/^[\w-]+\.highlights$/.test(k))
+    return list(
+      v,
+      (x) =>
+        num(x.id) &&
+        Number.isInteger(x.page) &&
+        str(x.text) &&
+        str(x.note) &&
+        list(x.rects, (r) => r.length === 4 && list(r, num)),
+    );
+  if (/^cards\..+/.test(k))
+    return list(
+      v,
+      (x) =>
+        str(x.id) &&
+        str(x.q) &&
+        str(x.a) &&
+        (!x.due || num(x.due)) &&
+        (!x.source ||
+          (str(x.source.name) &&
+            str(x.source.text) &&
+            (str(x.source.file) || /^\d+$/.test(x.source.lesson)))),
+    );
+  if (k === "gpa.goal") return num(v);
+  if (k === "gpa.plan")
+    return list(
+      v,
+      (x) =>
+        grade(x) &&
+        (x.credit == null || num(x.credit)) &&
+        (x.gpa == null || num(x.gpa)),
+    );
+  if (/^projection\..+/.test(k))
+    return list(
+      v,
+      (x) =>
+        grade(x) &&
+        (x.weight == null || num(x.weight)) &&
+        (x.score == null || num(x.score)),
+    );
+  return (
+    /^pan\.[\w-]+\.bindings$/.test(k) &&
+    record(v) &&
+    Object.values(v).every(str)
+  );
+}
+export function combine(k, a, b) {
+  if (k === "courseStyles" || k.endsWith(".bindings")) return { ...b, ...a };
+  if (!Array.isArray(a) || k === "gpa.plan" || k.startsWith("projection."))
+    return a;
+  const key = (x) => JSON.stringify(x?.id ?? x);
+  const seen = new Set(a.map(key));
+  return [...a, ...b.filter((x) => !seen.has(key(x)))];
+}

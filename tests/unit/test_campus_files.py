@@ -114,3 +114,43 @@ def test_organize_never_overwrites(monkeypatch):
         cloud.organize(dict(args, confirm=False))
     with pytest.raises(ValueError):
         cloud.organize(dict(args, destination="a.txt/x"))
+
+
+@pytest.mark.parametrize("etag,offset", [("old", 3), ("new", 0)])
+def test_resume_only_same_revision(tmp_path, monkeypatch, etag, offset):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    key = str(uuid4())
+    folder = tmp_path / "pan-pending" / key
+    folder.mkdir(parents=True)
+    (folder / "source.json").write_text('{"file":["s","a.pdf"],"etag":"old"}')
+    (folder / "partial").write_bytes(b"abc")
+    monkeypatch.setattr(cloud, "root", lambda s: tmp_path)
+    monkeypatch.setattr(cloud, "source", lambda x: x)
+    monkeypatch.setattr(school, "auth", lambda site: {"spaceId": "s"})
+
+    def remote(url, span=None):
+        item = Stream()
+        item.status_code = 206 if span else 200
+        item.headers = {"ETag": etag, "Content-Range": "bytes 3-5/6"}
+        item.iter_content = lambda size: [b"def" if span else b"xyzdef"]
+        return item
+
+    monkeypatch.setattr(cloud, "remote", remote)
+    result = cloud.resume_download(SimpleNamespace(root=tmp_path), "a.pdf", key)
+    assert result["resumed"] == offset
+    assert (tmp_path / "a.pdf").read_bytes() == (b"abcdef" if offset else b"xyzdef")
+
+
+def test_expired_pan_session(monkeypatch):
+    from types import SimpleNamespace
+
+    session = dict(libraryId="demo", spaceId="demo", accessToken="fixture")
+    monkeypatch.setattr(school, "sessions", {"pan": session})
+    monkeypatch.setattr(school, "states", {"pan": "已连接"})
+    monkeypatch.setattr(school.requests, "request", lambda *a, **kw: SimpleNamespace(status_code=401))
+    with pytest.raises(ValueError, match="已过期"):
+        school.cloud_request("GET", "directory", "", {})
+    assert "pan" not in school.sessions
+    assert "已过期" in school.states["pan"]

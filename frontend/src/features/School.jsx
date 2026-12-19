@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { PlayLesson, historyList, timeText } from "./CampusPreview";
 import { read, write } from "./workspace";
 import CloudDirectory, { bytes } from "./CloudDirectory";
@@ -327,13 +328,17 @@ export function School({ site, upload, courseName, courseId, target }) {
   async function save() {
     if (
       upload &&
-      !confirm("上传到个人空间 /" + folder + "？同名文件自动重命名。")
+      !(await confirmAction(
+        "上传到个人空间 /" + folder + "？同名文件自动重命名。",
+      ))
     )
       return;
     if (
       video &&
       types.includes("录像") &&
-      !confirm("下载 " + ids.length + " 节课的全部机位？请确认磁盘空间充足。")
+      !(await confirmAction(
+        "下载 " + ids.length + " 节课的全部机位？请确认磁盘空间充足。",
+      ))
     )
       return;
     wait(true);

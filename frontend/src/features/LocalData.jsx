@@ -1,4 +1,6 @@
-import { Button, Alert, Popconfirm, Switch, Upload } from "antd";
+import { confirmAction } from "./confirmAction";
+import { portable, combine } from "./portable.mjs";
+import { Button, Alert, Popconfirm, Select, Switch, Upload } from "antd";
 import { useEffect, useState } from "react";
 import { api } from "../api/endpoints";
 import { bytes } from "./CloudDirectory";
@@ -6,7 +8,7 @@ import { tell } from "./workspace";
 
 function download(name, value) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+    new Blob([JSON.stringify(value)], { type: "application/json" }),
   );
   const a = document.createElement("a");
   a.href = url;
@@ -33,77 +35,113 @@ export default function LocalData({ data }) {
   useEffect(() => {
     request({});
   }, [data.profile]);
-  function backup() {
-    const prefs = {};
-    for (const k of Object.keys(localStorage)) {
-      if (!k.startsWith(prefix)) continue;
-      const name = k.slice(prefix.length);
-      if (
-        /^(openTabs|recent|lecture\.history|lecture\.\d+\.notes|[\w-]+\.(bookmarks|readingPage|notes|noteDraft)|review\.progress\..+|pan\.[\w-]+\.bindings)$/.test(
-          name,
-        )
-      )
-        prefs[name] = JSON.parse(localStorage.getItem(k));
-    }
-    download("知课学习记录.json", { format: "zhike-progress-1", prefs });
-  }
-  async function restore(file) {
+  const [policy, choose] = useState("合并");
+  async function backup() {
+    wait(true);
+    fail("");
     try {
-      if (file.size > 20 * 1024 ** 2) throw Error("文件过大");
-      const input = JSON.parse(await file.text());
-      if (input.format !== "zhike-progress-1") throw Error("文件格式不匹配");
-      const rows = Object.entries(input.prefs);
-      for (const [k, v] of rows) {
-        const valid = /^(openTabs|recent|review\.progress\..+)$/.test(k)
-          ? Array.isArray(v) && v.every((x) => typeof x === "string")
-          : k === "lecture.history"
-            ? Array.isArray(v) &&
-              v.every(
-                (x) =>
-                  typeof x.name === "string" &&
-                  /^\d+$/.test(x.id) &&
-                  Number.isFinite(x.time) &&
-                  Number.isFinite(x.duration),
-              )
-            : /^(lecture\.\d+|[\w-]+)\.notes$/.test(k)
-              ? Array.isArray(v) &&
-                v.every(
-                  (x) =>
-                    Array.isArray(x) &&
-                    Number.isFinite(x[0]) &&
-                    typeof x[1] === "string",
-                )
-              : /^[\w-]+\.bookmarks$/.test(k)
-                ? Array.isArray(v) && v.every(Number.isInteger)
-                : /^[\w-]+\.readingPage$/.test(k)
-                  ? Number.isInteger(v) && v > 0
-                  : /^[\w-]+\.noteDraft$/.test(k)
-                    ? typeof v === "string"
-                    : /^pan\.[\w-]+\.bindings$/.test(k) &&
-                      v &&
-                      typeof v === "object" &&
-                      !Array.isArray(v) &&
-                      Object.values(v).every((x) => typeof x === "string");
-        if (!valid) throw Error("记录有误，请使用知课导出的备份");
+      const prefs = {};
+      for (const k of Object.keys(localStorage)) {
+        if (!k.startsWith(prefix)) continue;
+        const name = k.slice(prefix.length);
+        let value;
+        try {
+          value = JSON.parse(localStorage.getItem(k));
+        } catch {
+          continue;
+        }
+        if (portable(name, value)) prefs[name] = value;
       }
-      const missing = rows.filter(
-        ([k]) => localStorage.getItem(prefix + k) === null,
-      );
-      if (
-        !confirm(
-          "导入 " +
-            missing.length +
-            " 组记录，跳过 " +
-            (rows.length - missing.length) +
-            " 组本机已有记录？",
-        )
-      )
-        return;
-      for (const [k, v] of missing)
-        localStorage.setItem(prefix + k, JSON.stringify(v));
-      tell("已导入 " + missing.length + " 组记录，重新打开知课后生效");
+      const { notes } = await api("migrateNotes", {
+        op: "export",
+        profile: data.profile,
+      });
+      const bundle = {
+        format: "zhike-progress-2",
+        profile: data.profile,
+        prefs,
+        notes,
+      };
+      if (new Blob([JSON.stringify(bundle)]).size > 40 * 1024 ** 2)
+        throw Error("学习记录超过 40 MB，请单独迁移笔记目录");
+      download("知课学习记录.json", bundle);
     } catch (e) {
       fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function restore(file) {
+    wait(true);
+    fail("");
+    try {
+      if (file.size > 40 * 1024 ** 2) throw Error("文件超过 40 MB");
+      const input = JSON.parse(await file.text());
+      if (!["zhike-progress-1", "zhike-progress-2"].includes(input.format))
+        throw Error("文件格式不匹配");
+      if (input.format === "zhike-progress-2" && input.profile !== data.profile)
+        throw Error("请先切换到导出备份的 Canvas 账号");
+      const changes = [],
+        notes = input.notes || {};
+      let conflicts = 0;
+      for (const [k, v] of Object.entries(input.prefs)) {
+        if (!portable(k, v)) throw Error("记录有误，请使用知课导出的备份");
+        const old = localStorage.getItem(prefix + k);
+        if (old !== null) conflicts++;
+        if (old !== null && policy === "保留本机") continue;
+        const value =
+          old !== null && policy === "合并"
+            ? combine(k, JSON.parse(old), v)
+            : v;
+        changes.push([prefix + k, old, JSON.stringify(value)]);
+      }
+      if (
+        !(await confirmAction(
+          "将写入 " +
+            changes.length +
+            " 组学习记录，已有 " +
+            conflicts +
+            " 组同名记录（" +
+            policy +
+            "）。另有 " +
+            Object.keys(notes).length +
+            " 份笔记，原笔记不会被覆盖。继续？",
+        ))
+      )
+        return;
+      let n = 0;
+      try {
+        for (const [k, , value] of changes) {
+          localStorage.setItem(k, value);
+          n++;
+        }
+        const result = await api("migrateNotes", {
+          op: "import",
+          profile: data.profile,
+          notes,
+          copies: policy !== "保留本机",
+          confirm: true,
+        });
+        tell(
+          "已导入 " +
+            n +
+            " 组记录、" +
+            result.imported +
+            " 份笔记，跳过 " +
+            result.skipped +
+            " 份笔记。重新打开知课后生效。",
+        );
+      } catch (e) {
+        for (const [k, old] of changes.slice(0, n).reverse())
+          old === null
+            ? localStorage.removeItem(k)
+            : localStorage.setItem(k, old);
+        throw e;
+      }
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
     }
   }
   return (
@@ -147,12 +185,25 @@ export default function LocalData({ data }) {
       ))}
       <h3>迁移学习记录</h3>
       <small>
-        包含阅读位置、录屏进度、书签、时间点笔记和云盘绑定。Markdown
-        笔记请单独复制笔记目录。导入不会启用自动归档。
+        包含课程偏好、批注、复习卡、录屏记录、云盘绑定及当前课程的 Markdown
+        笔记。请妥善保管备份。合并时保留本机进度，同名笔记另存副本。不会迁移密钥或启用自动归档。
       </small>
       <div className="flow">
-        <Button onClick={backup}>导出学习记录</Button>
+        同名记录
+        <Select
+          aria-label="同名记录"
+          value={policy}
+          onChange={choose}
+          options={["合并", "保留本机", "使用备份"].map((value) => ({
+            value,
+            label: value,
+          }))}
+        />
+        <Button disabled={busy} onClick={backup}>
+          导出学习记录
+        </Button>
         <Upload
+          disabled={busy}
           accept=".json"
           showUploadList={false}
           beforeUpload={(file) => {

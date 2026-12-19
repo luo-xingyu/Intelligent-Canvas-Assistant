@@ -13,13 +13,7 @@ import { Button, Select } from "antd";
 import { set } from "../stores/useAppStore";
 import FileTypeIcon from "../components/common/FileTypeIcon";
 import ReviewPlanModal from "../components/overlays/ReviewPlanModal";
-import {
-  ArrowRight,
-  ClipboardList,
-  Bell,
-  FileText,
-  CheckCircle2,
-} from "lucide-react";
+import { ArrowRight, ClipboardList, Bell, FileText, Inbox } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Assignment, Snapshot, Item } from "../types/canvas";
 import { useCalendarStore } from "../stores/useCalendarStore";
@@ -115,7 +109,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
         })}
         {!list.length && (
           <small>
-            <CheckCircle2 /> 暂无{title}
+            <Inbox /> 暂无{title}
           </small>
         )}
       </section>

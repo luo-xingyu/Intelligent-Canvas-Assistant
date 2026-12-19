@@ -1,3 +1,4 @@
+import { PageLayer } from "../../features/PageLayer";
 import StudyTabs, { pin } from "../../features/StudyTabs";
 import ReadingPane from "../../features/ReadingPane";
 import { SaveButton } from "./SaveButton";
@@ -350,7 +351,7 @@ export default function QuickLookModal() {
       data-testid="quick-look"
     >
       <StudyTabs />
-      <div className="flow">
+      <div className="flow lookTools">
         <Button disabled={i <= 0} onClick={() => preview(ids, ids[i - 1])}>
           上一份 ↑
         </Button>
@@ -389,15 +390,20 @@ export default function QuickLookModal() {
         <div key={id} id="fileBody">
           {/\.pdf$/i.test(file.name) ? (
             side ? (
-              <img
-                key={page}
-                src={"/reading/" + id + "/" + page}
-                alt={"第 " + page + " 页"}
-                style={{ width: "100%", display: "block" }}
-                onError={() => tell("页面渲染失败，可收起侧栏查看原文")}
-              />
+              <PageLayer key={page} id={id} page={page}>
+                <img
+                  key={page}
+                  src={"/reading/" + id + "/" + page}
+                  alt={"第 " + page + " 页"}
+                  style={{ width: "100%", display: "block" }}
+                  onError={() => tell("页面渲染失败，可收起侧栏查看原文")}
+                />
+              </PageLayer>
             ) : (
-              <iframe title="PDF 预览" src={url + "#page=" + page} />
+              <iframe
+                title="PDF 预览"
+                src={url + "#pagemode=none&page=" + page}
+              />
             )
           ) : /\.(mp4|webm|mov|m4v|ogv|mp3|ogg|wav|m4a)$/i.test(file.name) ? (
             <Media id={id} url={url} />

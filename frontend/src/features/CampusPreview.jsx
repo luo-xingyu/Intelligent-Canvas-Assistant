@@ -1,3 +1,4 @@
+import { SecondAngle } from "./Chapters";
 import LectureTools from "./LectureTools";
 import { useState, useEffect, useRef } from "react";
 import { Modal, Button, Select, Spin, Alert } from "antd";
@@ -116,7 +117,8 @@ export function PlayLesson({ lesson, onProgress, startAt }) {
   const [open, show] = useState(false),
     [urls, set] = useState([]),
     [error, fail] = useState(""),
-    [angle, pick] = useState(0);
+    [angle, pick] = useState(0),
+    [dual, pair] = useState(false);
   useOverlayEscape(open, () => {
     show(false);
     onProgress?.();
@@ -198,45 +200,67 @@ export function PlayLesson({ lesson, onProgress, startAt }) {
               />
             ) : urls.length ? (
               <>
-                <video
-                  key={angle}
-                  ref={player}
-                  style={{ width: "100%", maxHeight: "52vh" }}
-                  controls
-                  autoPlay
-                  playsInline
-                  src={urls[angle]}
-                  onLoadedMetadata={(e) => {
-                    e.currentTarget.playbackRate = read("lecture.speed", 1);
-                    e.currentTarget.currentTime = position.current;
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      dual && urls.length > 1 ? "1fr 1fr" : "1fr",
+                    alignItems: "center",
+                    gap: 6,
                   }}
-                  onTimeUpdate={(e) => {
-                    tick(Math.floor(e.currentTarget.currentTime));
-                    if (
-                      Math.floor(e.currentTarget.currentTime) !==
-                      Math.floor(position.current)
-                    )
-                      save(e.currentTarget);
-                  }}
-                  onPause={(e) => save(e.currentTarget)}
-                  onEnded={(e) => save(e.currentTarget)}
-                  onError={() => fail("无法播放，请重新登录录播空间后重试。")}
-                />
+                >
+                  <video
+                    key={angle}
+                    ref={player}
+                    style={{ width: "100%", maxHeight: "52vh" }}
+                    controls
+                    autoPlay
+                    playsInline
+                    src={urls[angle]}
+                    onLoadedMetadata={(e) => {
+                      e.currentTarget.playbackRate = read("lecture.speed", 1);
+                      e.currentTarget.currentTime = position.current;
+                    }}
+                    onTimeUpdate={(e) => {
+                      tick(Math.floor(e.currentTarget.currentTime));
+                      if (
+                        Math.floor(e.currentTarget.currentTime) !==
+                        Math.floor(position.current)
+                      )
+                        save(e.currentTarget);
+                    }}
+                    onPause={(e) => save(e.currentTarget)}
+                    onEnded={(e) => save(e.currentTarget)}
+                    onError={() => fail("无法播放，请重新登录录播空间后重试。")}
+                  />
+                  {dual && urls.length > 1 && (
+                    <SecondAngle
+                      key={"second" + angle}
+                      player={player}
+                      src={urls[(angle + 1) % urls.length]}
+                    />
+                  )}
+                </div>
                 <LectureTools
                   lesson={lesson}
                   player={player}
                   position={second}
                 />
                 {urls.length > 1 && (
-                  <Select
-                    aria-label="切换机位"
-                    value={angle}
-                    onChange={pick}
-                    options={urls.map((_, i) => ({
-                      value: i,
-                      label: "机位 " + (i + 1),
-                    }))}
-                  />
+                  <div className="flow">
+                    <Button aria-pressed={dual} onClick={() => pair(!dual)}>
+                      {dual ? "单机位" : "双机位"}
+                    </Button>
+                    <Select
+                      aria-label="切换机位"
+                      value={angle}
+                      onChange={pick}
+                      options={urls.map((_, i) => ({
+                        value: i,
+                        label: "机位 " + (i + 1),
+                      }))}
+                    />
+                  </div>
                 )}
               </>
             ) : (

@@ -287,14 +287,23 @@ def cloud_url(kind, path):
 
 
 def cloud_request(method, kind, path, params, **kwargs):
+    with guard:
+        session = auth("pan")
+        url = cloud_url(kind, path)
     r = requests.request(
         method,
-        cloud_url(kind, path),
-        params=dict(params, access_token=auth("pan")["accessToken"]),
+        url,
+        params=dict(params, access_token=session["accessToken"]),
         timeout=40,
         allow_redirects=False,
         **kwargs,
     )
+    if r.status_code == 401:
+        with guard:
+            if sessions.get("pan") is session:
+                clear_session("pan")
+                states["pan"] = "云盘登录已过期，请重新登录"
+        raise ValueError("云盘登录已过期，请重新登录")
     if r.status_code not in (200, 201, 204):
         raise ValueError("云盘请求未完成，请重新登录或检查目录权限")
     return r.json() if r.content else {}

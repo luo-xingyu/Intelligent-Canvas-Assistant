@@ -32,7 +32,9 @@ export default function CommandPalette() {
     })),
     ...Object.values(snapshot.items).map((x) => ({
       label: x.name,
-      group: x.course,
+      group: [x.course, ("folder" in x && x.folder) || x.module]
+        .filter(Boolean)
+        .join(" · "),
       run: () => jump(x.id),
       body: x.body || "",
     })),

@@ -10,7 +10,6 @@ with sync_playwright() as p:
     page.add_init_script(
         "window.showDirectoryPicker=()=>navigator.storage.getDirectory()"
     )
-    page.on("dialog", lambda d: d.accept())
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("localStorage.onboardingComplete='1'")
@@ -35,6 +34,7 @@ with sync_playwright() as p:
     page.get_by_text("提交说明.txt", exact=True).click()
     page.wait_for_selector("#fileBody:has-text('实验结果')")
     page.click("button:has-text('保存到云盘同步目录')")
+    page.get_by_test_id("confirm-prompt").get_by_role("button", name="确认",exact=True).click()
     page.wait_for_selector("button:has-text('已保存到')")
     page.keyboard.press("Escape")
     page.click("#nav3")

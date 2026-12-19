@@ -1,5 +1,6 @@
+import { confirmAction } from "./confirmAction";
 import { useState, useEffect, useRef } from "react";
-import { Button, Input, Checkbox, Alert, Spin, Divider } from "antd";
+import { Button, Input, Select, Checkbox, Alert, Spin, Divider } from "antd";
 import {
   api,
   tell,
@@ -119,14 +120,16 @@ function Connection({ config: c, section, refresh }) {
           <>
             <label>
               课程来源
-              <select
-                name="MODE"
+              <input type="hidden" name="MODE" value={mode} />
+              <Select
+                aria-label="课程来源"
                 value={mode}
-                onChange={(e) => source(e.target.value)}
-              >
-                <option value="demo">演示课程</option>
-                <option value="live">我的 Canvas 课程</option>
-              </select>
+                onChange={source}
+                options={[
+                  { value: "demo", label: "演示课程" },
+                  { value: "live", label: "我的 Canvas 课程" },
+                ]}
+              />
             </label>
             <label>
               Canvas 站点
@@ -151,26 +154,27 @@ function Connection({ config: c, section, refresh }) {
             </label>
             <label>
               模型
-              <select
-                id="modelPicker"
+              <Select
+                data-testid="model-picker"
+                aria-label="模型"
                 value={model}
-                onChange={(e) => choose(e.target.value)}
-              >
-                {models.map((m, i) => (
-                  <option key={m} value={m}>
-                    {
+                onChange={choose}
+                options={[
+                  ...models.map((m, i) => ({
+                    value: m,
+                    label:
                       [
                         "DeepSeek V4 Flash",
                         "DeepSeek 推理",
                         "Qwen3.8-27B",
                         "Qwen3.8-27B",
-                      ][i]
-                    }{" "}
-                    · {m}
-                  </option>
-                ))}
-                <option value="">自定义调用名</option>
-              </select>
+                      ][i] +
+                      " · " +
+                      m,
+                  })),
+                  { value: "", label: "自定义调用名" },
+                ]}
+              />
             </label>
             {model ? (
               <input type="hidden" name="MODEL" value={model} />
@@ -238,8 +242,12 @@ function Connection({ config: c, section, refresh }) {
             <Button
               danger
               disabled={busy}
-              onClick={() => {
-                if (confirm("清除已保存的 Canvas 令牌并返回演示课程？"))
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    "清除已保存的 Canvas 令牌并返回演示课程？",
+                  )
+                )
                   send(false, true);
               }}
             >
@@ -433,7 +441,7 @@ function Sync({ config: b, refresh }) {
         <Button
           danger
           onClick={async () => {
-            if (confirm("停止本机服务和定时任务？")) {
+            if (await confirmAction("停止本机服务和定时任务？")) {
               await api("exit");
               modal("message", "服务已停止，请重新启动。");
             }
@@ -453,16 +461,18 @@ function Codex({ config }) {
     const edit = ["add", "remove"].includes(op);
     if (
       edit &&
-      !confirm(
+      !(await confirmAction(
         op === "add"
           ? "向当前用户的 Codex 注册 zhike，允许读取课程和发起技能？"
           : "移除 zhike MCP 注册？不会退出登录。",
-      )
+      ))
     )
       return;
     if (
       op === "probe" &&
-      !confirm("发送一条不含课程内容的测试消息？将使用 Codex 额度。")
+      !(await confirmAction(
+        "发送一条不含课程内容的测试消息？将使用 Codex 额度。",
+      ))
     )
       return;
     wait(op);

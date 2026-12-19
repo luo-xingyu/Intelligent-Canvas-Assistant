@@ -1,3 +1,5 @@
+import { usePrompt } from "./features/confirmAction";
+import { closeBox, useDialog } from "./features/workspace";
 import { ArchiveMonitor } from "./features/Archive";
 import { study, tell } from "./features/workspace";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -42,6 +44,13 @@ export default function App() {
     root.style.fontSize = a.font + "px";
   }, [a, dark]);
   useEffect(() => start(navigate), []);
+  useLayoutEffect(
+    () => () => {
+      usePrompt.getState().current?.finish(false);
+      if (useDialog.getState().kind) closeBox();
+    },
+    [pathname],
+  );
   useEffect(() => {
     if (!ready) return;
     const token = pathname.match(/^\/review[=/](.+)/)?.[1];

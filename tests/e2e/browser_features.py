@@ -88,8 +88,8 @@ with sync_playwright() as p:
         "async()=>{const d=await navigator.storage.getDirectory();return (await (await d.getFileHandle('合集.pdf')).getFile()).size>500}"
     )
     page.locator(".actionBody button").last.click()
-    page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_text("清空对话", exact=True).click()
+    page.get_by_test_id("confirm-prompt").get_by_role("button",name="确认",exact=True).click()
     assert page.evaluate("k => !localStorage.getItem(k)", key)
     page.get_by_text("引用 0 份").wait_for()
     page.locator(f"#nav{2}").click()

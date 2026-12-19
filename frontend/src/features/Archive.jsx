@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Popover, Select, Tag } from "antd";
 import { create } from "zustand";
@@ -138,14 +139,14 @@ export function ArchiveSettings({ space, course, folder }) {
   const [open, show] = useState(false);
   useJobs((s) => s.jobs);
   const count = pending({ ...rule, ignore: [] }).length;
-  function save() {
+  async function save() {
     if (
       rule.mode === "自动" &&
-      !confirm(
+      !(await confirmAction(
         "今后将本课程新增和更新的所选资料自动上传到个人空间 /" +
           folder +
           "。同名保留新版本，确认拥有上传权限？",
-      )
+      ))
     )
       return;
     const next = { ...rule, ignore: files(course, rule.types).map(revision) };
@@ -196,15 +197,15 @@ export function ArchiveSettings({ space, course, folder }) {
           <Button
             type="primary"
             disabled={!count}
-            onClick={() => {
+            onClick={async () => {
               if (
-                !confirm(
+                !(await confirmAction(
                   "将 " +
                     count +
                     " 份未归档资料上传至 /" +
                     folder +
                     "？同名文件将保留两个版本。",
-                )
+                ))
               )
                 return;
               const n = queue({ ...rule, ignore: [] });
@@ -225,9 +226,35 @@ export function ArchiveMonitor() {
   const snapshot = useAppStore((s) => s.snapshot);
   useEffect(() => {
     if (!snapshot || snapshot.offline) return;
-    useJobs.setState((s) => ({
-      jobs: s.jobs.filter((j) => j.profile === snapshot.profile),
-    }));
+    const key = "archive.pending";
+    const existing = useJobs
+      .getState()
+      .jobs.filter((j) => j.profile === snapshot.profile);
+    const restored = read(key)
+      .filter(
+        (j) =>
+          j.profile === snapshot.profile &&
+          !existing.some((x) => x.key === j.key),
+      )
+      .map((j) => ({ ...j, status: "暂停" }));
+    useJobs.setState({ jobs: [...existing, ...restored] });
+    const unsubscribe = useJobs.subscribe(({ jobs }) => {
+      if (current()?.profile !== snapshot.profile) return;
+      try {
+        write(
+          key,
+          jobs
+            .filter(
+              (j) =>
+                j.profile === snapshot.profile &&
+                !["已归档", "已取消"].includes(j.status),
+            )
+            .map(({ ignore, ...j }) => j),
+        );
+      } catch {
+        tell("无法保存归档队列，请检查本机空间");
+      }
+    });
     let active = true;
     async function scan() {
       const rules = Object.values(read(policyKey, {})).filter(
@@ -263,6 +290,7 @@ export function ArchiveMonitor() {
     check();
     const timer = setInterval(check, 60000);
     return () => {
+      unsubscribe();
       active = false;
       clearInterval(timer);
     };

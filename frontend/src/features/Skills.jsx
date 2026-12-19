@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useState, useEffect } from "react";
 import { Button, Input, Checkbox, Spin } from "antd";
 import {
@@ -223,7 +224,10 @@ export function SkillEditor({ value, existing = false }) {
     }
   }
   async function save(mode) {
-    if (mode === "delete" && !confirm("删除这个技能？已创建的任务会保留。"))
+    if (
+      mode === "delete" &&
+      !(await confirmAction("删除这个技能？已创建的任务会保留。"))
+    )
       return;
     const v = {
       name:

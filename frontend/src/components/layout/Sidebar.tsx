@@ -54,7 +54,8 @@ export default function Sidebar() {
         <b>知课</b>
         <button
           id="collapse"
-          title="折叠侧栏"
+          title={collapsed ? "展开侧栏" : "折叠侧栏"}
+          aria-label={collapsed ? "展开侧栏" : "折叠侧栏"}
           data-testid="collapse"
           onClick={() => change({ collapsed: !collapsed })}
         >
@@ -130,7 +131,12 @@ export default function Sidebar() {
         <button
           id="mode"
           data-testid="connection"
-          title={snapshot?.model}
+          title={
+            (snapshot?.live ? "已连接" : "演示模式") +
+            " · " +
+            (snapshot?.model || "")
+          }
+          aria-label={snapshot?.live ? "已连接" : "演示模式"}
           disabled={!snapshot}
           onClick={() => connections()}
         >

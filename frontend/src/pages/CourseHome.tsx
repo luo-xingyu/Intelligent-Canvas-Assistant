@@ -15,6 +15,13 @@ export default function CourseHome({ rows }: { rows: Item[] }) {
     .map((id) => data.items[id])
     .filter((x) => rows.includes(x) && x.kind === "f")
     .slice(0, 3);
+  const overdue = rows.filter(
+    (x) =>
+      x.kind === "a" &&
+      !x.submitted &&
+      x.due &&
+      Date.parse(x.due) <= Date.now(),
+  );
   const pending = rows
     .filter(
       (x) =>
@@ -117,7 +124,14 @@ export default function CourseHome({ rows }: { rows: Item[] }) {
         >
           {list("最近资料与公告", matches.slice(0, 6), "暂无资料或公告")}
           <div className="stack">
-            {list("即将截止", pending.slice(0, 4), "没有即将截止的作业")}
+            {list(
+              "待交作业",
+              [...pending, ...overdue].slice(0, 4),
+              "没有待交作业",
+            )}
+            {!!overdue.length && (
+              <small>已过截止时间、尚未提交：{overdue.length} 项</small>
+            )}
             {recent.length > 0 && list("继续阅读", recent, "")}
           </div>
         </div>

@@ -64,7 +64,6 @@ export default function CourseDetailPage() {
   return (
     <>
       <div className="sheet">
-        <Link to="/courses">← 我的课程</Link>
         <h1>{course}</h1>
         <div className="flow">
           <Button

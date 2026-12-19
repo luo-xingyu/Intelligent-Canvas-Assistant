@@ -15,7 +15,7 @@ def date(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(now().tzinfo)
 
 
-def model(task, data):
+def model(task, data, *, timeout=110):
     base_url, key, model_name = model_config()
     for attempt in range(3):
         r = requests.post(
@@ -33,7 +33,7 @@ def model(task, data):
                     {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
                 ],
             },
-            timeout=110,
+            timeout=timeout,
         )
         if getattr(r, "status_code", 200) != 429:
             break

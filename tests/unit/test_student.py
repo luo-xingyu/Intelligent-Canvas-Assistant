@@ -197,3 +197,25 @@ def test_notebook_appends_and_reads_external_edit(demo, tmp_path):
     assert "第 2 页" in result["text"]
     with pytest.raises(ValueError):
         student.notebook(demo, dict(args, confirm=False))
+
+
+def test_migration_never_overwrites_notebook(demo):
+    profile = demo.root.name
+    student.notebook(demo, dict(id="f0", op="append", text="本机", confirm=True))
+    args = dict(profile=profile, op="import", notes={"f0": "另一台电脑"}, copies=True, confirm=True)
+    assert student.migrate_notes(demo, args)["imported"] == 1
+    assert student.migrate_notes(demo, args)["skipped"] == 1
+    assert "本机" in student.migrate_notes(demo, dict(profile=profile, op="export"))["notes"]["f0"]
+    with pytest.raises(ValueError):
+        student.migrate_notes(demo, dict(args, profile="other"))
+
+
+def test_study_aid_validates_provenance(demo, monkeypatch):
+    monkeypatch.setattr(student, "ai", lambda: True)
+    monkeypatch.setattr(student, "model", lambda *a, **kw: dict(
+        chapters=[dict(index=1, title="复习"), dict(index=800, title="错误时间")],
+        cards=[dict(source=0, q="问", a="答"), dict(source=-1, q="错误", a="未知")]))
+    result = student.study_aid(demo, dict(op="chapters", cues=[[0, "开场"], [35, "复习"]]))
+    assert result["rows"] == [[35, "复习", ""]]
+    result = student.study_aid(demo, dict(op="cards", lessons=[dict(id="1", name="课堂", rows=[[8, "复习"]])]))
+    assert len(result["cards"]) == 1 and result["cards"][0]["source"]["loc"] == 8

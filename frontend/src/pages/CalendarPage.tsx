@@ -68,7 +68,7 @@ export default function CalendarPage() {
   );
   return (
     <div className="sheet">
-      <div className="flow">
+      <div className="flow calendarTools">
         <Button onClick={() => select(new Date())}>今天</Button>
         {[-1, 1].map((n) => (
           <Button
@@ -134,11 +134,15 @@ export default function CalendarPage() {
             return (
               <button
                 key={day}
+                title={items.map((x) => x.name).join("\n")}
                 data-testid={"day-" + day}
                 aria-pressed={key === day}
                 onClick={() => select(date)}
               >
                 <b>{date.getDate()}</b>
+                {!!items.length && (
+                  <small className="eventCount">{items.length} 项</small>
+                )}
                 {items.slice(0, 3).map((x, j) => (
                   <span
                     key={j}

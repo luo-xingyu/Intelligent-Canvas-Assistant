@@ -257,8 +257,8 @@ export default function AssignmentsPage() {
           </div>
           <div className="flow between">
             <h3>提交要求</h3>
-            <div>
-              <Button type="link" onClick={analyze}>
+            <div className="flow">
+              <Button style={{ color: "var(--accent)" }} onClick={analyze}>
                 {a.pending ? "提取要求" : "重新提取"}
               </Button>
               <Button
@@ -274,7 +274,8 @@ export default function AssignmentsPage() {
           {a.rules?.map(([key, value, source], i) => (
             <details className="rule" key={i}>
               <summary>
-                <strong>{key}</strong> {value}
+                <strong>{key}</strong>{" "}
+                {key === "命名" ? value.replaceAll("[.]", ".") : value}
               </summary>
               {source}
             </details>

@@ -1,3 +1,4 @@
+import { journal } from "./TransferJournal";
 import { create } from "zustand";
 import { Button, Tag } from "antd";
 import { useAppStore } from "../stores/useAppStore";
@@ -8,10 +9,26 @@ const useCloud = create(() => ({ rows: [] }));
 const profile = () => useAppStore.getState().snapshot?.profile;
 function change(job, update) {
   Object.assign(job, update);
+  if (!job.file) journal(job).catch(() => tell("清理传输记录失败"));
   useCloud.setState((s) => ({ rows: [...s.rows] }));
 }
-let running = false,
-  seq = 0;
+let running = false;
+journal()
+  .then((rows) =>
+    useCloud.setState((s) => ({
+      rows: [
+        ...rows.map((job) => ({
+          ...job,
+          status: "暂停",
+          error: job.upload
+            ? "上次上传中断，请核对目标目录后继续。"
+            : "上次下载中断，可继续下载。",
+        })),
+        ...s.rows,
+      ],
+    })),
+  )
+  .catch(() => tell("无法读取传输记录，请检查本机存储空间"));
 async function run() {
   if (running) return;
   running = true;
@@ -35,6 +52,7 @@ async function run() {
         } else {
           const r = await pan("download", {
             path: job.file.id,
+            resume: job.key,
             confirm: true,
             expectedSpace: state.space,
           });
@@ -53,9 +71,9 @@ async function run() {
     running = false;
   }
 }
-export function transferBatch(files, upload, space, folder) {
+export async function transferBatch(files, upload, space, folder) {
   const jobs = files.map((file) => ({
-    key: ++seq,
+    key: crypto.randomUUID(),
     profile: profile(),
     name: file.name,
     file,
@@ -64,6 +82,15 @@ export function transferBatch(files, upload, space, folder) {
     folder,
     status: "等待",
   }));
+  await Promise.all(
+    jobs.map(async (j) => {
+      try {
+        await journal(j);
+      } catch {
+        tell(j.name + " 无法缓存，关闭窗口后需重新选择文件");
+      }
+    }),
+  );
   const done = Promise.all(
     jobs.map((j) => new Promise((resolve) => (j.resolve = resolve))),
   );

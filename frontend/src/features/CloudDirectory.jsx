@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import Organize from "./Organize";
 import { Dropdown } from "antd";
 import { Ellipsis, Star } from "lucide-react";
@@ -134,13 +135,13 @@ export default function CloudDirectory({
       return fail("单个文件超过 2 GB，请使用官网上传");
     if (
       upload &&
-      !confirm(
+      !(await confirmAction(
         "上传 " +
           files.length +
           " 个文件到个人空间 /" +
           folder +
           "？同名文件会自动重命名。",
-      )
+      ))
     )
       return;
     run(true);

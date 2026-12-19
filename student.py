@@ -364,15 +364,14 @@ def grade_groups(s, cid):
         weighted=bool(course.get("apply_assignment_group_weights")),
         groups=[
             dict(
-                name=g["name"], weight=g.get("group_weight"), rules=g.get("rules") or {}
+                id=g.get("id"), name=g["name"], weight=g.get("group_weight"), rules=g.get("rules") or {}
             )
             for g in groups
         ],
     )
 
 
-def notebook(s, d):
-    item = s.get(d["id"], "f")
+def note_path(s, item):
     folder = s.s.get("storage", {}).get("vault")
     base = Path(folder).resolve() if folder else s.root.resolve() / "笔记"
     course = base / safe(item["course"])
@@ -381,6 +380,13 @@ def notebook(s, d):
     path = course / (safe(item["name"]) + " - " + safe(item["id"]) + ".md")
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError("请检查笔记文件")
+    return path
+
+
+def notebook(s, d):
+    item = s.get(d["id"], "f")
+    path = note_path(s, item)
+    course = path.parent
     with guard:
         if d.get("op") == "append":
             text = d.get("text", "").strip()
@@ -393,3 +399,94 @@ def notebook(s, d):
                     out.write(f"# {item['name']}\n\n{item['course']}\n")
                 out.write(f"\n## 第 {loc} 页 · {now().strftime('%Y-%m-%d %H:%M')}\n\n{text}\n")
         return dict(text=path.read_text("utf8") if path.exists() else "", path=str(path))
+
+
+def study_aid(s, d):
+    if not ai():
+        raise ValueError("请在设置中配置 AI 模型和密钥")
+    if d["op"] == "chapters":
+        cues = d["cues"][:10000]
+        if not cues:
+            raise ValueError("本课没有可用字幕")
+        # Keep coverage across the full lesson, not just the opening minutes.
+        stride = max(1, (len(cues) + 199) // 200)
+        samples = [[i, "".join(str(t) for _, t in cues[i:i + stride])[:90]]
+                   for i in range(0, len(cues), stride)]
+        output = model('按课堂内容划分 3 至 10 个章节，提炼具体知识点。仅使用给出的段号，'
+                       '从 0 开始，返回 {"chapters":[{"index":段号,"title":"标题","point":"复习重点"}]}', samples, timeout=300)
+        valid = {i for i, _ in samples}
+        chapters = {}
+        for row in output.get("chapters", []):
+            i = row.get("index")
+            if i in valid and isinstance(i, int) and row.get("title"):
+                chapters[i] = [float(cues[i][0]), str(row["title"])[:80], str(row.get("point", ""))[:240]]
+        if not chapters:
+            raise ValueError("未生成有效章节，请重试")
+        return dict(rows=[chapters[i] for i in sorted(chapters)])
+    if d["op"] != "cards":
+        raise ValueError("请选择学习方式")
+    sources = []
+    for i in d.get("ids", [])[:6]:
+        item = s.get(i, "f")
+        with guard:
+            s.index([i])
+        parts = item.get("parts") or []
+        for loc, text in parts[::max(1, len(parts) // 4)][:4]:
+            if text.strip():
+                sources.append(dict(file=i, name=item["name"], loc=str(loc), text=text[:550]))
+    for lesson in d.get("lessons", [])[:4]:
+        for at, text in lesson["rows"][:10]:
+            if str(text).strip():
+                sources.append(dict(lesson=str(lesson["id"]), name=str(lesson["name"])[:180],
+                                    loc=float(at), text=str(text)[:380]))
+    if not sources:
+        raise ValueError("请先选择有正文的课件，或加入录屏字幕和笔记")
+    output = model('从给出的课件与录屏材料交叉选取 5 个知识点出简答题，答案要简明准确。'
+                   '每题引用一个原始材料编号。返回 {"cards":[{"q":"问题","a":"答案","source":0}]}',
+                   list(enumerate(sources)), timeout=300)
+    cards = []
+    for row in output.get("cards", [])[:12]:
+        idx = row.get("source")
+        if isinstance(idx, int) and 0 <= idx < len(sources) and row.get("q") and row.get("a"):
+            cards.append(dict(q=str(row["q"])[:500], a=str(row["a"])[:1500], source=sources[idx]))
+    if not cards:
+        raise ValueError("模型未提供有效出处，请重试")
+    return dict(cards=cards)
+
+def migrate_notes(s, d):
+    if d.get("profile") != s.root.name:
+        raise ValueError("账号已变更，请刷新后重试")
+    with guard:
+        if d.get("op") == "export":
+            notes = {}
+            for item in list(s.items.values()):
+                if item["kind"] == "f":
+                    path = note_path(s, item)
+                    if path.exists():
+                        notes[item["id"]] = path.read_text("utf8")
+            return dict(notes=notes)
+        if d.get("op") != "import" or d.get("confirm") is not True:
+            raise ValueError("请确认导入")
+        notes = d["notes"]
+        if not isinstance(notes, dict) or not all(isinstance(v, str) for v in notes.values()):
+            raise ValueError("笔记格式错误")
+        count = skipped = 0
+        for key, text in notes.items():
+            item = s.items.get(key)
+            if not item or item["kind"] != "f":
+                skipped += 1
+                continue
+            path = note_path(s, item)
+            if path.exists():
+                if path.read_text("utf8") == text or not d.get("copies"):
+                    skipped += 1
+                    continue
+                path = path.with_name(path.stem + " (导入副本).md")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with path.open("x", encoding="utf8") as out:
+                    out.write(text)
+                count += 1
+            except FileExistsError:
+                skipped += 1
+        return dict(imported=count, skipped=skipped)

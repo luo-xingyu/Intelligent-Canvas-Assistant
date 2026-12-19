@@ -83,7 +83,7 @@ with sync_playwright() as p:
     page.wait_for_selector(".cloudPending")
     page.locator("[data-dir]").first.click()
     page.wait_for_selector("#schoolBack")
-    page.once("dialog", lambda dialog: dialog.dismiss())
     page.get_by_text("上传到当前目录").click()
+    page.get_by_test_id("confirm-prompt").get_by_role("button",name="取消",exact=True).click()
     assert not any(d["op"] == "upload" for d in seen)
     b.close()

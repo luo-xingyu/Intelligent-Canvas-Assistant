@@ -169,7 +169,7 @@ def handle(s, d):
     if op == "media":
         return dict(url=ticket("pan", path))
     if op == "download" and d.get("confirm") is True:
-        return download(s, path)
+        return resume_download(s,path,d["resume"]) if d.get("resume") else download(s, path)
     raise ValueError("请确认操作")
 
 
@@ -191,3 +191,61 @@ def organize(d):
         school.cloud_request("PUT", kind, dst, {"conflict_resolution_strategy": "ask"},
                              json={field: src})
         return {"path": dst}
+
+def resume_download(s, path, key):
+    """Append only after the server confirms the exact version and offset."""
+    import json
+    import uuid
+    base = root(s)
+    base.mkdir(parents=True, exist_ok=True)
+    folder = s.root / "pan-pending" / str(uuid.UUID(key))
+    folder.mkdir(parents=True, exist_ok=True)
+    part, state = folder / "partial", folder / "source.json"
+    identity = [school.auth("pan")["spaceId"], path]
+    saved = json.loads(state.read_text("utf8")) if state.exists() else {}
+    offset = part.stat().st_size if part.exists() and saved.get("file") == identity and saved.get("etag") else 0
+    url = source(path)
+    response = None
+    if offset:
+        try:
+            response = remote(url, f"bytes={offset}-")
+        except ValueError:
+            pass
+        if response is not None and not (
+            response.status_code == 206 and response.headers.get("ETag") == saved["etag"]
+            and response.headers.get("Content-Range", "").startswith(f"bytes {offset}-")
+        ):
+            response.close()
+            response = None
+    if response is None:
+        offset = 0
+        response = remote(url)
+    with response as r:
+        if not offset:
+            part.write_bytes(b"")
+        state.write_text(json.dumps(dict(file=identity, etag=r.headers.get("ETag"))), "utf8")
+        with part.open("ab") as out:
+            for block in r.iter_content(256 * 1024):
+                out.write(block)
+        if r.headers.get("Content-Length") and part.stat().st_size != offset + int(r.headers["Content-Length"]):
+            raise ValueError("下载未完成，请继续")
+    name = Path(safe(path.split("/")[-1]))
+    for i in range(1000):
+        dest = base / (name.name if not i else f"{name.stem} ({i}){name.suffix}")
+        try:
+            with dest.open("xb") as out:
+                try:
+                    with part.open("rb") as src:
+                        import shutil
+                        shutil.copyfileobj(src, out)
+                except Exception:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    raise
+        except FileExistsError:
+            continue
+        part.unlink()
+        state.unlink()
+        folder.rmdir()
+        return dict(name=dest.name, folder=str(base), resumed=offset)
+    raise ValueError("存在过多同名文件")

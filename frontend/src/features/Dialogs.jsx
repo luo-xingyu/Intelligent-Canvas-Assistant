@@ -1,3 +1,5 @@
+import { confirmAction } from "./confirmAction";
+import GradeRules from "./GradeRules";
 import GradeScenarios from "./GradeScenarios";
 import { PlayLesson } from "./CampusPreview";
 import { SaveButton } from "../components/common/SaveButton";
@@ -131,7 +133,10 @@ function RuleEditor({ id }) {
   return (
     <>
       <h2>调整自查条件</h2>
-      <p>只影响本机自查。格式填扩展名，命名填正则，篇幅可填“6 页以内”。</p>
+      <p>
+        只用于自查，不会更改老师的要求。格式示例：pdf；篇幅示例：6
+        页以内。命名可填「学号_姓名.pdf」，学号和姓名会自动匹配。
+      </p>
       {rows.map(([k, v, s], i) => (
         <div className="flow" key={i}>
           <select
@@ -148,9 +153,21 @@ function RuleEditor({ id }) {
           </select>
           <Input
             className="grow"
-            value={v}
+            value={k === "命名" ? v.replaceAll("[.]", ".") : v}
             onChange={(e) =>
-              set(rows.map((r, j) => (j === i ? [k, e.target.value, s] : r)))
+              set(
+                rows.map((r, j) =>
+                  j === i
+                    ? [
+                        k,
+                        k === "命名"
+                          ? e.target.value.replace(/(?<![\\[])\./g, "[.]")
+                          : e.target.value,
+                        s,
+                      ]
+                    : r,
+                ),
+              )
             }
           />
           <Button danger onClick={() => set(rows.filter((_, j) => i !== j))}>
@@ -177,11 +194,12 @@ function Grade({ index }) {
       (k) => data.courses[k] === course,
     );
   const [result, set] = useState(""),
-    [groups, load] = useState([]);
+    [official, load] = useState(null);
+  const groups = official?.weighted ? official.groups : [];
   useEffect(() => {
     if (data.live && cid)
       api("gradeGroups", { cid })
-        .then((r) => load(r.weighted ? r.groups : []))
+        .then(load)
         .catch(() => tell("暂时无法获取评分分组，可手动试算"));
   }, [cid]);
   return (
@@ -194,6 +212,13 @@ function Grade({ index }) {
             </p>
           ))
         : "没有可用的官方分组权重。"}
+      <GradeRules
+        official={official}
+        course={course}
+        grades={Object.values(items).filter(
+          (x) => x.course === course && x.kind === "g",
+        )}
+      />
       <GradeScenarios course={course} groups={groups} />
       <h3>目标成绩试算</h3>
       <p>按百分制估算，未计入免修、额外加分或丢弃最低分等规则。</p>
@@ -376,8 +401,8 @@ function Content({ kind, args: a }) {
             </details>
           ))}
           <Button
-            onClick={() => {
-              if (confirm("删除随课问答记录？")) {
+            onClick={async () => {
+              if (await confirmAction("删除随课问答记录？")) {
                 write("answers", []);
                 modal("sessions");
               }
@@ -470,7 +495,9 @@ export function Dialogs() {
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
-        !document.querySelector("[data-campus-overlay]")
+        !document.querySelector(
+          "[data-campus-overlay], [data-testid=confirm-prompt]",
+        )
       )
         closeBox();
     };
@@ -580,12 +607,16 @@ export function Grades() {
                   {x.late ? "迟交" : ""}
                 </strong>
                 <p>{x.feedback || x.body.split("\n").slice(1).join(" ")}</p>
-                <Button
-                  onClick={() => dock([x.id], "根据老师反馈给出下一步修改建议")}
-                >
-                  分析反馈
-                </Button>
-                <Source x={x} />
+                <div className="flow">
+                  <Button
+                    onClick={() =>
+                      dock([x.id], "根据老师反馈给出下一步修改建议")
+                    }
+                  >
+                    分析反馈
+                  </Button>
+                  <Source x={x} />
+                </div>
               </div>
             ))}
           </section>

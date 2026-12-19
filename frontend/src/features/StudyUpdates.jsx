@@ -1,3 +1,4 @@
+import Cards from "./Cards";
 import {
   Button,
   Alert,
@@ -213,6 +214,7 @@ export function Revision({ course, rows }) {
         onCancel={() => show(false)}
       >
         <div className="stack">
+          <Cards course={course} files={files} close={() => show(false)} />
           <details>
             <summary>考试相关公告 · {notices.length}</summary>
             {notices.map((n) => (

@@ -22,7 +22,8 @@ with sync_playwright() as p:
     page.fill("[name=CANVAS_TOKEN]", "fixture")
     assert page.input_value("[name=MODE]") == "live"
     page.get_by_test_id("settings-ai").click()
-    page.select_option("#modelPicker", "qwen")
+    page.get_by_test_id("model-picker").click()
+    page.locator(".ant-select-item-option[title='Qwen3.8-27B · qwen']").click()
     assert page.input_value("[name=MODEL]") == "qwen"
     page.locator(".serviceForm").screenshot(path="/tmp/zkai.png")
     page.click("#probe")
@@ -35,7 +36,7 @@ with sync_playwright() as p:
     page.click("#settingsLink")
     page.click("text=Canvas 账号")
     page.get_by_test_id("settings-ai").click()
-    assert page.input_value("#modelPicker") == "qwen"
+    assert page.input_value("[name=MODEL]") == "qwen"
     page.keyboard.press("Escape")
 
     def no_weeks(state):

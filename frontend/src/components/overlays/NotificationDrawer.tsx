@@ -51,6 +51,9 @@ export default function NotificationDrawer() {
         })}
         {!data.news?.length && <Empty description="暂无新动态" />}
         <h3>待办</h3>
+        {!Object.keys(data.todos).length && (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无待办" />
+        )}
         {Object.values(data.todos).map((t) => (
           <p key={t.id}>
             {t.name} · {t.time}
