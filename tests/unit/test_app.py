@@ -22,6 +22,17 @@ def s(tmp_path, monkeypatch):
     return obj
 
 
+def test_assignment_summary_counts_only_overdue_unsubmitted(s):
+    for row in s.items.values():
+        if row["kind"] == "a":
+            row.update(submitted=True, due="2020-01-01T00:00:00Z")
+    s.items["a0"].update(submitted=False)
+    s.items["a1"].update(submitted=False, due=None)
+    result = route(s, "未提交的作业有哪些", [])
+    assert result["ids"] == ["a1", "a0"]
+    assert result["message"] == "找到 2 项未交作业，其中 1 项已逾期未交。"
+
+
 def test_course_days_and_context(s):
     assert len({x["course"] for x in s.items.values()}) == 3
     r = route(s, "未来三天未提交的作业", [])

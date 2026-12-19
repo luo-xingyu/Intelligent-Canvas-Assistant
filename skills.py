@@ -212,7 +212,8 @@ def route(s, q, context, *, staged=False, forced=None):
     if op == "assignments" and re.search("已提交|已交", q) and not pending:
         rows = [x for x in rows if x.get("submitted")]
     if op == "assignments":
-        span = window(q, now(), days)
+        current = now()
+        span = window(q, current, days)
         rows = [
             x
             for x in rows
@@ -220,18 +221,26 @@ def route(s, q, context, *, staged=False, forced=None):
             and not (pending and x["submitted"])
             and (not span or x["due"] and span[0] <= date(x["due"]) < span[1])
         ]
+        def overdue(x):
+            return bool(not x["submitted"] and x["due"] and date(x["due"]) <= current)
+
         rows.sort(
             key=lambda x: (
                 bool(x["submitted"]),
-                not x["due"] or date(x["due"]) < now(),
-                x["due"] or "z",
+                overdue(x),
+                not x["due"],
+                date(x["due"]) if x["due"] else current,
             )
         )
+        late = sum(map(overdue, rows))
+        message = f"找到 {len(rows)} 项{'未交' if pending else ''}作业"
+        if late:
+            message += f"，其中 {late} 项已逾期未交"
         return dict(
             op=op,
             ids=[x["id"] for x in rows],
             steps=["requirements"] if needs_rules or "requirements" in steps else [],
-            message=f"找到 {len(rows)} 项{'未交' if pending else ''}作业，按临近截止、已逾期和已提交分组排序。",
+            message=message + "。",
         )
     elif op == "news":
         rows = [

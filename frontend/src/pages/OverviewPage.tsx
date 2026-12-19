@@ -37,6 +37,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
   pending.sort(
     (a, b) => Number(due(a) < now) - Number(due(b) < now) || due(a) - due(b),
   );
+  const onlyOverdue = pending.length > 0 && pending.every((x) => due(x) <= now);
   const weekEnd = shift(new Date(now), 7).setHours(0, 0, 0, 0);
   const upcoming = pending.filter((x) => due(x) >= now && due(x) < weekEnd);
   const news = items
@@ -188,11 +189,14 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
           <div className="stack">
             <section className="sheet">
               <h2>
-                下一步要做
+                {onlyOverdue ? "已逾期未交" : "下一步要做"}
                 <Link to="/assignments">
                   全部作业 <ArrowRight />
                 </Link>
               </h2>
+              {onlyOverdue && (
+                <small>能否补交请查看 Canvas 原文或联系老师。</small>
+              )}
               {pending.slice(0, 6).map((x) => (
                 <div key={x.id} className="resource">
                   <span

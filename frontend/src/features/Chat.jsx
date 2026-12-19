@@ -1,3 +1,4 @@
+import { Due, date } from "../pages/shared";
 import { resourceLabel } from "./resourceLabel";
 import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { Button, Input, Select, Spin, Tag } from "antd";
@@ -84,9 +85,14 @@ function Message({ row: r }) {
               {i + 1}. {x.course} · {x.name}
             </strong>
             <p>
-              {x.kind === "a"
-                ? fmt(x.due) + (x.submitted ? " 已提交" : " 未提交")
-                : x.body}
+              {x.kind === "a" ? (
+                <>
+                  <Due x={x} /> {date(x.due)}
+                  {x.due ? " 截止" : ""}
+                </>
+              ) : (
+                x.body
+              )}
             </p>
             <Button onClick={() => jump(id)}>
               {x.kind === "f" ? "预览" : "查看原文"}
