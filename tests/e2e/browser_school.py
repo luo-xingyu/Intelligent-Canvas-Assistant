@@ -15,7 +15,33 @@ with sync_playwright() as p:
         if d["op"] == "list":
             folder = d.get("folder")
             name = "软件工程 · 第 3 讲" if d["site"] == "video" else "课程资料"
-            route.fulfill(json=dict(rows=[dict(id="12", name=name, folder=not folder)]))
+            rows = [dict(id="12", name=name, folder=not folder)]
+            if d["site"] == "pan" and not folder:
+                rows.extend(
+                    [
+                        dict(
+                            id="实验报告.pdf",
+                            name="实验报告.pdf",
+                            folder=False,
+                            size=1572864,
+                        ),
+                        dict(
+                            id="考试安排.xlsx",
+                            name="考试安排.xlsx",
+                            folder=False,
+                            size=2048,
+                        ),
+                        dict(id="课堂笔记", name="课堂笔记", folder=True),
+                        dict(
+                            id="课程展示.pptx",
+                            name="课程展示.pptx",
+                            folder=False,
+                            size=8388608,
+                        ),
+                        dict(id="代码.zip", name="代码.zip", folder=False, size=0),
+                    ]
+                )
+            route.fulfill(json=dict(rows=rows))
         else:
             route.fulfill(json=dict(status="已连接", jobs=[]))
 
@@ -31,9 +57,33 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.get_by_text("交大云盘", exact=True).first.click()
     page.click("text=浏览目录")
+    page.wait_for_selector(".cloudBrowser")
+    assert page.locator(".cloudName").first.inner_text() == "课程资料"
+    assert page.get_by_text("1.5 MB").is_visible()
+    assert page.get_by_text("0 B", exact=True).is_visible()
+    page.get_by_placeholder("搜索当前目录").fill("PDF")
+    assert page.locator(".cloudName").count() == 1
+    page.get_by_label("路径 实验报告.pdf").click()
+    page.get_by_text("/实验报告.pdf").wait_for()
+    page.get_by_placeholder("搜索当前目录").fill("不存在")
+    page.get_by_text("清空搜索").click()
+    page.locator(".cloudTools .ant-select").click()
+    page.get_by_text("大小降序", exact=True).click()
+    assert page.locator(".cloudName").nth(2).inner_text() == "课程展示.pptx"
+    page.get_by_role("button", name="刷新目录").click()
+    page.wait_for_selector(".cloudBrowser")
     page.click("[data-dir]")
     page.wait_for_selector("#schoolBack")
-    assert seen[-1]["folder"] == "12"
+    assert any(x.get("folder") == "12" and x["op"] == "list" for x in seen)
     page.click("#schoolBack")
     page.wait_for_selector("[data-dir]")
+    page.keyboard.press("Escape")
+    page.locator("#panFiles").get_by_text("上传到交大云盘").first.click()
+    page.get_by_text("选择云盘目录").click()
+    page.wait_for_selector(".cloudPending")
+    page.locator("[data-dir]").first.click()
+    page.wait_for_selector("#schoolBack")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.get_by_text("上传到当前目录").click()
+    assert not any(d["op"] == "upload" for d in seen)
     b.close()

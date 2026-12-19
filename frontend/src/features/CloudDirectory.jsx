@@ -1,0 +1,579 @@
+import { pan, Thumb, CloudPreview } from "./CampusPreview";
+import { read, write, items } from "./workspace";
+import { request } from "../api/client";
+import { useRef, useEffect, useState } from "react";
+import {
+  Button,
+  Checkbox,
+  Alert,
+  Progress,
+  Input,
+  Empty,
+  Popconfirm,
+  Select,
+  Tooltip,
+} from "antd";
+import {
+  ArrowUp,
+  ChevronRight,
+  Folder,
+  RefreshCw,
+  Search,
+  Cloud,
+  Upload,
+  Info,
+  LayoutGrid,
+  List,
+  FolderPlus,
+  Download,
+  Link2,
+} from "lucide-react";
+import FileTypeIcon from "../components/common/FileTypeIcon";
+import "./cloud.css";
+
+export function bytes(size) {
+  if (size == null || size === "" || !Number.isFinite(Number(size))) return "—";
+  let n = Number(size),
+    unit = 0;
+  while (n >= 1024 && unit < 4) {
+    n /= 1024;
+    unit++;
+  }
+  return (
+    n.toLocaleString("zh-CN", { maximumFractionDigits: unit ? 1 : 0 }) +
+    " " +
+    ["B", "KB", "MB", "GB", "TB"][unit]
+  );
+}
+const compare = new Intl.Collator("zh-CN", {
+  numeric: true,
+  sensitivity: "base",
+});
+function type(row) {
+  if (row.folder) return "文件夹";
+  return row.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toUpperCase() || "文件";
+}
+export default function CloudDirectory({
+  rows,
+  update,
+  folder,
+  go,
+  logout,
+  uploadName,
+  space,
+  courseKey,
+  busy,
+  save,
+}) {
+  const [query, search] = useState(""),
+    [order, sort] = useState("name"),
+    [detail, select] = useState(null);
+  const [grid, layout] = useState(() => read("cloud.grid", false)),
+    [chosen, choose] = useState([]),
+    [preview, open] = useState(),
+    [creating, create] = useState(false),
+    [name, rename] = useState(""),
+    [result, report] = useState(""),
+    [error, fail] = useState(""),
+    [working, run] = useState(false),
+    [capacity, quota] = useState(),
+    [course, pick] = useState(courseKey),
+    [links, bind] = useState(() => read(space + ".bindings", {}));
+  const input = useRef(null);
+  const courses = new Map(
+    Object.values(items)
+      .filter((x) => x.kind === "f" && x.course)
+      .map((x) => [String(x.cid || x.course), x.course]),
+  );
+  const recent = read(space + ".recent", []);
+  busy = busy || working;
+  useEffect(() => {
+    const c = new AbortController();
+    pan("capacity", {}, c.signal)
+      .then(quota)
+      .catch(() => {});
+    return () => c.abort();
+  }, []);
+  function link() {
+    const next = { ...links };
+    if (next[course] === folder) delete next[course];
+    else next[course] = folder;
+    write(space + ".bindings", next);
+    bind(next);
+    report(
+      next[course] === folder ? "已将当前目录设为课程上传位置" : "已解除绑定",
+    );
+  }
+  async function mkdir() {
+    run(true);
+    fail("");
+    try {
+      const r = await pan("mkdir", { name, folder, confirm: true });
+      go(r.path);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      run(false);
+    }
+  }
+  async function transfer(files, upload = false) {
+    if (!files.length || busy) return;
+    if (
+      upload &&
+      !confirm(
+        "上传 " +
+          files.length +
+          " 个文件到个人空间 /" +
+          folder +
+          "？同名文件会自动重命名。",
+      )
+    )
+      return;
+    run(true);
+    fail("");
+    const failed = [];
+    let dest = "";
+    for (const [i, file] of files.entries()) {
+      report(
+        (upload ? "上传" : "下载") +
+          "中 " +
+          (i + 1) +
+          "/" +
+          files.length +
+          " · " +
+          file.name,
+      );
+      try {
+        if (upload) {
+          if (file.size > 2 * 1024 ** 3)
+            throw Error("单个文件超过 2 GB，请使用官网上传");
+          const data = new FormData();
+          data.append("folder", folder);
+          data.append("confirm", "yes");
+          data.append("file", file);
+          await request("panUpload", data);
+        } else
+          dest = (await pan("download", { path: file.id, confirm: true }))
+            .folder;
+      } catch (e) {
+        failed.push(file.name + "：" + e.message);
+      }
+    }
+    run(false);
+    choose([]);
+    fail(failed.join("；"));
+    report(
+      (upload ? "已上传 " : "已下载 ") +
+        (files.length - failed.length) +
+        " 个文件" +
+        (dest ? " · " + dest : ""),
+    );
+    if (upload && failed.length < files.length) {
+      try {
+        const r = await pan("list", { folder });
+        update(r.rows);
+        quota(await pan("capacity"));
+      } catch {
+        fail("目录更新失败，请刷新");
+      }
+    }
+  }
+  const parts = folder ? folder.split("/") : [];
+  const visible = rows
+    .filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => {
+      if (a.folder !== b.folder) return a.folder ? -1 : 1;
+      if (!a.folder && order === "size" && a.size !== b.size)
+        return (b.size ?? -1) - (a.size ?? -1);
+      return (
+        (order === "type" && compare.compare(type(a), type(b))) ||
+        compare.compare(a.name, b.name) * (order === "desc" ? -1 : 1)
+      );
+    });
+  const files = visible.filter((r) => !r.folder);
+  const count = visible.filter((r) => r.folder).length;
+  return (
+    <section className="cloudBrowser">
+      <div className="row">
+        <div className="flow">
+          <Cloud color="var(--accent)" size={24} />
+          <h2>{uploadName ? "选择上传位置" : "交大云盘"}</h2>
+        </div>
+        <Popconfirm
+          title="断开交大云盘连接？"
+          description="下次浏览目录需要重新登录。"
+          onConfirm={logout}
+          okText="断开"
+          cancelText="取消"
+        >
+          <Button disabled={busy} type="text">
+            断开连接
+          </Button>
+        </Popconfirm>
+      </div>
+      {capacity?.used != null && (
+        <div className="capacity">
+          已用 {bytes(capacity.used)}
+          {capacity.total > 0 && (
+            <>
+              {" "}
+              / {bytes(capacity.total)} · 剩余{" "}
+              {bytes(Math.max(0, capacity.total - capacity.used))}
+              <Progress
+                showInfo={false}
+                percent={Math.min(100, (100 * capacity.used) / capacity.total)}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {uploadName && (
+        <div className="cloudPending">
+          <FileTypeIcon name={uploadName} />
+          <span>待上传：{uploadName}</span>
+        </div>
+      )}
+      <div className="cloudTools">
+        <Input
+          allowClear
+          prefix={<Search size={16} />}
+          placeholder="搜索当前目录"
+          value={query}
+          onChange={(e) => {
+            search(e.target.value);
+            choose([]);
+            select(null);
+          }}
+        />
+        <Select
+          aria-label="排序方式"
+          value={order}
+          onChange={sort}
+          options={["名称升序", "名称降序", "大小降序", "文件类型"].map(
+            (label, i) => ({
+              label,
+              value: ["name", "desc", "size", "type"][i],
+            }),
+          )}
+        />
+        <Tooltip title="刷新目录">
+          <Button
+            disabled={busy}
+            aria-label="刷新目录"
+            icon={<RefreshCw size={16} />}
+            onClick={() => go(folder)}
+          />
+        </Tooltip>
+      </div>
+      <div className="flow cloudActions">
+        {!uploadName && (
+          <>
+            <input
+              ref={input}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                transfer(Array.from(e.target.files), true);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              type="primary"
+              icon={<Upload size={16} />}
+              disabled={busy}
+              onClick={() => input.current.click()}
+            >
+              上传文件
+            </Button>
+          </>
+        )}
+        <Button
+          icon={<FolderPlus size={16} />}
+          disabled={busy}
+          onClick={() => create(!creating)}
+        >
+          新建文件夹
+        </Button>
+        <Select
+          placeholder="最近目录"
+          value={null}
+          disabled={busy || !recent.length}
+          style={{ width: 140 }}
+          onChange={go}
+          options={recent.map((p) => ({ label: p, value: p }))}
+        />
+        <Button
+          aria-label={grid ? "列表视图" : "网格视图"}
+          icon={grid ? <List size={16} /> : <LayoutGrid size={16} />}
+          onClick={() => {
+            write("cloud.grid", !grid);
+            layout(!grid);
+          }}
+        />
+      </div>
+      {creating && (
+        <div className="flow">
+          <Input
+            autoFocus
+            className="grow"
+            placeholder="文件夹名称"
+            value={name}
+            onChange={(e) => rename(e.target.value)}
+            onPressEnter={() => name.trim() && !busy && mkdir()}
+          />
+          <Button
+            type="primary"
+            disabled={!name.trim() || busy}
+            onClick={mkdir}
+          >
+            创建并进入
+          </Button>
+          <Button onClick={() => create(false)}>取消</Button>
+        </div>
+      )}
+      <nav className="cloudPath" aria-label="云盘路径">
+        {folder && (
+          <Button
+            size="small"
+            id="schoolBack"
+            disabled={busy}
+            aria-label="上一级"
+            icon={<ArrowUp size={15} />}
+            onClick={() => go(parts.slice(0, -1).join("/"))}
+          />
+        )}
+        {["个人空间", ...parts].map((part, i) => (
+          <span key={i}>
+            {i > 0 && <ChevronRight size={14} />}
+            {i === parts.length ? (
+              <strong>{part}</strong>
+            ) : (
+              <button
+                disabled={busy}
+                onClick={() => go(parts.slice(0, i).join("/"))}
+              >
+                {part}
+              </button>
+            )}
+          </span>
+        ))}
+      </nav>
+      <div className="flow bindCourse">
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="选择课程绑定当前目录"
+          style={{ width: 216 }}
+          value={course}
+          disabled={!!courseKey || busy}
+          onChange={pick}
+          options={[...courses].map(([value, label]) => ({ value, label }))}
+        />
+        {course && (
+          <>
+            <Button icon={<Link2 size={14} />} onClick={link} disabled={busy}>
+              {links[course] === folder
+                ? "解除绑定"
+                : links[course] != null
+                  ? "改绑到这里"
+                  : "绑定当前目录"}
+            </Button>
+            {links[course] != null && (
+              <Button
+                type="link"
+                disabled={busy}
+                onClick={() => go(links[course])}
+              >
+                默认：/{links[course] || "个人空间"}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {error && (
+        <Alert type="error" message={error} closable onClose={() => fail("")} />
+      )}
+      {result && (
+        <div role="status" className="cloudResult">
+          {result}
+        </div>
+      )}
+      {preview && (
+        <CloudPreview
+          row={preview}
+          close={() => open(null)}
+          download={(files) => {
+            open(null);
+            transfer(files);
+          }}
+          space={space}
+        />
+      )}
+      <div className={"cloudEntries" + (grid ? " cloudGrid" : "")}>
+        {!grid && (
+          <div className="cloudRow cloudHeader">
+            <span>名称</span>
+            <span>类型</span>
+            <span>大小</span>
+            <span>操作</span>
+          </div>
+        )}
+        {visible.map((r, i) => (
+          <div key={r.id} className="cloudItem">
+            <div
+              className={
+                "cloudRow" + (chosen.includes(r.id) ? " selected" : "")
+              }
+            >
+              <div className="cloudName">
+                {!r.folder && !uploadName && (
+                  <Checkbox
+                    aria-label={"选择 " + r.name}
+                    checked={chosen.includes(r.id)}
+                    onChange={(e) =>
+                      choose(
+                        e.target.checked
+                          ? [...chosen, r.id]
+                          : chosen.filter((v) => v !== r.id),
+                      )
+                    }
+                  />
+                )}
+                <button
+                  className="cloudOpen"
+                  title={r.name}
+                  data-dir={r.folder ? i : undefined}
+                  disabled={busy}
+                  onClick={() => (r.folder ? go(r.id) : open(r))}
+                >
+                  {r.folder ? (
+                    <Folder
+                      size={grid ? 46 : 22}
+                      color="var(--status-warning)"
+                      fill="currentColor"
+                      fillOpacity={0.24}
+                    />
+                  ) : grid ? (
+                    <Thumb row={r} />
+                  ) : (
+                    <FileTypeIcon name={r.name} />
+                  )}
+                  <span>{r.name}</span>
+                </button>
+              </div>
+              <span>{type(r)}</span>
+              <span>{r.folder ? "—" : bytes(r.size)}</span>
+              <div className="cloudOps">
+                {r.folder ? (
+                  <Button
+                    aria-label={"进入 " + r.name}
+                    type="text"
+                    disabled={busy}
+                    icon={<ChevronRight size={16} />}
+                    onClick={() => go(r.id)}
+                  />
+                ) : (
+                  <>
+                    <Tooltip title="文件路径">
+                      <Button
+                        type="text"
+                        aria-label={"路径 " + r.name}
+                        icon={<Info size={15} />}
+                        onClick={() => select(detail === r.id ? null : r.id)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="下载">
+                      <Button
+                        type="text"
+                        aria-label={"下载 " + r.name}
+                        disabled={busy}
+                        icon={<Download size={16} />}
+                        onClick={() => transfer([r])}
+                      />
+                    </Tooltip>
+                  </>
+                )}
+              </div>
+            </div>
+            {detail === r.id && (
+              <div className="cloudDetail">
+                <PathDetail path={"/" + r.id} />
+              </div>
+            )}
+          </div>
+        ))}
+        {!visible.length && (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              query ? "没有匹配的文件或文件夹" : "这个文件夹还没有内容"
+            }
+          >
+            {query && <Button onClick={() => search("")}>清空搜索</Button>}
+          </Empty>
+        )}
+      </div>
+      <footer className="row">
+        <span>
+          {count} 个文件夹 · {visible.length - count} 个文件
+        </span>
+        {!uploadName && files.length > 0 && (
+          <div className="flow">
+            <Checkbox
+              checked={!!chosen.length && chosen.length === files.length}
+              indeterminate={!!chosen.length && chosen.length < files.length}
+              onChange={(e) =>
+                choose(e.target.checked ? files.map((f) => f.id) : [])
+              }
+            >
+              全选文件
+            </Checkbox>
+            <Button
+              disabled={!chosen.length || busy}
+              onClick={() =>
+                transfer(files.filter((r) => chosen.includes(r.id)))
+              }
+            >
+              下载所选 ({chosen.length})
+            </Button>
+          </div>
+        )}
+        {uploadName && (
+          <Button
+            type="primary"
+            loading={busy}
+            icon={<Upload size={16} />}
+            onClick={save}
+          >
+            上传到当前目录
+          </Button>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+function PathDetail({ path }) {
+  const [result, update] = useState("复制路径");
+  return (
+    <>
+      <span>{path}</span>
+      <Button
+        size="small"
+        type="link"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(path);
+            update("已复制");
+          } catch {
+            update("请选中路径复制");
+          }
+        }}
+      >
+        {result}
+      </Button>
+    </>
+  );
+}

@@ -22,7 +22,7 @@ async function run() {
     await page.bringToFront();
     send("open");
     if (site === "probe" || site === "scan") return;
-    let finish;
+    let finish, personal, quota;
     const done = new Promise((resolve) => {
       finish = resolve;
     });
@@ -34,10 +34,24 @@ async function run() {
         if (
           site === "pan" &&
           u.origin === "https://pan.sjtu.edu.cn" &&
+          u.pathname === "/user/v1/space/1"
+        ) {
+          const usage = await response.json();
+          if (usage.hasPersonalSpace && Number(usage.capacity) > 0) {
+            quota = Number(usage.capacity);
+            if (personal) finish({ ...personal, quota });
+          }
+        } else if (
+          site === "pan" &&
+          u.origin === "https://pan.sjtu.edu.cn" &&
           u.pathname === "/user/v1/space/1/personal"
         ) {
           const info = await response.json();
-          if (info.libraryId && info.spaceId && info.accessToken) finish(info);
+          if (info.libraryId && info.spaceId && info.accessToken) {
+            personal = info;
+            if (quota) finish({ ...info, quota });
+            else setTimeout(() => finish(info), 2500).unref();
+          }
         } else if (site === "video" && response.url().startsWith(base)) {
           const token = await response.request().headerValue("jwt-token");
           if (token) finish(token);

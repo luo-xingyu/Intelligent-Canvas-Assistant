@@ -1,5 +1,9 @@
+import { PlayLesson, historyList, timeText } from "./CampusPreview";
+import { read, write } from "./workspace";
+import CloudDirectory, { bytes } from "./CloudDirectory";
+import FileTypeIcon from "../components/common/FileTypeIcon";
 import { Runtime } from "./Runtime";
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import { Button, Checkbox, Empty, Input, Select } from "antd";
 import { Video, Cloud, Folder } from "lucide-react";
 import {
@@ -12,6 +16,7 @@ import {
   items,
   modal,
   desktopMode,
+  useDialog,
   videoCourse,
   all,
 } from "./workspace";
@@ -88,6 +93,11 @@ function Recording({ cid, name }) {
   );
 }
 export function CampusContent({ video, data }) {
+  const [history, reload] = useState(historyList);
+  const dialog = useDialog((s) => s.kind);
+  useEffect(() => {
+    if (video && !dialog) reload(historyList());
+  }, [dialog, video]);
   const [course, filter] = useState(video ? videoCourse : ""),
     [q, search] = useState("");
   const courses = Object.entries(data.courses || {}).filter(
@@ -108,15 +118,15 @@ export function CampusContent({ video, data }) {
         </div>
         <p>
           {video
-            ? "按课次选择录像、课件 PDF 和字幕。首次观看需登录 jAccount。"
-            : "浏览交大云盘，选择目标文件夹，或在官方窗口上传电脑中的文件。"}
+            ? "按课次观看回放，或批量下载录像、课件和字幕。"
+            : "预览文件、批量传输，或为每门课绑定常用目录。"}
         </p>
         <div className="flow">
           <Button
             type="primary"
             onClick={() => modal("school", { site: video ? "video" : "pan" })}
           >
-            {video ? "选择课次批量下载" : "连接并浏览目录"}
+            {video ? "选择课次与下载" : "连接并浏览目录"}
           </Button>
           {video && <Button onClick={() => modal("jobs")}>下载进度</Button>}
           <Button
@@ -127,6 +137,25 @@ export function CampusContent({ video, data }) {
           </Button>
         </div>
       </section>
+      {video && !!history.length && (
+        <section className="sheet">
+          <h3>最近观看</h3>
+          {history.slice(0, 5).map((x) => (
+            <div className="row line" key={x.id}>
+              <div className="grow">
+                <strong>{x.name}</strong>
+                <small>
+                  {x.time
+                    ? timeText(x.time) + " / " + timeText(x.duration)
+                    : "已看完"}
+                </small>
+                <progress value={x.time || x.duration} max={x.duration} />
+              </div>
+              <PlayLesson lesson={x} onProgress={() => reload(historyList())} />
+            </div>
+          ))}
+        </section>
+      )}
       {video && (
         <section className="sheet">
           <div className="row">
@@ -167,13 +196,15 @@ export function CampusContent({ video, data }) {
           <div id={video ? "videos" : "panFiles"}>
             {files.map((f) => (
               <div key={f.id} className="line row">
-                <span>
-                  <strong>{f.name}</strong>
-                  <small>
-                    {f.course}{" "}
-                    {f.size ? (f.size / 1048576).toFixed(2) + " MB" : ""}
-                  </small>
-                </span>
+                <div className="campusSource">
+                  <FileTypeIcon name={f.name} />
+                  <span>
+                    <strong>{f.name}</strong>
+                    <small>
+                      {f.course} {f.size != null ? " · " + bytes(f.size) : ""}
+                    </small>
+                  </span>
+                </div>
                 <div className="flow">
                   <Button onClick={() => previewFile(f.id)}>
                     {video ? "播放" : "预览"}
@@ -195,6 +226,10 @@ export function CampusContent({ video, data }) {
 }
 export function School({ site, upload }) {
   const video = site === "video";
+  const file = items[upload];
+  const courseKey = file?.course ? String(file.cid || file.course) : undefined;
+  const initial = useRef(true);
+  const [space, scope] = useState("");
   const [folder, change] = useState(""),
     [label, title] = useState(""),
     [rows, set] = useState(),
@@ -232,8 +267,29 @@ export function School({ site, upload }) {
           retry(true);
           return;
         }
+        const key = "pan." + r.space;
+        if (!video) {
+          scope(key);
+          if (initial.current) {
+            initial.current = false;
+            const target = courseKey && read(key + ".bindings", {})[courseKey];
+            if (target) {
+              go(target);
+              return;
+            }
+          }
+        }
         msg("正在读取目录…");
         const result = await call("list", {}, c.signal);
+        if (c.signal.aborted) return;
+        if (!video && folder)
+          write(
+            key + ".recent",
+            [
+              folder,
+              ...read(key + ".recent").filter((x) => x !== folder),
+            ].slice(0, 8),
+          );
         set(result.rows);
         msg("");
       } catch (e) {
@@ -282,15 +338,42 @@ export function School({ site, upload }) {
         modal("school", { site });
         start({ name: "status" });
       }
+    } catch (e) {
+      tell(e.message);
     } finally {
       wait(false);
     }
   }
+  if (!video && rows)
+    return (
+      <CloudDirectory
+        rows={rows}
+        update={set}
+        space={space}
+        courseKey={courseKey}
+        folder={folder}
+        go={go}
+        logout={async () => {
+          try {
+            await call("logout");
+            go("");
+          } catch (e) {
+            tell(e.message);
+          }
+        }}
+        uploadName={upload ? items[upload]?.name || "已生成的压缩包" : null}
+        busy={busy}
+        save={save}
+      />
+    );
   return (
     <>
       <h2>{video ? "录播资料库" : "我的云盘"}</h2>
       {note && !repair && <p role="status">{note}</p>}
       {repair && <Runtime resume={() => start({ name: "login" })} />}
+      {!video && folder && login && (
+        <Button onClick={() => go("")}>返回个人空间</Button>
+      )}
       {login && !repair && (
         <Button onClick={() => start({ name: "login" })}>
           登录{video ? "录播空间" : "交大云盘"}
@@ -306,32 +389,13 @@ export function School({ site, upload }) {
               id="schoolBack"
               onClick={async () => {
                 if (!folder) await call("logout");
-                go(video ? "" : folder.split("/").slice(0, -1).join("/"));
+                go("");
               }}
             >
               {folder ? "上一级" : "断开连接"}
             </Button>
           </div>
-          {!video &&
-            folder &&
-            ["个人空间", ...folder.split("/")].map((p, i) => (
-              <Button
-                type="link"
-                key={i}
-                onClick={() => go(folder.split("/").slice(0, i).join("/"))}
-              >
-                {p}
-              </Button>
-            ))}
-          {upload && (
-            <p>
-              {items[upload]?.name}{" "}
-              <Button type="primary" loading={busy} onClick={save}>
-                上传到当前目录
-              </Button>
-            </p>
-          )}
-          {video && folder && (
+          {folder && (
             <>
               <p>录像包含全部机位，可能占用数 GB。</p>
               <div className="flow">
@@ -366,7 +430,7 @@ export function School({ site, upload }) {
             </>
           )}
           {rows.map((x, i) => (
-            <div key={x.id} className="line">
+            <div key={x.id} className="line lessonRow">
               {x.folder ? (
                 <Button
                   type="text"
@@ -376,21 +440,27 @@ export function School({ site, upload }) {
                 >
                   {x.name} ›
                 </Button>
-              ) : video ? (
-                <Checkbox
-                  checked={ids.includes(x.id)}
-                  onChange={(e) =>
-                    check(
-                      e.target.checked
-                        ? [...ids, x.id]
-                        : ids.filter((v) => v !== x.id),
-                    )
-                  }
-                >
-                  {x.name}
-                </Checkbox>
               ) : (
-                x.name
+                <div className="row">
+                  <Checkbox
+                    checked={ids.includes(x.id)}
+                    onChange={(e) =>
+                      check(
+                        e.target.checked
+                          ? [...ids, x.id]
+                          : ids.filter((v) => v !== x.id),
+                      )
+                    }
+                  >
+                    {x.name}
+                  </Checkbox>
+                  <PlayLesson
+                    lesson={{
+                      ...x,
+                      name: [label, x.name].filter(Boolean).join(" · "),
+                    }}
+                  />
+                </div>
               )}
             </div>
           ))}

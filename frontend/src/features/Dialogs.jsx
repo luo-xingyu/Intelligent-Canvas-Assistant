@@ -462,7 +462,12 @@ export function Dialogs() {
   useEffect(() => {
     if (!kind) return;
     const onKey = (e) => {
-      if (e.key === "Escape" && !e.defaultPrevented) closeBox();
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector("[data-campus-overlay]")
+      )
+        closeBox();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -471,7 +476,8 @@ export function Dialogs() {
     <Modal
       open
       data-testid="action-dialog"
-      width={kind === "tasks" ? 860 : 640}
+      centered={kind === "school"}
+      width={kind === "tasks" ? 860 : kind === "school" ? 960 : 640}
       footer={null}
       onCancel={closeBox}
     >

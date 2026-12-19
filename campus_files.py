@@ -1,0 +1,173 @@
+"""Cloud transfers and short-lived, session-bound handles for native media elements."""
+
+import mimetypes
+import re
+import secrets
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+from flask import Response, request, abort
+import requests
+import school
+from student import safe, root
+import reader
+
+handles = {}
+
+
+def valid(path):
+    if (
+        not isinstance(path, str)
+        or not path
+        or any(
+            p in ("", ".", "..") or "\\" in p or "\x00" in p for p in path.split("/")
+        )
+    ):
+        raise ValueError("无效的云盘路径")
+    return path
+
+
+def source(path):
+    r = requests.get(
+        school.cloud_url("file", valid(path)),
+        params={"access_token": school.auth("pan")["accessToken"], "download": "null"},
+        timeout=30,
+        allow_redirects=False,
+        stream=True,
+    )
+    with r:
+        url = r.headers.get("Location", "")
+        target = urlsplit(url)
+        if (
+            r.status_code not in (302, 307)
+            or target.scheme != "https"
+            or not (target.hostname or "").endswith(
+                (".sjtu.edu.cn", ".myqcloud.com", ".tencentcos.cn")
+            )
+        ):
+            raise ValueError("云盘文件不可用，请刷新目录或重新登录")
+        return url
+
+
+def remote(url, span=None):
+    headers = {"Range": span} if span else {}
+    r = requests.get(
+        url, headers=headers, stream=True, allow_redirects=False, timeout=45
+    )
+    if r.status_code not in (200, 206):
+        r.close()
+        raise ValueError("读取失败，请重新打开文件")
+    return r
+
+
+def ticket(site, path):
+    now = time.monotonic()
+    with school.guard:
+        for k in list(handles):
+            if handles[k][0] < now:
+                handles.pop(k)
+        key = secrets.token_urlsafe(24)
+        handles[key] = (now + 14400, site, school.auth(site), path)
+    return "/campus-media/" + key
+
+
+def media(key):
+    item = handles.get(key)
+    if (
+        not item
+        or item[0] < time.monotonic()
+        or school.sessions.get(item[1]) is not item[2]
+    ):
+        abort(403)
+    _, site, _, path = item
+    try:
+        url = source(path) if site == "pan" else path
+        span = request.headers.get("Range")
+        r = remote(url, span if span and re.fullmatch(r"bytes=\d*-\d*", span) else None)
+    except (ValueError, requests.RequestException):
+        abort(502)
+    mime = (
+        mimetypes.guess_type((path if site == "pan" else urlsplit(path).path))[0]
+        or "application/octet-stream"
+    )
+    if not re.fullmatch(
+        r"(image/(png|jpeg|gif|webp)|application/pdf|audio/(mpeg|mp4|wav|ogg)|video/(mp4|webm|quicktime|ogg))",
+        mime,
+    ):
+        mime = "application/octet-stream"
+    headers = {
+        k: r.headers[k]
+        for k in ("Content-Range", "Content-Length", "Accept-Ranges")
+        if k in r.headers
+    }
+    headers.update(
+        {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    )
+    response = Response(
+        r.iter_content(128 * 1024),
+        status=r.status_code,
+        headers=headers,
+        content_type=mime,
+    )
+    response.call_on_close(r.close)
+    return response
+
+
+def download(s, path):
+    base = root(s)
+    base.mkdir(parents=True, exist_ok=True)
+    name = safe(path.split("/")[-1])
+    with remote(source(path)) as r:
+        for i in range(1000):
+            target = base / (
+                name if not i else f"{Path(name).stem} ({i}){Path(name).suffix}"
+            )
+            try:
+                f = target.open("xb")
+            except FileExistsError:
+                continue
+            try:
+                with f:
+                    for block in r.iter_content(1024 * 256):
+                        f.write(block)
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
+            return dict(name=target.name, folder=str(base))
+    raise ValueError("存在过多同名文件")
+
+
+def handle(s, d):
+    op = d["op"]
+    folder = d.get("folder", "")
+    if folder:
+        valid(folder)
+    if op == "mkdir" and d.get("confirm") is True:
+        name = d["name"].strip()
+        if not name or name in (".", "..") or safe(name) != name:
+            raise ValueError("请使用有效的文件夹名称，不能包含路径分隔符")
+        path = "/".join(filter(None, [folder, name]))
+        school.cloud_request("PUT", "directory", path, {}, json={})
+        return dict(path=path)
+    if op == "capacity":
+        used = int(school.cloud_request("GET", "space", "size", {})["size"])
+        return dict(used=used, total=school.auth("pan").get("quota"))
+    if op not in ("preview", "media", "download"):
+        raise ValueError("请确认操作")
+    path = valid(d["path"])
+    if op == "preview":
+        with remote(source(path)) as r:
+            data = bytearray()
+            for block in r.iter_content(256 * 1024):
+                data.extend(block)
+                if len(data) > 40 * 1024 * 1024:
+                    raise ValueError("文档超过 40 MB，请下载查看")
+        try:
+            return reader.preview(path.split("/")[-1], bytes(data), d.get("member"))
+        except Exception:
+            raise ValueError("暂时不能预览此文件，请下载查看") from None
+    if op == "media":
+        return dict(url=ticket("pan", path))
+    if op == "download" and d.get("confirm") is True:
+        return download(s, path)
+    raise ValueError("请确认操作")
