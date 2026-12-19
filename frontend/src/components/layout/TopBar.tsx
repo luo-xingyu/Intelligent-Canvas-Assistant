@@ -1,7 +1,8 @@
 import { sync, dock } from "../../features/workspace";
-import { Bell, Search, Sparkles, GraduationCap, RefreshCw } from "lucide-react";
-import { Badge, Tooltip } from "antd";
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Bell, Search, Sparkles, GraduationCap, RefreshCw, UserRound } from "lucide-react";
+import { Badge, Button, Popover, Tooltip } from "antd";
+import { Link, useNavigate } from "react-router-dom";
 import { set, useAppStore } from "../../stores/useAppStore";
 import { titles } from "../../bridge";
 import { date } from "../../pages/shared";
@@ -9,6 +10,11 @@ import { useUnread } from "../overlays/NotificationDrawer";
 export default function TopBar() {
   const { ready, course, tab, snapshot, syncing } = useAppStore(),
     { count, read } = useUnread();
+  const navigate = useNavigate();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const account = snapshot?.live
+    ? snapshot.accountName || "账号名称不可用"
+    : snapshot ? "演示课程" : "未连接";
   return (
     <div className="top">
       <div>
@@ -73,6 +79,36 @@ export default function TopBar() {
           <Sparkles />
           <span>问 AI</span>
         </button>
+        <Popover
+          placement="bottomRight"
+          trigger={["hover", "click"]}
+          open={accountOpen}
+          onOpenChange={setAccountOpen}
+          mouseLeaveDelay={0.2}
+          content={
+            <div data-testid="account-popover">
+              <p>当前账号：{account}</p>
+              <Button
+                size="small"
+                onClick={() => {
+                  setAccountOpen(false);
+                  navigate("/settings?section=canvas");
+                }}
+              >
+                切换账号
+              </Button>
+            </div>
+          }
+        >
+          <button
+            type="button"
+            aria-label="Canvas账号"
+            aria-expanded={accountOpen}
+            data-testid="switch-account"
+          >
+            <UserRound />
+          </button>
+        </Popover>
       </div>
     </div>
   );

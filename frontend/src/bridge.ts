@@ -44,7 +44,7 @@ export const titles = [
   "设置",
 ];
 export function route(path: string) {
-  const clean = path.replace(/^\//, "");
+  const clean = path.split("?")[0].replace(/^\//, "");
   if (clean.startsWith("courses/")) return 7;
   const n = paths.indexOf(clean);
   return n < 0 ? 6 : n;
@@ -96,7 +96,7 @@ export function start(navigate: (path: string) => void) {
         paths[tab] +
         (tab === 7 && course ? "/" + encodeURIComponent(course) : "");
       if (
-        location.hash !== "#" + next &&
+        location.hash.split("?")[0] !== "#" + next &&
         (tab !== state.tab || course !== state.course)
       )
         navigate(next);

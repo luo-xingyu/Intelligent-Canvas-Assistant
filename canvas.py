@@ -131,11 +131,11 @@ class Canvas:
             ):
                 yield from rows
 
-    def optional(self, path, **params):
+    def optional(self, path, *, unavailable=(403, 404), **params):
         try:
             return list(self.all(path, **params))
         except requests.HTTPError as e:
-            if e.response.status_code not in (403, 404):
+            if e.response is None or e.response.status_code not in unavailable:
                 raise
             return []
 
@@ -249,14 +249,16 @@ class Canvas:
             f["id"]: f.get("full_name", "").partition("/")[2]
             for f in self.optional(base + "folders")
         }
-        files = list(self.all(base + "files"))
+        # Canvas can deny the course file listing while assignments and
+        # announcements remain readable with the same token.
+        files = self.optional(base + "files", unavailable=(401, 403, 404))
         for fid in sorted(linked - {str(f["id"]) for f in files}):
             try:
                 extra = self.call("files/" + fid).json()
                 if extra.get("url") and not extra.get("locked_for_user"):
                     files.append(extra)
             except requests.HTTPError as exc:
-                if exc.response.status_code not in (403, 404):
+                if exc.response is None or exc.response.status_code not in (401, 403, 404):
                     raise
         for f in files:
             name = f["display_name"].replace("/", "_").replace(chr(92), "_")

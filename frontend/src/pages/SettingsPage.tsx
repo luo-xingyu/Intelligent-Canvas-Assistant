@@ -1,7 +1,7 @@
 import { Runtime } from "../features/Runtime";
 import { privacy, checkRelease } from "../features/workspace";
 import { ServiceForm } from "../features/SettingsForms";
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ColorPicker, Segmented, Switch, Button } from "antd";
 import { Check, ChevronRight, BookOpen, Clock3 } from "lucide-react";
 import { presets } from "../theme/presets";
@@ -12,18 +12,20 @@ import {
 } from "../stores/useThemeStore";
 import { set } from "../stores/useAppStore";
 import type { Snapshot } from "../types/canvas";
-export default function SettingsPage({ data }: { data: Snapshot }) {
+export default function SettingsPage({ data }: { data?: Snapshot | null }) {
   const a = useThemeStore();
-  const [section, open] = useState("appearance");
+  const [params, setParams] = useSearchParams();
   const names: Record<string, string> = {
     appearance: "外观与主题",
-    canvas: "Canvas 账号",
+    canvas: "Canvas账号",
     ai: "AI 模型",
     codex: "外部助手与 MCP",
     storage: "存储与云盘同步",
     sync: "同步与提醒",
     about: "关于与更新",
   };
+  const requested = params.get("section") ?? "appearance";
+  const section = Object.hasOwn(names, requested) ? requested : "appearance";
   return (
     <div className="settingsGrid">
       <div className="sheet settingsNav">
@@ -32,7 +34,7 @@ export default function SettingsPage({ data }: { data: Snapshot }) {
             key={k}
             aria-pressed={section === k}
             data-testid={"settings-" + k}
-            onClick={() => open(k)}
+            onClick={() => setParams(k === "appearance" ? {} : { section: k })}
           >
             {label}
             <ChevronRight />
@@ -166,7 +168,7 @@ export default function SettingsPage({ data }: { data: Snapshot }) {
               </Button>
             </div>
             <div className="preference">
-              知课 {data.version}
+              知课 {data?.version}
               <Button data-testid="update" onClick={() => checkRelease(true)}>
                 检查更新
               </Button>
@@ -184,7 +186,7 @@ export default function SettingsPage({ data }: { data: Snapshot }) {
         ) : (
           <>
             {section === "ai" && (
-              <p>当前检索模式：{data.rag ? "本地向量检索" : "基础检索"}</p>
+              <p>当前检索模式：{data?.rag ? "本地向量检索" : "基础检索"}</p>
             )}
             <ServiceForm key={section} section={section} />
           </>

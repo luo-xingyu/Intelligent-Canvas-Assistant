@@ -77,10 +77,12 @@ function Connection({ config: c, section, refresh }) {
     [busy, wait] = useState(false),
     [message, status] = useState("");
   const ref = useRef();
-  async function send(test) {
+  async function send(test, reset = false) {
     const form = ref.current;
-    if (!form.reportValidity()) return;
-    const body = Object.fromEntries(new FormData(form));
+    if (!reset && !form.reportValidity()) return;
+    const body = reset
+      ? { CANVAS_URL: c.CANVAS_URL, MODE: "demo", clear: true }
+      : Object.fromEntries(new FormData(form));
     wait(true);
     status(test ? "正在测试连接…" : "正在保存…");
     try {
@@ -111,6 +113,7 @@ function Connection({ config: c, section, refresh }) {
       }}
     >
       <h2>{canvas ? "Canvas 账号" : "AI 模型"}</h2>
+      {canvas && <p>粘贴新账号的令牌，验证通过后才会替换当前账号。</p>}
       <fieldset disabled={busy}>
         {canvas ? (
           <>
@@ -193,14 +196,13 @@ function Connection({ config: c, section, refresh }) {
             }}
           />
         </label>
-        {stored && (
+        {!canvas && stored && (
           <Checkbox
             name="clear"
             checked={clear}
             onChange={(e) => erase(e.target.checked)}
           >
-            删除已保存的
-            {canvas ? "令牌（请先切换至演示课程）" : "密钥，改用本地规则"}
+            删除已保存的密钥，改用本地规则
           </Checkbox>
         )}
         {canvas ? (
@@ -224,6 +226,18 @@ function Connection({ config: c, section, refresh }) {
           {message}
         </div>
         <div className="flow">
+          {canvas && stored && (
+            <Button
+              danger
+              disabled={busy}
+              onClick={() => {
+                if (confirm("清除已保存的 Canvas 令牌并返回演示课程？"))
+                  send(false, true);
+              }}
+            >
+              清除 Canvas 令牌
+            </Button>
+          )}
           <Button id="probe" disabled={busy} onClick={() => send(true)}>
             测试连接
           </Button>

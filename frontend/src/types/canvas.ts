@@ -45,6 +45,7 @@ export type Snapshot = {
   model: string;
   version: string;
   profile: string;
+  accountName?: string;
   synced: string;
   desktop?: { enabled: boolean };
   todos: Record<string, Todo>;

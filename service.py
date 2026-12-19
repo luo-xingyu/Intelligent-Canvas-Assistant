@@ -85,13 +85,15 @@ def demo(start, updated):
 class Service:
     def __init__(self, path=None, client=None):
         self.client = client or (Canvas() if os.getenv("MODE") == "live" else None)
+        profile = self.client.call("users/self/profile").json() if self.client and path is None else {}
+        self.account_name = str(profile.get("name") or profile.get("id") or "")
         self.root = Path(
             path
             or (
                 "data/live-"
                 + re.sub(r"[^A-Za-z0-9.-]", "_", self.client.base)
                 + "-"
-                + str(self.client.call("users/self/profile").json()["id"])
+                + str(profile["id"])
                 if self.client
                 else "data/demo"
             )
@@ -371,6 +373,7 @@ class Service:
             synced=self.s.get("synced"),
             desktop=self.s.get("desktop"),
             profile=self.root.name,
+            accountName=self.account_name,
             rag=retrieval.enabled("embedding"),
             live=bool(self.client),
             canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",

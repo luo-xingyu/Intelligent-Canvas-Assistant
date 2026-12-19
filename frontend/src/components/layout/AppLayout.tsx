@@ -13,12 +13,14 @@ import TopBar from "./TopBar";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { useAppStore } from "../../stores/useAppStore";
 import { Skeleton } from "antd";
+import { useLocation } from "react-router-dom";
 import OverviewPage from "../../pages/OverviewPage";
 import CoursesPage from "../../pages/CoursesPage";
 import SettingsPage from "../../pages/SettingsPage";
 export default function AppLayout() {
   const notice = useNotice((s) => s.text);
   const { snapshot, tab, course, failed, ready } = useAppStore();
+  const settings = useLocation().pathname === "/settings";
   return (
     <div className={useThemeStore((s) => s.collapsed) ? "shell slim" : "shell"}>
       <Sidebar />
@@ -33,7 +35,7 @@ export default function AppLayout() {
           {!ready && !failed && <Skeleton active />}
           {snapshot && tab === 6 && <OverviewPage data={snapshot} />}
           {snapshot && tab === 7 && !course && <CoursesPage />}
-          {snapshot && tab === 11 && <SettingsPage data={snapshot} />}
+          {settings && <SettingsPage data={snapshot} />}
           {snapshot && tab === 0 && <AssignmentsPage />}
           {snapshot && tab === 2 && <FilesPage />}
           {snapshot && tab === 7 && course && <CourseDetailPage key={course} />}
@@ -45,7 +47,7 @@ export default function AppLayout() {
           <Dialogs />
           {snapshot && tab === 1 && <Updates />}
           {snapshot && tab === 9 && <Grades />}
-          {failed && (
+          {failed && !settings && (
             <div className="sheet">
               无法读取课程{" "}
               <button onClick={() => connections()}>检查 Canvas 设置</button>{" "}
