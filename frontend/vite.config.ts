@@ -4,7 +4,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "^/(api|file|zip|export|sample|health|static)(/|$)":
+      "^/(api|file|zip|export|sample|health|static|campus-media)(/|$)":
         "http://127.0.0.1:5178",
     },
   },

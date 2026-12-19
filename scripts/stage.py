@@ -5,7 +5,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-MODULES = """app canvas school runtime_manager downloads updater codex_bridge connections connector
+MODULES = """app canvas campus_files school runtime_manager downloads updater codex_bridge connections connector
 desktop documents filters guidance intelligence reader student retrieval service skills workflows""".split()
 
 

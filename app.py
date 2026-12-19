@@ -1,4 +1,12 @@
-from flask import Response, Flask, request, jsonify, send_file, abort, send_from_directory
+from flask import (
+    Response,
+    Flask,
+    request,
+    jsonify,
+    send_file,
+    abort,
+    send_from_directory,
+)
 from io import BytesIO
 from threading import RLock
 from copy import copy
@@ -86,6 +94,13 @@ def dashboard(state):
         error=state.get("desktopError", ""),
         snooze=state.get("snooze", ""),
     )
+
+
+@app.get("/campus-media/<key>")
+def campus_media(key):
+    import campus_files
+
+    return campus_files.media(key)
 
 
 @app.get("/health")
@@ -193,7 +208,20 @@ def api(action):
             return jsonify(student.grade_groups(s, str(d["cid"])))
         if action == "runtime":
             import runtime_manager
+
             return jsonify(runtime_manager.handle(d))
+        if action == "panUpload":
+            import school
+
+            request.max_content_length = 2 * 1024**3 + 1024**2
+            file = request.files["file"]
+            if request.form.get("confirm") != "yes" or not file.filename:
+                raise ValueError("请确认上传")
+            return jsonify(
+                school.upload_stream(
+                    request.form.get("folder", ""), file.filename, file.stream
+                )
+            )
         if action == "school":
             import school
 
@@ -253,7 +281,9 @@ def api(action):
                 )
             return jsonify(codex_bridge.manage(d))
         if action == "release":
-            return jsonify(currentVersion=student.VERSION, **student.releases(d.get("install")))
+            return jsonify(
+                currentVersion=student.VERSION, **student.releases(d.get("install"))
+            )
         if s and action in (
             "queue",
             "storage",

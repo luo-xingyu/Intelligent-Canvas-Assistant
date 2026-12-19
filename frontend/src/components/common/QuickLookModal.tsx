@@ -22,7 +22,7 @@ export function preview(ids: string[], id: string, page = 1) {
   useLook.setState({ ids, id, page });
 }
 type Entry = [number, string];
-function Media({ id, url }: { id: string; url: string }) {
+export function Media({ id, url }: { id: string; url: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [notes, update] = useState<Entry[]>(read(id + ".notes")),
     [subs, load] = useState<Entry[]>(read(id + ".subs")),
@@ -177,7 +177,8 @@ function Paper({ html }: { html: string }) {
     />
   );
 }
-function Reader({
+export function Reader({
+  cloud = false,
   id,
   page,
   name,
@@ -185,6 +186,7 @@ function Reader({
   id: string;
   page: number;
   name: string;
+  cloud?: boolean;
 }) {
   const [member, choose] = useState<string>(),
     [index, turn] = useState(page - 1),
@@ -194,7 +196,14 @@ function Reader({
     const c = new AbortController();
     fail("");
     set(undefined);
-    api("read", { id, member }, c.signal)
+    const response = cloud
+      ? (api(
+          "school",
+          { site: "pan", op: "preview", path: id, member },
+          c.signal,
+        ) as Promise<Awaited<ReturnType<typeof api<"read">>>>)
+      : api("read", { id, member }, c.signal);
+    response
       .then((r) => {
         turn((i) => Math.max(0, Math.min(i, (r.parts?.length || 1) - 1)));
         set(r);
@@ -203,7 +212,7 @@ function Reader({
         if (!c.signal.aborted) fail(e.message);
       });
     return () => c.abort();
-  }, [id, member]);
+  }, [id, member, cloud]);
   const parts = result?.parts || [];
   return (
     <>
@@ -261,7 +270,7 @@ function Reader({
     </>
   );
 }
-function Photo({ url }: { url: string }) {
+export function Photo({ url }: { url: string }) {
   const [angle, rotate] = useState(0),
     [zoom, scale] = useState(100);
   return (

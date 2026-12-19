@@ -121,7 +121,11 @@ def windows_login(site):
             BASE,
         ]
         with windows_process(
-            subprocess.Popen, cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf8"
+            subprocess.Popen,
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf8",
         ) as child:
             for line in child.stdout:
                 value = json.loads(line)
@@ -147,13 +151,24 @@ def windows_login(site):
     return opened
 
 
+def clear_session(site):
+    import campus_files
+
+    with guard:
+        sessions.pop(site, None)
+        states.pop(site, None)
+        for key, handle in list(campus_files.handles.items()):
+            if handle[1] == site:
+                campus_files.handles.pop(key)
+
+
 def sign_in(site):
     if site not in LOGIN:
         raise ValueError("未知站点")
     with guard:
         if states.get(site) in PENDING:
             return
-        sessions.pop(site, None)
+        clear_session(site)
         states[site] = OPENING
     threading.Thread(target=interactive, args=(site,), daemon=True).start()
 
@@ -168,11 +183,24 @@ def interactive(site):
             browser = launch(pw)
             context = browser.new_context()
             found = []
+            quota = []
 
             def observe(response):
                 if not response.ok:
                     return
                 u = urlsplit(response.url)
+                if (
+                    site == "pan"
+                    and u.scheme == "https"
+                    and u.netloc == "pan.sjtu.edu.cn"
+                    and u.path == "/user/v1/space/1"
+                ):
+                    usage = response.json()
+                    if (
+                        usage.get("hasPersonalSpace")
+                        and str(usage.get("capacity", "")).isdigit()
+                    ):
+                        quota.append(int(usage["capacity"]))
                 if (
                     site == "pan"
                     and u.scheme == "https"
@@ -197,6 +225,13 @@ def interactive(site):
             end = time.monotonic() + 420
             while context.pages and time.monotonic() < end and not found:
                 context.pages[-1].wait_for_timeout(350)
+            if site == "pan" and found:
+                for _ in range(10):
+                    if quota or not context.pages:
+                        break
+                    context.pages[-1].wait_for_timeout(250)
+                if quota:
+                    found[-1]["quota"] = quota[-1]
             browser.close()
             with guard:
                 if found:
@@ -407,12 +442,19 @@ def tracks(key):
 def upload(s, folder, file_id):
     f = s.get(file_id, "f")
     name = safe(f["name"])
-    path = (folder + "/" if folder else "") + name
-    content = s.file(file_id)
+    from io import BytesIO
+
+    return upload_stream(folder, name, BytesIO(s.file(file_id)))
+
+
+def upload_stream(folder, name, stream):
+    length = stream.seek(0, 2)
+    stream.seek(0)
+    path = (folder + "/" if folder else "") + safe(name)
     size = 4 * 1024 * 1024
-    if not content:
+    if not length:
         raise ValueError("空文件不能分片上传")
-    nums = list(range(1, (len(content) + size - 1) // size + 1))
+    nums = list(range(1, (length + size - 1) // size + 1))
     params = {"conflict_resolution_strategy": "rename"}
     ctx = cloud_request(
         "POST",
@@ -432,7 +474,7 @@ def upload(s, folder, file_id):
             "https://" + host + ctx["path"],
             params={"uploadId": ctx["uploadId"], "partNumber": n},
             headers=headers,
-            data=content[(n - 1) * size : n * size],
+            data=stream.read(size),
             allow_redirects=False,
             timeout=90,
         )
@@ -520,16 +562,27 @@ def handle(s, d):
         sign_in(site)
     if op in ("login", "status"):
         return dict(
-            status=states.get(site, "未连接"), repair=states.get(site) == REPAIR
+            status=states.get(site, "未连接"),
+            repair=states.get(site) == REPAIR,
+            space=sessions.get("pan", {}).get("spaceId") if site == "pan" else None,
         )
     if op == "logout":
         if states.get(site) in PENDING:
             raise ValueError("请先关闭登录窗口")
-        sessions.pop(site, None)
-        states.pop(site, None)
+        clear_session(site)
         return dict(ok=True)
     if op == "list":
         return dict(rows=listing(site, d.get("folder", "")))
+    if site == "pan" and op in ("preview", "media", "capacity", "mkdir", "download"):
+        import campus_files
+
+        return campus_files.handle(s, d)
+    if site == "video" and op == "watch" and str(d["id"]).isdigit():
+        import campus_files
+
+        return dict(
+            urls=[campus_files.ticket(site, url) for url in tracks(str(d["id"]))]
+        )
     if op == "upload" and site == "pan" and d.get("confirm") is True:
         return upload(s, d["folder"], d["id"])
     if site == "video":
