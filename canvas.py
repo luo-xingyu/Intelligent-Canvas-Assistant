@@ -212,6 +212,14 @@ class Canvas:
                 a["name"],
                 due=a.get("due_at"),
                 submitted=s.get("submitted_at"),
+                attempts=s.get("attempt"),
+                allowed=a.get("allowed_attempts"),
+                rubric=[dict(name=r.get("description", ""), points=r.get("points"),
+                             detail=clean(r.get("long_description") or ""))
+                        for r in a.get("rubric") or []],
+                submittedFiles=[{"name": f.get("display_name") or f.get("filename", ""),
+                                 "id": str(f["id"])} for f in s.get("attachments") or []
+                                if str(f.get("id")).isdigit()],
                 body=clean(a.get("description")),
                 rich=description(a.get("description"), self.base),
                 attachments=[f"f{cid}-{x}" for x in links],

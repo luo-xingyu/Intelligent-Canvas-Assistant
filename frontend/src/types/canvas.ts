@@ -41,6 +41,7 @@ export type Snapshot = {
   canSubmit: boolean;
   news: { id: string; at: string; name: string }[];
   rag?: boolean;
+  offline?: boolean;
   live: boolean;
   model: string;
   version: string;
@@ -57,6 +58,7 @@ export type Transfer = {
   key: string;
   status: string;
   bytes: number;
+  speed?: number;
   total: number;
   error?: string;
 };

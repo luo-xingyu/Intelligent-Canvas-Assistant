@@ -1,6 +1,10 @@
+import Organize from "./Organize";
+import { Dropdown } from "antd";
+import { Ellipsis, Star } from "lucide-react";
+import { ArchiveSettings, unbind } from "./Archive";
 import { pan, Thumb, CloudPreview } from "./CampusPreview";
 import { read, write, items } from "./workspace";
-import { request } from "../api/client";
+import { transferBatch } from "./CloudTransfers";
 import { useRef, useEffect, useState } from "react";
 import {
   Button,
@@ -55,6 +59,7 @@ function type(row) {
 }
 export default function CloudDirectory({
   rows,
+  initialId,
   update,
   folder,
   go,
@@ -62,15 +67,19 @@ export default function CloudDirectory({
   uploadName,
   space,
   courseKey,
+  courseName,
   busy,
   save,
 }) {
+  const [operation, organize] = useState();
   const [query, search] = useState(""),
     [order, sort] = useState("name"),
     [detail, select] = useState(null);
   const [grid, layout] = useState(() => read("cloud.grid", false)),
     [chosen, choose] = useState([]),
-    [preview, open] = useState(),
+    [preview, open] = useState(
+      () => initialId && rows.find((x) => x.id === initialId && !x.folder),
+    ),
     [creating, create] = useState(false),
     [name, rename] = useState(""),
     [result, report] = useState(""),
@@ -85,7 +94,9 @@ export default function CloudDirectory({
       .filter((x) => x.kind === "f" && x.course)
       .map((x) => [String(x.cid || x.course), x.course]),
   );
-  const recent = read(space + ".recent", []);
+  if (courseName && courseKey) courses.set(courseKey, courseName);
+  const [stars, favorite] = useState(() => read(space + ".stars", []));
+  const recent = [...new Set([...stars, ...read(space + ".recent", [])])];
   busy = busy || working;
   useEffect(() => {
     const c = new AbortController();
@@ -98,6 +109,7 @@ export default function CloudDirectory({
     const next = { ...links };
     if (next[course] === folder) delete next[course];
     else next[course] = folder;
+    unbind(space, course);
     write(space + ".bindings", next);
     bind(next);
     report(
@@ -118,6 +130,8 @@ export default function CloudDirectory({
   }
   async function transfer(files, upload = false) {
     if (!files.length || busy) return;
+    if (upload && files.some((f) => f.size > 2 * 1024 ** 3))
+      return fail("单个文件超过 2 GB，请使用官网上传");
     if (
       upload &&
       !confirm(
@@ -131,34 +145,10 @@ export default function CloudDirectory({
       return;
     run(true);
     fail("");
-    const failed = [];
-    let dest = "";
-    for (const [i, file] of files.entries()) {
-      report(
-        (upload ? "上传" : "下载") +
-          "中 " +
-          (i + 1) +
-          "/" +
-          files.length +
-          " · " +
-          file.name,
-      );
-      try {
-        if (upload) {
-          if (file.size > 2 * 1024 ** 3)
-            throw Error("单个文件超过 2 GB，请使用官网上传");
-          const data = new FormData();
-          data.append("folder", folder);
-          data.append("confirm", "yes");
-          data.append("file", file);
-          await request("panUpload", data);
-        } else
-          dest = (await pan("download", { path: file.id, confirm: true }))
-            .folder;
-      } catch (e) {
-        failed.push(file.name + "：" + e.message);
-      }
-    }
+    report(files.length + " 个任务已加入传输队列，可关闭窗口");
+    const results = await transferBatch(files, upload, space, folder);
+    const failed = results.filter((r) => r.error).map((r) => r.error);
+    const dest = results.find((r) => r.dest)?.dest;
     run(false);
     choose([]);
     fail(failed.join("；"));
@@ -193,7 +183,30 @@ export default function CloudDirectory({
   const files = visible.filter((r) => !r.folder);
   const count = visible.filter((r) => r.folder).length;
   return (
-    <section className="cloudBrowser">
+    <section
+      className="cloudBrowser"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!busy && !uploadName && !operation && !preview)
+          transfer(Array.from(e.dataTransfer.files), true);
+      }}
+    >
+      {operation && (
+        <Organize
+          {...operation}
+          folder={folder}
+          space={space}
+          close={(changed) => {
+            organize(null);
+            if (changed) go(folder);
+          }}
+          finish={(dir) => {
+            organize(null);
+            go(dir);
+          }}
+        />
+      )}
       <div className="row">
         <div className="flow">
           <Cloud color="var(--accent)" size={24} />
@@ -301,7 +314,10 @@ export default function CloudDirectory({
           disabled={busy || !recent.length}
           style={{ width: 140 }}
           onChange={go}
-          options={recent.map((p) => ({ label: p, value: p }))}
+          options={recent.map((p) => ({
+            label: (stars.includes(p) ? "★ " : "") + p,
+            value: p,
+          }))}
         />
         <Button
           aria-label={grid ? "列表视图" : "网格视图"}
@@ -333,6 +349,25 @@ export default function CloudDirectory({
         </div>
       )}
       <nav className="cloudPath" aria-label="云盘路径">
+        {folder && (
+          <Button
+            type="text"
+            aria-label={stars.includes(folder) ? "取消收藏目录" : "收藏目录"}
+            icon={
+              <Star
+                size={16}
+                fill={stars.includes(folder) ? "currentColor" : "none"}
+              />
+            }
+            onClick={() => {
+              const next = stars.includes(folder)
+                ? stars.filter((s) => s !== folder)
+                : [folder, ...stars];
+              write(space + ".stars", next);
+              favorite(next);
+            }}
+          />
+        )}
         {folder && (
           <Button
             size="small"
@@ -380,6 +415,14 @@ export default function CloudDirectory({
                   ? "改绑到这里"
                   : "绑定当前目录"}
             </Button>
+            {links[course] === folder && (
+              <ArchiveSettings
+                key={JSON.stringify([space, course, folder])}
+                space={space}
+                course={course}
+                folder={folder}
+              />
+            )}
             {links[course] != null && (
               <Button
                 type="link"
@@ -466,6 +509,26 @@ export default function CloudDirectory({
               <span>{type(r)}</span>
               <span>{r.folder ? "—" : bytes(r.size)}</span>
               <div className="cloudOps">
+                {!uploadName && (
+                  <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                      items: ["重命名", "移动", "复制"].map((key) => ({
+                        key,
+                        label: key,
+                      })),
+                      onClick: ({ key }) =>
+                        organize({ action: key, entries: [r] }),
+                    }}
+                  >
+                    <Button
+                      aria-label={"整理 " + r.name}
+                      type="text"
+                      disabled={busy}
+                      icon={<Ellipsis size={16} />}
+                    />
+                  </Dropdown>
+                )}
                 {r.folder ? (
                   <Button
                     aria-label={"进入 " + r.name}
@@ -519,6 +582,24 @@ export default function CloudDirectory({
         <span>
           {count} 个文件夹 · {visible.length - count} 个文件
         </span>
+        {!!chosen.length && (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: ["移动", "复制"].map((key) => ({
+                key,
+                label: key + "所选",
+              })),
+              onClick: ({ key }) =>
+                organize({
+                  action: key,
+                  entries: rows.filter((r) => chosen.includes(r.id)),
+                }),
+            }}
+          >
+            <Button disabled={busy}>整理所选</Button>
+          </Dropdown>
+        )}
         {!uploadName && files.length > 0 && (
           <div className="flow">
             <Checkbox

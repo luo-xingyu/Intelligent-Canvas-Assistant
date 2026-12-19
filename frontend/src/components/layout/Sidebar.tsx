@@ -1,3 +1,5 @@
+import { useActiveCloud } from "../../features/CloudTransfers";
+import { useActiveArchives } from "../../features/Archive";
 import { connections } from "../../features/workspace";
 import {
   LayoutDashboard,
@@ -32,9 +34,12 @@ const links = [
 export default function Sidebar() {
   const { tab, snapshot } = useAppStore(),
     { collapsed, mode } = useThemeStore();
-  const count = useTransferStore(
-    (s) => s.rows.filter((r) => ["等待", "传输中"].includes(r.status)).length,
-  );
+  const count =
+    useActiveCloud() +
+    useActiveArchives() +
+    useTransferStore(
+      (s) => s.rows.filter((r) => ["等待", "传输中"].includes(r.status)).length,
+    );
   const rows = useTransferStore((s) => s.rows);
   const total = rows.reduce((a, x) => a + (x.total || 0), 0);
   const bytes = rows.reduce((a, x) => a + (x.bytes || 0), 0);

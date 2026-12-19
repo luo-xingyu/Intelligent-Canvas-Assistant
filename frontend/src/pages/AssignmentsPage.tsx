@@ -1,3 +1,4 @@
+import { WorkContext, Drafts } from "../features/StudyUpdates";
 import {
   typeset,
   study,
@@ -237,6 +238,7 @@ export default function AssignmentsPage() {
               结合附件问 AI
             </Button>
           </div>
+          <WorkContext a={a} data={data} />
           <h3>作业说明</h3>
           <Description a={a} />
           <div className="flow">
@@ -284,6 +286,7 @@ export default function AssignmentsPage() {
             />
           )}
           <h3>草稿自查</h3>
+          <Drafts a={a} data={data} latest={result?.draft} />
           <Upload.Dragger
             id="upload"
             data-testid="draft-upload"

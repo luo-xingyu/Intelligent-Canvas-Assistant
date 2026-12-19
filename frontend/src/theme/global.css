@@ -1347,3 +1347,25 @@ kbd {
 #history .bubble[role="alert"] {
   border-inline-start: 3px solid var(--status-urgent);
 }
+
+.readingSplit {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(310px,30%,460px);
+  gap:16px;
+}
+.readingPane {
+  align-content:start;
+  margin-top:12px;
+  max-height:73vh;
+  overflow:auto;
+  overflow-wrap:anywhere;
+  padding:14px;
+  border:1px solid var(--border-subtle);
+  border-radius:10px;
+}
+.readingPane summary {cursor:pointer;color:var(--accent-text)}
+.readingPane blockquote {margin:0;padding:10px;background:var(--tint)}
+@media (max-width:840px) {
+  .readingSplit {grid-template-columns: minmax(0,1fr)}
+  .readingSplit #fileBody, .readingSplit #fileBody iframe {max-height:38vh}
+}

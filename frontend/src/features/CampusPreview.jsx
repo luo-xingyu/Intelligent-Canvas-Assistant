@@ -1,3 +1,4 @@
+import LectureTools from "./LectureTools";
 import { useState, useEffect, useRef } from "react";
 import { Modal, Button, Select, Spin, Alert } from "antd";
 import { PlayCircle } from "lucide-react";
@@ -111,7 +112,7 @@ export const timeText = (t) =>
     .map((x) => String(x).padStart(2, "0"))
     .join(":");
 export const historyList = () => read("lecture.history", []);
-export function PlayLesson({ lesson, onProgress }) {
+export function PlayLesson({ lesson, onProgress, startAt }) {
   const [open, show] = useState(false),
     [urls, set] = useState([]),
     [error, fail] = useState(""),
@@ -122,6 +123,8 @@ export function PlayLesson({ lesson, onProgress }) {
   });
   const past = historyList().find((x) => x.id === lesson.id);
   const position = useRef(past?.time || 0);
+  const player = useRef(null);
+  const [second, tick] = useState(0);
   function save(v) {
     if (!Number.isFinite(v.duration) || (v.currentTime < 1 && !v.ended)) return;
     position.current = v.ended ? 0 : v.currentTime;
@@ -137,8 +140,11 @@ export function PlayLesson({ lesson, onProgress }) {
       [record, ...historyList().filter((r) => r.id !== lesson.id)].slice(0, 30),
     );
   }
+  useEffect(() => {
+    if (startAt != null) void play();
+  }, []);
   async function play() {
-    position.current = past?.time || 0;
+    position.current = startAt ?? past?.time ?? 0;
     show(true);
     fail("");
     set([]);
@@ -156,9 +162,11 @@ export function PlayLesson({ lesson, onProgress }) {
   }
   return (
     <>
-      <Button icon={<PlayCircle size={16} />} onClick={play}>
-        {past?.time ? "继续 " + timeText(past.time) : past ? "重播" : "播放"}
-      </Button>
+      {startAt == null && (
+        <Button icon={<PlayCircle size={16} />} onClick={play}>
+          {past?.time ? "继续 " + timeText(past.time) : past ? "重播" : "播放"}
+        </Button>
+      )}
       {open && (
         <Modal
           open
@@ -192,15 +200,18 @@ export function PlayLesson({ lesson, onProgress }) {
               <>
                 <video
                   key={angle}
-                  style={{ width: "100%", maxHeight: "65vh" }}
+                  ref={player}
+                  style={{ width: "100%", maxHeight: "52vh" }}
                   controls
                   autoPlay
                   playsInline
                   src={urls[angle]}
                   onLoadedMetadata={(e) => {
+                    e.currentTarget.playbackRate = read("lecture.speed", 1);
                     e.currentTarget.currentTime = position.current;
                   }}
                   onTimeUpdate={(e) => {
+                    tick(Math.floor(e.currentTarget.currentTime));
                     if (
                       Math.floor(e.currentTarget.currentTime) !==
                       Math.floor(position.current)
@@ -210,6 +221,11 @@ export function PlayLesson({ lesson, onProgress }) {
                   onPause={(e) => save(e.currentTarget)}
                   onEnded={(e) => save(e.currentTarget)}
                   onError={() => fail("无法播放，请重新登录录播空间后重试。")}
+                />
+                <LectureTools
+                  lesson={lesson}
+                  player={player}
+                  position={second}
                 />
                 {urls.length > 1 && (
                   <Select

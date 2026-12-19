@@ -8,7 +8,7 @@ export const useTransferStore = create<{ rows: Transfer[]; open: boolean }>(
 let timer: number,
   seq = 0;
 export async function refresh(
-  op?: "pause" | "resume" | "cancel" | "retry" | "open",
+  op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear",
   key?: string,
 ) {
   clearTimeout(timer);

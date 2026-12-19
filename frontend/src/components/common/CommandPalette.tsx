@@ -1,5 +1,6 @@
+import { useSourceSearch } from "./SourceSearch";
 import { study, enterCourse, jump } from "../../features/workspace";
-import { Input, Modal, Empty } from "antd";
+import { Input, Modal, Empty, Checkbox } from "antd";
 import { useState } from "react";
 import { Search, ArrowRight } from "lucide-react";
 import { set, useAppStore } from "../../stores/useAppStore";
@@ -9,6 +10,12 @@ export default function CommandPalette() {
   const { palette, snapshot, names } = useAppStore(),
     [query, type] = useState(""),
     [index, focus] = useState(0);
+  const [cloud, include] = useState(false);
+  const { results, info } = useSourceSearch(
+    snapshot,
+    palette ? query.trim() : "",
+    cloud,
+  );
   if (!palette || !snapshot) return null;
   const list = [
     ...titles.map((label, i) => ({
@@ -35,9 +42,11 @@ export default function CommandPalette() {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
     )
-    .slice(0, 50);
+    .slice(0, 50)
+    .concat(results);
   const close = () => {
     set({ palette: false });
+    include(false);
     type("");
     focus(0);
   };
@@ -61,7 +70,7 @@ export default function CommandPalette() {
         data-testid="command-input"
         prefix={<Search />}
         value={query}
-        placeholder="搜索课程、作业、资料或页面"
+        placeholder="搜索课程、作业、已索引正文和视频笔记"
         onChange={(e) => {
           type(e.target.value);
           focus(0);
@@ -84,6 +93,14 @@ export default function CommandPalette() {
           }
         }}
       />
+      {query.trim() && (
+        <div className="flow">
+          <Checkbox checked={cloud} onChange={(e) => include(e.target.checked)}>
+            同时搜索课程云盘目录
+          </Checkbox>
+          <small>{info}</small>
+        </div>
+      )}
       <div className="results">
         {list.map((x, i) => (
           <button

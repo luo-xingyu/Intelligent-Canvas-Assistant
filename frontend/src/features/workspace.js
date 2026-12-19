@@ -613,6 +613,20 @@ function notifyUpdates(previous) {
     return;
   const before = new Set(previous.news.map((n) => n.id + "@" + n.at));
   const updates = data.news.filter((n) => !before.has(n.id + "@" + n.at));
+  const fresh = (data.courseUpdates || []).filter(
+    (n) => !(previous.courseUpdates || []).some((old) => old.at === n.at),
+  );
+  if (fresh.length) {
+    const n = fresh[0];
+    const alert = new Notification(n.name, {
+      body: n.summary,
+      tag: historyKey + ".updates",
+    });
+    alert.onclick = () => {
+      window.focus();
+      jump(n.id);
+    };
+  }
   if (updates.length)
     new Notification("知课 · 课程更新", {
       body: "有 " + updates.length + " 条公告或评分更新",
@@ -721,7 +735,7 @@ async function enqueue(ids, cloud = false) {
 function setDirectory(key, encoded) {
   // The desktop host reads the selected path back synchronously.
   const form = document.getElementById("storeForm");
-  if (form && ["local", "cloud"].includes(key))
+  if (form && ["local", "cloud", "vault"].includes(key))
     form.elements[key].value = new TextDecoder().decode(
       Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0)),
     );

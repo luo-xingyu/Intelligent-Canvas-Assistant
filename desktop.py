@@ -171,6 +171,7 @@ def configure(s, d, callback):
         s.s.pop("nextSync", None)
     s.s["desktop"] = pref
     if not old["enabled"]:
+        s.s["seenUpdates"] = [n["at"] for n in s.s.get("courseUpdates", [])]
         s.s["seenNews"] = [n["id"] + n["at"] for n in s.s["news"]]
         s.s.pop("nextSync", None)
     s.save()
@@ -245,8 +246,12 @@ def tick(s, callback):
         }
         updates = len(news - set(s.s.get("seenNews", [])))
         near = len(due - set(s.s.get("seenDue", [])))
-        if updates or near:
-            notify(f"{updates} 条课程更新，{near} 项作业即将截止。")
+        changes = s.s.get("courseUpdates", [])
+        fresh = [x for x in changes if x["at"] not in s.s.get("seenUpdates", [])]
+        if updates or near or fresh:
+            detail = (fresh[0]["name"][:36] + " · " + fresh[0]["summary"] + "。") if fresh else ""
+            notify(detail + f"{updates + len(fresh)} 条课程更新，{near} 项作业即将截止。")
+        s.s["seenUpdates"] = [x["at"] for x in changes]
         s.s.update(seenNews=list(news), seenDue=list(due), desktopError="")
     except Exception as exc:
         s.s["desktopError"] = "后台同步或通知失败：" + type(exc).__name__

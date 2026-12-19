@@ -29,6 +29,9 @@ DEFAULTS = {
 def public():
     return dict(
         **{k: os.getenv(k, v) for k, v in DEFAULTS.items()},
+        vaultAvailable=native_vault() is not None,
+        protectedCanvas=bool(os.getenv("CANVAS_TOKEN_VAULT")),
+        protectedAI=bool(os.getenv("API_KEY_VAULT")),
         hasToken=bool(os.getenv("CANVAS_TOKEN")),
         hasKey=bool(os.getenv("API_KEY")),
     )
@@ -117,7 +120,7 @@ def probe(v):
     raise ValueError("连接失败，请检查网络和服务地址")
 
 
-def save(values):
+def save(values, runtime=None):
     with TemporaryDirectory(dir=ENV.parent) as folder:
         tmp = Path(folder) / ".env"
         tmp.write_bytes(ENV.read_bytes() if ENV.exists() else b"")
@@ -127,3 +130,57 @@ def save(values):
         tmp.replace(ENV)
     with _model_lock:
         os.environ.update(values)
+        if runtime:
+            os.environ.update(runtime)
+
+
+def native_vault():
+    try:
+        if os.name == "nt":
+            from keyring.backends.Windows import WinVaultKeyring as Vault
+        else:
+            from keyring.backends.SecretService import Keyring as Vault
+        return Vault() if Vault.priority > 0 else None
+    except Exception:
+        return None
+
+
+def load_vault():
+    for field in ("CANVAS_TOKEN", "API_KEY"):
+        ref = os.getenv(field + "_VAULT")
+        if not ref or os.environ.get(field):
+            continue
+        try:
+            secret = native_vault().get_password("ZhiKe", ref)
+            if secret:
+                os.environ[field] = secret
+        except Exception:
+            continue  # Keep Settings available when the desktop keyring is locked.
+
+
+def save_connection(values, protected):
+    from uuid import uuid4
+
+    field = "CANVAS_TOKEN" if "CANVAS_TOKEN" in values else "API_KEY"
+    pointer = field + "_VAULT"
+    old = os.getenv(pointer, "")
+    if not protected and not old:
+        return save(values)
+    vault = native_vault()
+    if vault is None:
+        raise ValueError("系统凭据库不可用，请先解锁。设置未更改。")
+    secret = values[field]
+    new = uuid4().hex if protected and secret else ""
+    if new:
+        try:
+            vault.set_password("ZhiKe", new, secret)
+            if vault.get_password("ZhiKe", new) != secret:
+                raise ValueError()
+        except Exception:
+            raise ValueError("无法写入系统凭据库，原设置未更改") from None
+    save({**values, pointer: new, field: "" if new else secret}, runtime=values)
+    if old:
+        try:
+            vault.delete_password("ZhiKe", old)
+        except Exception:
+            raise ValueError("已保存新设置，但系统凭据库未能删除旧条目") from None

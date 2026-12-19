@@ -54,6 +54,7 @@ type Outputs = {
     parts: Parts;
     error?: string;
   };
+  localHits: [string, string, string][];
   search: Hits;
   rank: Hits;
   chat: { op: string; ids: string[]; message?: string; scope?: string[] };
@@ -76,6 +77,7 @@ type Outputs = {
 type Inputs = {
   state: Fields;
   index: { ids: string[] };
+  localHits: { q: string };
   search: Search;
   rank: Search;
   parts: Id;
@@ -116,7 +118,7 @@ type Inputs = {
 
   sync: { verify?: boolean; update?: boolean };
   queue: {
-    op?: "pause" | "resume" | "cancel" | "retry" | "open";
+    op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear";
     key?: string;
     ids?: string[];
     cloud?: boolean;

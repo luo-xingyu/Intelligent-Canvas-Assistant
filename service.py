@@ -7,7 +7,10 @@ from documents import render, parse, bundle
 from intelligence import now, date, ai, extract, model
 from canvas import Canvas
 
+from connections import load_vault
+
 load_dotenv(Path.cwd() / ".env")
+load_vault()
 
 
 def uid():
@@ -270,6 +273,26 @@ class Service:
                         body=x["body"],
                     ),
                 )
+            if x["kind"] in ("f", "a") and self.s.get("synced"):
+                if not old:
+                    summary = "新增资料" if x["kind"] == "f" else "新作业"
+                elif x["kind"] == "f":
+                    summary = "资料已更新" if old.get("version") != x.get("version") or old.get("size") != x.get("size") else ""
+                else:
+                    changed = []
+                    if old.get("due") != x.get("due"):
+                        def stamp(t):
+                            return date(t).astimezone(now().tzinfo).strftime("%m-%d %H:%M") if t else "未设置"
+                        changed.append(f"截止时间 {stamp(old.get('due'))} → {stamp(x.get('due'))}")
+                    for key, label in [("body","说明"),("extensions","格式"),("rubric","评分标准"),("attachments","附件")]:
+                        if old.get(key, []) != x.get(key, []):
+                            changed.append(label + "已调整")
+                    summary = " · ".join(changed)
+                if summary:
+                    self.s.setdefault("courseUpdates", []).insert(0, dict(
+                        id=id, at=now().isoformat(), summary=summary, name=x["name"],
+                        before=old.get("body","")[:5000] if old.get("body") != x.get("body") else ""))
+                    del self.s["courseUpdates"][100:]
             self.items[id] = x
         self.s["news"].sort(key=lambda n: date(n["at"]), reverse=True)
         self.s["synced"] = now().isoformat()
@@ -368,6 +391,8 @@ class Service:
                 for k, v in self.items.items()
             },
             courses=self.s.get("courseNames", {}),
+            courseUpdates=[n for n in self.s.get("courseUpdates", []) if n["id"] in self.items],
+            draftHistory=self.s.get("draftHistory", {}),
             news=[n for n in self.s["news"] if n["id"] in self.items],
             todos=self.s["todos"],
             synced=self.s.get("synced"),
@@ -375,8 +400,9 @@ class Service:
             profile=self.root.name,
             accountName=self.account_name,
             rag=retrieval.enabled("embedding"),
+            offline=getattr(self,"offline",False),
             live=bool(self.client),
-            canSubmit=not self.client or os.getenv("ALLOW_SUBMIT") == "true",
+            canSubmit=not getattr(self,"offline",False) and (not self.client or os.getenv("ALLOW_SUBMIT") == "true"),
             model=os.getenv("MODEL") if ai() else "本地规则",
         )
 
@@ -389,6 +415,8 @@ class Service:
     def file(self, id, progress=None):
         f = self.get(id, "f")
         path = self.root / f["rev"]
+        if not path.exists() and getattr(self,"offline",False):
+            raise ValueError("这份资料未缓存，请联网后打开")
         if not path.exists() and self.client:
             if progress and hasattr(self.client, "resume"):
                 part = path.with_name(path.name + ".part")

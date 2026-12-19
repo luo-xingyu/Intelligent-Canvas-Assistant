@@ -1,3 +1,4 @@
+import StudyTabs from "../../features/StudyTabs";
 import { connections, useNotice } from "../../features/workspace";
 import { Dialogs, Updates, Grades } from "../../features/Dialogs";
 import NotificationDrawer from "../overlays/NotificationDrawer";
@@ -27,11 +28,17 @@ export default function AppLayout() {
       <div className="workspace">
         <TopBar />
         <div className="content">
+          {snapshot?.offline && (
+            <div className="demoNote">
+              离线阅读 · 仅显示上次同步的数据。联网后点击同步。
+            </div>
+          )}
           {notice && (
             <div id="toast" role="status">
               {notice}
             </div>
           )}
+          {ready && snapshot && <StudyTabs key={snapshot.profile} />}
           {!ready && !failed && <Skeleton active />}
           {snapshot && tab === 6 && <OverviewPage data={snapshot} />}
           {snapshot && tab === 7 && !course && <CoursesPage />}

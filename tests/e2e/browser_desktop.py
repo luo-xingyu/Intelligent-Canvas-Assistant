@@ -24,8 +24,10 @@ with sync_playwright() as p:
     test("nav-courses").click()
     test("course-0").click()
     tabs = test("course-tabs").get_by_role("tab")
-    expect(tabs).to_have_count(5)
-    for i in range(5):
+    expect(tabs).to_have_count(6)
+    expect(tabs.first).to_have_text("概览")
+    expect(page.get_by_text("最近资料与公告")).to_be_visible()
+    for i in range(6):
         tabs.nth(i).click()
         expect(tabs.nth(i)).to_have_attribute("aria-selected", "true")
         expect(test("course-tabs").get_by_role("tabpanel")).to_be_visible()

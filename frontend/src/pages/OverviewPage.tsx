@@ -1,3 +1,4 @@
+import { TodayUpdates } from "../features/StudyUpdates";
 import {
   jump,
   connections,
@@ -132,6 +133,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
       )}
       <div className="split">
         <div className="stack">
+          <TodayUpdates data={data} />
           <div className="summary">
             <h2>
               未来 7 天

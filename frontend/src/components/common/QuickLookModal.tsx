@@ -1,3 +1,5 @@
+import StudyTabs, { pin } from "../../features/StudyTabs";
+import ReadingPane from "../../features/ReadingPane";
 import { SaveButton } from "./SaveButton";
 import { useState, useEffect, useRef } from "react";
 import { Button, Modal, Input, Alert, Slider, Tabs, Tree, Spin } from "antd";
@@ -14,7 +16,11 @@ import {
   write,
   saveToSyncFolder,
 } from "../../features/workspace";
-export function preview(ids: string[], id: string, page = 1) {
+export function preview(
+  ids: string[],
+  id: string,
+  page = Number(read(id + ".readingPage")) || 1,
+) {
   write(
     "recent",
     [id, ...read("recent").filter((v: string) => v !== id)].slice(0, 50),
@@ -289,11 +295,17 @@ export function Photo({ url }: { url: string }) {
   );
 }
 export default function QuickLookModal() {
+  const [side, toggle] = useState(false),
+    [excerpt, select] = useState("");
   const { ids, id, page } = useLook(),
     file = useAppStore((s) => s.snapshot?.items[id]),
     i = ids.indexOf(id);
   useEffect(() => {
-    if (!id) return;
+    select("");
+    if (!id) {
+      toggle(false);
+      return;
+    }
     function move(e: KeyboardEvent) {
       if (e.key === "Escape") {
         closePreview();
@@ -320,6 +332,12 @@ export default function QuickLookModal() {
     return () => window.removeEventListener("keydown", move);
   }, [id, i, ids]);
   if (!file) return null;
+  function turn(value: number) {
+    select("");
+    document.getElementById("fileBody")?.scrollTo(0, 0);
+    write(id + ".readingPage", value);
+    useLook.setState({ page: value });
+  }
   const url = "/file/" + id;
   return (
     <Modal
@@ -331,6 +349,7 @@ export default function QuickLookModal() {
       onCancel={closePreview}
       data-testid="quick-look"
     >
+      <StudyTabs />
       <div className="flow">
         <Button disabled={i <= 0} onClick={() => preview(ids, ids[i - 1])}>
           上一份 ↑
@@ -338,11 +357,8 @@ export default function QuickLookModal() {
         <Button disabled={!ids[i + 1]} onClick={() => preview(ids, ids[i + 1])}>
           下一份 ↓
         </Button>
-        <Button
-          type="primary"
-          onClick={() => dock([id], "", window.getSelection()?.toString())}
-        >
-          问 AI
+        <Button type="primary" onClick={() => toggle(!side)}>
+          {side ? "收起侧栏" : "边读边问"}
         </Button>
         <Button
           onClick={() => {
@@ -358,19 +374,48 @@ export default function QuickLookModal() {
             save={(report) => saveToSyncFolder(id, report)}
           />
         )}
+        <Button onClick={() => pin(id)}>固定标签</Button>
         <a download href={url}>
           下载原件
         </a>
       </div>
-      <div key={id} id="fileBody">
-        {/\.pdf$/i.test(file.name) ? (
-          <iframe title="PDF 预览" src={url + "#page=" + page} />
-        ) : /\.(mp4|webm|mov|m4v|ogv|mp3|ogg|wav|m4a)$/i.test(file.name) ? (
-          <Media id={id} url={url} />
-        ) : /\.(png|jpg|jpeg|gif|webp)$/i.test(file.name) ? (
-          <Photo url={url} />
-        ) : (
-          <Reader name={file.name} id={id} page={page} />
+      <div
+        className={side ? "readingSplit" : ""}
+        onMouseUp={() => {
+          const text = window.getSelection()?.toString().trim();
+          if (text) select(text.slice(0, 4500));
+        }}
+      >
+        <div key={id} id="fileBody">
+          {/\.pdf$/i.test(file.name) ? (
+            side ? (
+              <img
+                key={page}
+                src={"/reading/" + id + "/" + page}
+                alt={"第 " + page + " 页"}
+                style={{ width: "100%", display: "block" }}
+                onError={() => tell("页面渲染失败，可收起侧栏查看原文")}
+              />
+            ) : (
+              <iframe title="PDF 预览" src={url + "#page=" + page} />
+            )
+          ) : /\.(mp4|webm|mov|m4v|ogv|mp3|ogg|wav|m4a)$/i.test(file.name) ? (
+            <Media id={id} url={url} />
+          ) : /\.(png|jpg|jpeg|gif|webp)$/i.test(file.name) ? (
+            <Photo url={url} />
+          ) : (
+            <Reader name={file.name} id={id} page={page} />
+          )}
+        </div>
+        {side && (
+          <ReadingPane
+            key={id}
+            file={file}
+            page={page}
+            turn={turn}
+            selection={excerpt}
+            clear={() => select("")}
+          />
         )}
       </div>
     </Modal>

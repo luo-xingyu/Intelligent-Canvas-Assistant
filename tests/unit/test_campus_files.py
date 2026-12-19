@@ -81,3 +81,36 @@ def test_capacity_and_name(monkeypatch):
     assert cloud.handle(
         None, dict(op="mkdir", folder="课件", name="第一章", confirm=True)
     ) == dict(path="课件/第一章")
+
+
+def test_archive_checks_account_revision_and_session(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    s = SimpleNamespace(root=tmp_path, get=lambda *_: {"rev": "v1"})
+    monkeypatch.setitem(school.sessions, "pan", {"spaceId": "A"})
+    d = dict(site="pan", op="upload", id="f1", confirm=True, folder="demo",
+             expectedProfile=tmp_path.name, expectedSpace="A", expectedRev="v1")
+
+    def switch(*_):
+        school.sessions["pan"] = {"spaceId": "B"}
+        school.auth("pan")
+
+    monkeypatch.setattr(school, "upload", switch)
+    for key in ("expectedProfile", "expectedSpace", "expectedRev"):
+        with pytest.raises(ValueError, match="已变更"):
+            school.handle(s, {**d, key: "different"})
+    with pytest.raises(ValueError, match="已切换"):
+        school.handle(s, d)
+    assert school.auth("pan")["spaceId"] == "B"
+
+
+def test_organize_never_overwrites(monkeypatch):
+    monkeypatch.setitem(school.sessions, "pan", {"spaceId": "A"})
+    monkeypatch.setattr(school, "listing", lambda *_: [{"id": "b.txt"}])
+    args = dict(op="move", path="a.txt", destination="b.txt", expectedSpace="A", confirm=True)
+    with pytest.raises(ValueError, match="目标已存在"):
+        cloud.organize(args)
+    with pytest.raises(ValueError):
+        cloud.organize(dict(args, confirm=False))
+    with pytest.raises(ValueError):
+        cloud.organize(dict(args, destination="a.txt/x"))

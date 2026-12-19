@@ -152,6 +152,14 @@ def check(current, install=None):
         try:
             shutil.copyfile(path, replacement)
             replacement.chmod(0o755)
+            backup = old.with_name(old.name + ".previous")
+            with tempfile.NamedTemporaryFile(dir=old.parent, delete=False) as saved:
+                previous = Path(saved.name)
+            try:
+                shutil.copy2(old, previous)
+                os.replace(previous, backup)
+            finally:
+                previous.unlink(missing_ok=True)
             os.replace(replacement, old)
         finally:
             replacement.unlink(missing_ok=True)

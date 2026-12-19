@@ -1,3 +1,5 @@
+import GradeScenarios from "./GradeScenarios";
+import { PlayLesson } from "./CampusPreview";
 import { SaveButton } from "../components/common/SaveButton";
 import { useEffect, useState } from "react";
 import { Button, Input, Modal, Checkbox } from "antd";
@@ -178,7 +180,9 @@ function Grade({ index }) {
     [groups, load] = useState([]);
   useEffect(() => {
     if (data.live && cid)
-      api("gradeGroups", { cid }).then((r) => load(r.weighted ? r.groups : []));
+      api("gradeGroups", { cid })
+        .then((r) => load(r.weighted ? r.groups : []))
+        .catch(() => tell("暂时无法获取评分分组，可手动试算"));
   }, [cid]);
   return (
     <>
@@ -190,6 +194,7 @@ function Grade({ index }) {
             </p>
           ))
         : "没有可用的官方分组权重。"}
+      <GradeScenarios course={course} groups={groups} />
       <h3>目标成绩试算</h3>
       <p>按百分制估算，未计入免修、额外加分或丢弃最低分等规则。</p>
       <form
@@ -472,6 +477,8 @@ export function Dialogs() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [kind]);
+  if (kind === "lectureJump")
+    return <PlayLesson {...args} onProgress={closeBox} />;
   return kind ? (
     <Modal
       open

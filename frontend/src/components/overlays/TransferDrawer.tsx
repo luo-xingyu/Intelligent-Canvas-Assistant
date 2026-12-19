@@ -1,3 +1,15 @@
+import { bytes } from "../../features/CloudDirectory";
+import {
+  clearCloud,
+  CloudTasks,
+  useCloudCount,
+} from "../../features/CloudTransfers";
+import { Downloads } from "../../features/School";
+import {
+  clearArchives,
+  ArchiveTasks,
+  useArchiveCount,
+} from "../../features/Archive";
 import { Drawer, Empty, Button, Progress } from "antd";
 import { useTransferStore, refresh } from "../../stores/useTransferStore";
 const actions = {
@@ -13,24 +25,61 @@ const allowed: Record<string, (keyof typeof actions)[]> = {
   暂停: ["resume", "cancel"],
 };
 export default function TransferDrawer() {
+  const cloudCount = useCloudCount();
+  const archiveCount = useArchiveCount();
   const { open, rows } = useTransferStore();
   return (
     <Drawer
+      width={460}
       title="传输队列"
       open={open}
       data-testid="transfer-drawer"
       onClose={() => useTransferStore.setState({ open: false })}
       extra={
-        <Button data-testid="open-folder" onClick={() => refresh("open")}>
-          打开目录
-        </Button>
+        <>
+          <Button
+            type="text"
+            onClick={() => {
+              clearCloud();
+              clearArchives();
+              void refresh("clear");
+            }}
+          >
+            清除已完成
+          </Button>
+          <Button data-testid="open-folder" onClick={() => refresh("open")}>
+            打开目录
+          </Button>
+        </>
       }
     >
-      {!rows.length && <Empty description="暂无传输任务" />}
+      {open && <Downloads compact />}
+      <CloudTasks />
+      <ArchiveTasks />
+      {!cloudCount && !archiveCount && !rows.length && (
+        <Empty description="暂无文件传输" />
+      )}
       {rows.map((r) => (
         <section key={r.key}>
           <h3>{r.name}</h3>
           {r.status} {r.error}
+          {r.status === "传输中" && (
+            <div>
+              <small>
+                {bytes(r.bytes)} / {bytes(r.total)}
+                {r.speed
+                  ? " · " +
+                    bytes(r.speed) +
+                    "/s" +
+                    (r.total > r.bytes
+                      ? " · 约 " +
+                        Math.ceil((r.total - r.bytes) / r.speed) +
+                        " 秒"
+                      : "")
+                  : ""}
+              </small>
+            </div>
+          )}
           {r.total > 0 && (
             <Progress percent={Math.round((100 * r.bytes) / r.total)} />
           )}

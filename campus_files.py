@@ -171,3 +171,23 @@ def handle(s, d):
     if op == "download" and d.get("confirm") is True:
         return download(s, path)
     raise ValueError("请确认操作")
+
+
+def organize(d):
+    if d.get("confirm") is not True or not d.get("expectedSpace"):
+        raise ValueError("请确认操作和云盘账号")
+    src = valid(d["path"])
+    dst = valid(d["destination"])
+    if src == dst or dst.startswith(src + "/"):
+        raise ValueError("请选择不同的目标位置，不能移入自身")
+    if safe(dst.split("/")[-1]) != dst.split("/")[-1]:
+        raise ValueError("名称不能包含特殊字符")
+    with school.checked_space(d["expectedSpace"]):
+        folder = dst.rpartition("/")[0]
+        if any(r["id"] == dst for r in school.listing("pan", folder)):
+            raise ValueError("目标已存在，请换一个名称")
+        kind = "directory" if d.get("directory") is True else "file"
+        field = "copyFrom" if d["op"] == "copy" else "from"
+        school.cloud_request("PUT", kind, dst, {"conflict_resolution_strategy": "ask"},
+                             json={field: src})
+        return {"path": dst}

@@ -1,5 +1,7 @@
+import { Revision } from "../features/StudyUpdates";
 import {
   campus,
+  modal,
   study,
   review,
   gradeCalc,
@@ -13,6 +15,7 @@ import { Link } from "react-router-dom";
 import { useAppStore, set } from "../stores/useAppStore";
 import { api } from "../api/endpoints";
 import { Due, date, useData } from "./shared";
+import CourseHome from "./CourseHome";
 import FilesPage from "./FilesPage";
 function Videos({ cid }: { cid?: string }) {
   const [tools, load] = useState<{ tool: string; label: string }[]>([]),
@@ -64,6 +67,15 @@ export default function CourseDetailPage() {
         <Link to="/courses">← 我的课程</Link>
         <h1>{course}</h1>
         <div className="flow">
+          <Button
+            type="primary"
+            onClick={() =>
+              modal("school", { site: "pan", courseName: course, courseId: id })
+            }
+          >
+            课程云盘
+          </Button>
+          <Revision course={course} rows={rows} />
           <Button onClick={() => review(course)}>生成复习提纲</Button>
           <Button onClick={() => gradeCalc(names.indexOf(course))}>
             成绩规则与试算
@@ -82,6 +94,7 @@ export default function CourseDetailPage() {
       <Tabs
         data-testid="course-tabs"
         items={Object.entries({
+          home: "概览",
           a: "作业",
           f: "课程资料",
           n: "公告",
@@ -99,7 +112,9 @@ export default function CourseDetailPage() {
             key,
             label,
             children:
-              key === "f" ? (
+              key === "home" ? (
+                <CourseHome key={course} rows={rows} />
+              ) : key === "f" ? (
                 <FilesPage scope={course} />
               ) : key === "v" ? (
                 <Videos cid={data.live ? id : undefined} />

@@ -53,7 +53,7 @@ def prepare_upload(key, folder):
 
 
 def launch(window, route):
-    if route in ("/native/local", "/native/cloud"):
+    if route in ("/native/local", "/native/cloud", "/native/vault"):
         paths = window.create_file_dialog(webview.FileDialog.FOLDER)
         if paths:
             value = base64.b64encode(str(paths[0]).encode()).decode()

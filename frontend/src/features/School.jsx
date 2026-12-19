@@ -224,9 +224,14 @@ export function CampusContent({ video, data }) {
     </div>
   );
 }
-export function School({ site, upload }) {
+export function School({ site, upload, courseName, courseId, target }) {
   const video = site === "video";
-  const file = items[upload];
+  const file =
+    items[upload] ||
+    (courseName &&
+      (Object.values(items).find(
+        (x) => x.kind === "f" && x.course === courseName,
+      ) || { cid: courseId, course: courseName }));
   const courseKey = file?.course ? String(file.cid || file.course) : undefined;
   const initial = useRef(true);
   const [space, scope] = useState("");
@@ -269,12 +274,16 @@ export function School({ site, upload }) {
         }
         const key = "pan." + r.space;
         if (!video) {
+          if (target && target.space !== key)
+            throw Error("云盘账号已更换，请重新搜索");
           scope(key);
           if (initial.current) {
             initial.current = false;
-            const target = courseKey && read(key + ".bindings", {})[courseKey];
-            if (target) {
-              go(target);
+            const bound =
+              target?.folder ??
+              (courseKey && read(key + ".bindings", {})[courseKey]);
+            if (bound) {
+              go(bound);
               return;
             }
           }
@@ -347,10 +356,12 @@ export function School({ site, upload }) {
   if (!video && rows)
     return (
       <CloudDirectory
+        initialId={target?.id}
         rows={rows}
         update={set}
         space={space}
         courseKey={courseKey}
+        courseName={courseName}
         folder={folder}
         go={go}
         logout={async () => {
@@ -470,7 +481,7 @@ export function School({ site, upload }) {
     </>
   );
 }
-export function Downloads() {
+export function Downloads({ compact = false } = {}) {
   const [jobs, set] = useState([]);
   useEffect(() => {
     const c = new AbortController();
@@ -491,6 +502,7 @@ export function Downloads() {
       clearTimeout(timer);
     };
   }, []);
+  if (compact && !jobs.length) return null;
   return (
     <div id="schoolJobs">
       <h2>录播下载</h2>

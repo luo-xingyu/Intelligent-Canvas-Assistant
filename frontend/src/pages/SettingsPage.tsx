@@ -1,3 +1,4 @@
+import LocalData from "../features/LocalData";
 import { Runtime } from "../features/Runtime";
 import { privacy, checkRelease } from "../features/workspace";
 import { ServiceForm } from "../features/SettingsForms";
@@ -22,6 +23,7 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
     codex: "外部助手与 MCP",
     storage: "存储与云盘同步",
     sync: "同步与提醒",
+    local: "本机数据",
     about: "关于与更新",
   };
   const requested = params.get("section") ?? "appearance";
@@ -158,6 +160,8 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
               />
             </div>
           </>
+        ) : section === "local" ? (
+          <LocalData data={data} />
         ) : section === "about" ? (
           <>
             <h2>关于与更新</h2>

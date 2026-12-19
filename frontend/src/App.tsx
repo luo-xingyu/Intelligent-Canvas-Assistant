@@ -1,3 +1,4 @@
+import { ArchiveMonitor } from "./features/Archive";
 import { study, tell } from "./features/workspace";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { ConfigProvider } from "antd";
@@ -64,6 +65,7 @@ export default function App() {
       componentSize={a.density === "compact" ? "small" : "middle"}
     >
       <AppLayout />
+      {ready && <ArchiveMonitor />}
       <CommandPalette />
       <TransferDrawer />
       <MentorDrawer />

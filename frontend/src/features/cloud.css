@@ -175,7 +175,7 @@ button.cloudRow[aria-expanded="true"] {
   user-select: text;
 }
 .cloudRow {
-  grid-template-columns: minmax(0, 1fr) 13% 14% 76px;
+  grid-template-columns: minmax(0, 1fr) 13% 14% 104px;
   cursor: default;
 }
 .cloudOpen,

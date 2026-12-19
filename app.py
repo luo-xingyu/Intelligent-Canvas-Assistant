@@ -1,3 +1,4 @@
+import local_data
 from flask import (
     Response,
     Flask,
@@ -12,7 +13,7 @@ from threading import RLock
 from copy import copy
 import json, base64
 from service import Service, uid
-from intelligence import check, search
+from intelligence import check, search, now
 from documents import render
 from skills import route
 from guidance import events
@@ -62,23 +63,23 @@ def worker():
         try:
             with lock:
                 if s is None:
-                    obj = Service()
-                    obj.sync()
+                    obj = local_data.open_service(Service)
                     obj.s.pop("nextSync", None)
                     s = obj
-                desktop.tick(s, command)
-                workflows.schedule(s)
-                job = next(
-                    (
-                        j
-                        for j in s.s.get("jobs", {}).values()
-                        if j["status"] in ("等待", "运行中")
-                    ),
-                    None,
-                )
-                if job:
-                    workflows.advance(s, job)
-                    delay = 0.2
+                if not getattr(s, "offline", False):
+                    desktop.tick(s, command)
+                    workflows.schedule(s)
+                    job = next(
+                        (
+                            j
+                            for j in s.s.get("jobs", {}).values()
+                            if j["status"] in ("等待", "运行中")
+                        ),
+                        None,
+                    )
+                    if job:
+                        workflows.advance(s, job)
+                        delay = 0.2
         except Exception as exc:
             app.logger.warning("后台任务异常: %s", type(exc).__name__)
             delay = 60
@@ -129,6 +130,31 @@ def frontend_asset(name):
     )
     response.cache_control.immutable = True
     return response
+
+
+@app.get("/drafts/<id>/<version>")
+def saved_draft(id, version):
+    obj = s
+    if obj and id in obj.items and re.fullmatch("[a-f0-9]{24}", version):
+        for item in obj.s.get("draftHistory", {}).get(id, []):
+            if item["version"] == version and (obj.root / version).is_file():
+                return send_file((obj.root / version).resolve(), as_attachment=True,
+                                 download_name=item["name"], mimetype="application/octet-stream")
+    abort(404)
+
+
+@app.get("/reading/<id>/<int:number>")
+def reading_page(id, number):
+    import pymupdf
+    obj = s
+    if not obj or not obj.get(id, "f")["name"].lower().endswith(".pdf"):
+        abort(404)
+    with pymupdf.open(stream=obj.file(id), filetype="pdf") as doc:
+        page = doc[min(max(number, 1), len(doc)) - 1]
+        scale = min(2.5, 2200 / max(page.rect.width, page.rect.height, 1))
+        image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+        return Response(image.tobytes("png"), mimetype="image/png",
+                        headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/file/<id>")
@@ -204,6 +230,49 @@ def api(action):
     global s
     try:
         d = request.get_json(silent=True) or {}
+        if action == "cache" and s:
+            with lock:
+                return jsonify(local_data.cache(s, d))
+        if s and getattr(s, "offline", False):
+            if action == "sync":
+                with lock:
+                    obj = Service()
+                    if obj.root != s.root:
+                        raise ValueError("账号已更换，请重新连接 Canvas")
+                    obj.sync()
+                    s = obj
+                    return jsonify(version=student.VERSION, **s.public())
+            if action not in {"state", "storage", "calendar", "pageText", "notebook",
+                              "localHits", "parts", "read", "queue", "windowClosed",
+                              "connections", "runtime", "dashboard", "board"}:
+                raise ValueError("当前离线，请联网后同步课程")
+        if action == "notebook" and s:
+            return jsonify(student.notebook(s, d))
+        if action == "pageText" and s:
+            import pymupdf
+            obj = s
+            f = obj.get(d["id"], "f")
+            if not f["name"].lower().endswith(".pdf"):
+                raise ValueError("请选择 PDF")
+            with pymupdf.open(stream=obj.file(f["id"]), filetype="pdf") as doc:
+                page = min(max(int(d["page"]), 1), len(doc))
+                return jsonify(count=len(doc), page=page, text=doc[page-1].get_text(sort=True))
+        if action == "localHits" and s:
+            # Search previously extracted pages only. Never download or call AI while typing.
+            query = str(d.get("q", "")).strip().lower()
+            matches = []
+            if query:
+                for x in list(s.items.values()):
+                    if x["kind"] != "f":
+                        continue
+                    for loc, text in x.get("parts") or []:
+                        pos = text.lower().find(query)
+                        if pos >= 0:
+                            matches.append((x["id"], loc, text[max(0, pos-24):pos+len(query)+36]))
+                            break
+                    if len(matches) >= 20:
+                        break
+            return jsonify(matches)
         if action == "gradeGroups" and s:
             return jsonify(student.grade_groups(s, str(d["cid"])))
         if action == "runtime":
@@ -217,11 +286,12 @@ def api(action):
             file = request.files["file"]
             if request.form.get("confirm") != "yes" or not file.filename:
                 raise ValueError("请确认上传")
-            return jsonify(
-                school.upload_stream(
-                    request.form.get("folder", ""), file.filename, file.stream
+            with school.checked_space(request.form.get("expectedSpace")):
+                return jsonify(
+                    school.upload_stream(
+                        request.form.get("folder", ""), file.filename, file.stream
+                    )
                 )
-            )
         if action == "school":
             import school
 
@@ -322,7 +392,9 @@ def api(action):
             if values.get("MODE") == "live":
                 connections.probe(values)
             with lock:
-                connections.save(values)
+                if "MODE" in values:
+                    values["OFFLINE_PROFILE"] = ""
+                connections.save_connection(values, bool(d.get("protected")))
                 if "MODE" in values:
                     s = None
             return jsonify(ok=True)
@@ -365,7 +437,7 @@ def api(action):
         with lock:
             first = s is None
             if first:
-                s = Service()
+                s = local_data.open_service(Service)
             if action == "windowClosed":
                 keep = s.s.get("desktop", {}).get("enabled") or any(
                     x["enabled"] and x["minutes"]
@@ -485,7 +557,7 @@ def api(action):
             if action == "sync":
                 s.sync(d.get("update"), verify=d.get("verify") is True)
             elif action == "state":
-                if first or not s.items:
+                if not first and not s.items and not getattr(s,"offline",False):
                     s.sync()
             elif action == "analyze":
                 x = s.items.get(d["id"])
@@ -511,6 +583,8 @@ def api(action):
                 )
                 (s.root / draft["version"]).write_bytes(raw)
                 s.s["draft"] = draft
+                history = s.s.setdefault("draftHistory", {}).setdefault(a["id"], [])
+                history.insert(0, dict(**draft, at=now().isoformat()))
                 s.save()
                 return jsonify(**result, draft=draft)
             elif action == "search":

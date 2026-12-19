@@ -149,7 +149,7 @@ class ZhiKe : Form {
     }
     bool OnPan(){Uri uri;return view.CoreWebView2!=null && Uri.TryCreate(view.CoreWebView2.Source,UriKind.Absolute,out uri) && uri.GetLeftPart(UriPartial.Authority)==Pan;}
     void OpenCampus(string route){
-        if(route=="/native/local" || route=="/native/cloud"){
+        if(route=="/native/local" || route=="/native/cloud" || route=="/native/vault"){
             using(var dlg=new FolderBrowserDialog()){
                 dlg.Description="选择保存课程资料的文件夹";
                 if(dlg.ShowDialog(this)==DialogResult.OK){

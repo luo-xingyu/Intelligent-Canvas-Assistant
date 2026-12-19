@@ -2,6 +2,8 @@
 
 import json, subprocess, os, shutil, sysconfig, threading, time
 from pathlib import Path
+from contextvars import ContextVar
+from contextlib import contextmanager
 from urllib.parse import urlsplit, quote
 import requests
 from student import safe, root
@@ -243,7 +245,26 @@ def interactive(site):
         states[site] = login_error(error)
 
 
+_archive_session = ContextVar("archive_session", default=None)
+
+
+@contextmanager
+def checked_space(expected):
+    session = auth("pan")
+    if expected is not None and session["spaceId"] != expected:
+        raise ValueError("云盘账号已变更，请重新选择")
+    token = _archive_session.set(session)
+    try:
+        yield
+    finally:
+        _archive_session.reset(token)
+
+
 def auth(site):
+    if site == "pan" and _archive_session.get() is not None:
+        if sessions.get(site) is not _archive_session.get():
+            raise ValueError("云盘账号已切换，请重新确认")
+        return _archive_session.get()
     if site not in sessions:
         raise ValueError("请先登录学校账号")
     return sessions[site]
@@ -378,17 +399,21 @@ def stamp(ms):
     return f"{sec // 3600:02}:{sec // 60 % 60:02}:{sec % 60:02},{ms:03}"
 
 
-def subtitles(key):
+def transcript(key):
     for original in ("false", "true"):
         rows = video_api("course/ai/translate/" + key, useOriginal=original).get(
             "beforeAssemblyList"
         )
         if rows:
-            return "\n".join(
-                f"{n}\n{stamp(x['bg'])} --> {stamp(x['ed'])}\n{x['res']}\n"
-                for n, x in enumerate(rows, 1)
-            )
+            return rows
     raise ValueError("学校未提供字幕")
+
+
+def subtitles(key):
+    return "\n".join(
+        f"{n}\n{stamp(x['bg'])} --> {stamp(x['ed'])}\n{x['res']}\n"
+        for n, x in enumerate(transcript(key), 1)
+    )
 
 
 def media_url(row):
@@ -437,6 +462,25 @@ def tracks(key):
     if not rows:
         raise ValueError("暂无回放或没有观看权限")
     return [media_url(row) for row in rows]
+
+
+def archive_folder(s, d):
+    folder = d["folder"]
+    item = s.get(d["id"], "f")
+    layout = d.get("layout")
+    raw = (item.get("folder") or "") if layout == "tree" else (
+        item.get("category") or "其他" if layout == "type" else ""
+    )
+    for component in filter(None, raw.split("/")):
+        name = safe(component)
+        target = "/".join(filter(None, (folder, name)))
+        match = next((r for r in listing("pan", folder) if r["name"] == name), None)
+        if match and not match["folder"]:
+            raise ValueError("目标位置有同名文件，请更换归档方式")
+        if not match:
+            cloud_request("PUT", "directory", target, {"conflict_resolution_strategy": "ask"}, json={})
+        folder = target
+    return folder
 
 
 def upload(s, folder, file_id):
@@ -571,12 +615,21 @@ def handle(s, d):
             raise ValueError("请先关闭登录窗口")
         clear_session(site)
         return dict(ok=True)
+    if site == "pan" and op in ("move", "copy"):
+        import campus_files
+
+        return campus_files.organize(d)
     if op == "list":
         return dict(rows=listing(site, d.get("folder", "")))
     if site == "pan" and op in ("preview", "media", "capacity", "mkdir", "download"):
         import campus_files
 
+        if op == "download" and "expectedSpace" in d:
+            with checked_space(d["expectedSpace"]):
+                return campus_files.handle(s, d)
         return campus_files.handle(s, d)
+    if site == "video" and op == "transcript" and str(d["id"]).isdigit():
+        return dict(rows=[[int(x["bg"]) / 1000, x["res"]] for x in transcript(str(d["id"]))])
     if site == "video" and op == "watch" and str(d["id"]).isdigit():
         import campus_files
 
@@ -584,6 +637,19 @@ def handle(s, d):
             urls=[campus_files.ticket(site, url) for url in tracks(str(d["id"]))]
         )
     if op == "upload" and site == "pan" and d.get("confirm") is True:
+        if "expectedSpace" in d:
+            session = auth("pan")
+            if (
+                session["spaceId"] != d["expectedSpace"]
+                or s.root.name != d.get("expectedProfile")
+                or s.get(d["id"], "f")["rev"] != d.get("expectedRev")
+            ):
+                raise ValueError("资料或云盘账号已变更，请重新选择")
+            token = _archive_session.set(session)
+            try:
+                return upload(s, archive_folder(s, d), d["id"])
+            finally:
+                _archive_session.reset(token)
         return upload(s, d["folder"], d["id"])
     if site == "video":
         if op == "jobs":

@@ -196,6 +196,14 @@ function Connection({ config: c, section, refresh }) {
             }}
           />
         </label>
+        {(c.vaultAvailable || (canvas ? c.protectedCanvas : c.protectedAI)) && (
+          <Checkbox
+            name="protected"
+            defaultChecked={canvas ? c.protectedCanvas : c.protectedAI}
+          >
+            使用系统凭据库保存{canvas ? "令牌" : "密钥"}
+          </Checkbox>
+        )}
         {!canvas && stored && (
           <Checkbox
             name="clear"
@@ -282,6 +290,20 @@ function Storage({ config: s }) {
           </Checkbox>
         </section>
       ))}
+      <section>
+        <label>
+          Markdown 笔记目录（可选 Obsidian 仓库）
+          <Input
+            name="vault"
+            defaultValue={s.vault}
+            placeholder="默认保存在当前账号的笔记目录"
+          />
+        </label>
+        {desktopMode && (
+          <Button onClick={() => campus("vault")}>选择笔记目录…</Button>
+        )}
+        <small>更改后读取新目录，不会移动旧笔记。</small>
+      </section>
       <p>按课程保留文件夹，同名不同内容保留两份。云端进度以客户端为准。</p>
       <Button htmlType="submit" type="primary" className="primary">
         保存

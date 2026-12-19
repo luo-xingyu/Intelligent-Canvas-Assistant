@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from datetime import timedelta
-import json, os, re, subprocess, threading
+import json, os, re, subprocess, threading, time
 from intelligence import now, ai, model
 from guidance import evidence
 from service import uid
@@ -33,7 +33,10 @@ def root(s, cloud=False):
 def storage(s, d):
     if "local" in d:
         paths = {}
-        for key in ("local", "cloud"):
+        for key in ("local", "cloud", "vault"):
+            if key == "vault" and key not in d and s.s.get("storage", {}).get(key):
+                paths[key] = s.s["storage"][key]
+                continue
             path = d.get(key, "").strip()
             if not path:
                 continue
@@ -65,10 +68,37 @@ def delivered(s):
     return json.loads(file.read_text("utf8")) if file.exists() else {}
 
 
+def restore_queue(s):
+    path = s.root / "pending-transfers.json"
+    if not path.exists():
+        return []
+    jobs = json.loads(path.read_text("utf8"))
+    for job in jobs:
+        job.update(busy=False, speed=0)
+        if job["status"] == "传输中":
+            job.update(status="等待")
+    return jobs
+
+
+def persist_queue(s, jobs):
+    pending = [j for j in jobs if j["status"] in ("等待", "传输中", "暂停", "失败")]
+    path = s.root / "pending-transfers.json"
+    if not pending:
+        path.unlink(missing_ok=True)
+        return
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(pending), "utf8")
+    tmp.replace(path)
+
+
 def queue(s, d):
     with guard:
-        jobs = queues.setdefault(str(s.root), [])
-        if d.get("op") == "open":
+        if str(s.root) not in queues:
+            queues[str(s.root)] = restore_queue(s)
+        jobs = queues[str(s.root)]
+        if d.get("op") == "clear":
+            jobs[:] = [j for j in jobs if j["status"] not in ("已跳过", "已下载", "已写入同步目录", "已取消")]
+        elif d.get("op") == "open":
             p = root(s, d.get("cloud"))
             p.mkdir(exist_ok=True, parents=True)
             if WIN:
@@ -138,8 +168,10 @@ def queue(s, d):
             j.get("busy") for j in jobs
         ):
             job = next(j for j in reversed(jobs) if j["status"] == "等待")
-            job.update(busy=True, status="传输中", bytes=0)
+            job.update(busy=True, status="传输中", bytes=0, speed=0)
             threading.Thread(target=transfer, args=(s, job), daemon=True).start()
+        if d.get("ids") or d.get("op") or d.get("settled"):
+            persist_queue(s, jobs)
         return [dict(j) for j in jobs[:500]]
 
 
@@ -149,14 +181,23 @@ def transfer(s, j):
         if f["rev"] != j["rev"]:
             raise ValueError()
         p = Path(j["path"])
-        p.parent.mkdir(exist_ok=True, parents=True)
         if not p.resolve().is_relative_to(root(s, j["cloud"])):
             raise PermissionError()
 
+        p.parent.mkdir(exist_ok=True, parents=True)
+        previous = None
+
         def checkpoint(count):
+            nonlocal previous
             with guard:
                 if j["status"] != "传输中":
                     raise InterruptedError()
+                now = time.monotonic()
+                if previous is None or count < previous[0]:
+                    previous = (count, now)
+                elif now - previous[1] >= 0.4:
+                    j["speed"] = int((count - previous[0]) / (now - previous[1]))
+                    previous = (count, now)
                 j["bytes"] = count
 
         raw = s.file(j["id"], progress=checkpoint)
@@ -213,7 +254,7 @@ def transfer(s, j):
                 except OSError:
                     pass
             j["busy"] = False
-            queue(s, {})
+            queue(s, {"settled": True})
 
 
 def mirror(s):
@@ -328,3 +369,27 @@ def grade_groups(s, cid):
             for g in groups
         ],
     )
+
+
+def notebook(s, d):
+    item = s.get(d["id"], "f")
+    folder = s.s.get("storage", {}).get("vault")
+    base = Path(folder).resolve() if folder else s.root.resolve() / "笔记"
+    course = base / safe(item["course"])
+    if course.is_symlink() or not course.resolve().is_relative_to(base):
+        raise ValueError("无效的笔记目录")
+    path = course / (safe(item["name"]) + " - " + safe(item["id"]) + ".md")
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("请检查笔记文件")
+    with guard:
+        if d.get("op") == "append":
+            text = d.get("text", "").strip()
+            if not text or len(text) > 64000 or d.get("confirm") is not True:
+                raise ValueError("请确认笔记内容，单条最多 64000 字")
+            course.mkdir(exist_ok=True, parents=True)
+            loc = max(1, int(d.get("page", 1)))
+            with path.open("a", encoding="utf8") as out:
+                if not out.tell():
+                    out.write(f"# {item['name']}\n\n{item['course']}\n")
+                out.write(f"\n## 第 {loc} 页 · {now().strftime('%Y-%m-%d %H:%M')}\n\n{text}\n")
+        return dict(text=path.read_text("utf8") if path.exists() else "", path=str(path))

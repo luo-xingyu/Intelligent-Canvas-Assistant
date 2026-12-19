@@ -164,3 +164,36 @@ def test_codex_early_stop(monkeypatch):
     c.cancel("before-launch")
     with pytest.raises(ValueError, match="已停止"):
         c.answer("问题", [], "before-launch")
+
+
+def test_restore_interrupted_transfer(tmp_path, demo):
+    student.storage(demo, dict(local=str(tmp_path)))
+    job = dict(key="test", id="f4", rev=demo.items["f4"]["rev"], name="demo.txt",
+               cloud=False, path=str(tmp_path / "demo.txt"), status="传输中", busy=True)
+    student.persist_queue(demo, [job])
+    student.queues.pop(str(demo.root), None)
+    for _ in range(300):
+        row = student.queue(demo, {})[0]
+        if not row.get("busy"):
+            break
+        time.sleep(.01)
+    assert row["status"] == "已下载"
+    assert (tmp_path / "demo.txt").read_bytes() == demo.file("f4")
+    assert student.queue(demo, {"op": "clear"}) == []
+    assert not student.restore_queue(demo)
+
+
+def test_notebook_appends_and_reads_external_edit(demo, tmp_path):
+    vault = tmp_path / "Vault"
+    vault.mkdir()
+    student.storage(demo, {"local": "", "vault": str(vault)})
+    args = dict(id="f0", page=2, op="append", confirm=True, text="第一次")
+    student.notebook(demo, args)
+    path = next(vault.rglob("*.md"))
+    with path.open("a", encoding="utf8") as f:
+        f.write("外部编辑")
+    result = student.notebook(demo, dict(args, text="第二次"))
+    assert result["text"].index("第一次") < result["text"].index("外部编辑") < result["text"].index("第二次")
+    assert "第 2 页" in result["text"]
+    with pytest.raises(ValueError):
+        student.notebook(demo, dict(args, confirm=False))
