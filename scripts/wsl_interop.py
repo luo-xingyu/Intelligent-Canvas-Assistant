@@ -12,7 +12,7 @@ def launch(start, args, **kwargs):
     except OSError as error:
         if (
             error.errno != errno.ENOEXEC
-            or not os.getenv("WSL_DISTRO_NAME")
+            or not (os.getenv("WSL_DISTRO_NAME") or os.getenv("WSL_INTEROP"))
             or not Path("/init").is_file()
         ):
             raise

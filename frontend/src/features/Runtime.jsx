@@ -6,7 +6,7 @@ import { useAppStore } from "../stores/useAppStore";
 const labels = {
   browser: [
     "校园登录浏览器与系统依赖",
-    "缺少可用的登录组件时，可下载 Chromium（约 210 MB），并在用户目录补齐依赖。",
+    "未找到可用浏览器时，下载 Chromium（Windows 约 320 MB，Linux 约 210 MB），仅安装到当前用户目录。",
   ],
   embedding: ["本地向量检索", "Qwen3-Embedding-0.6B · 约 625 MB"],
   rerank: ["本地精排", "BGE Reranker Base · 约 296 MB"],

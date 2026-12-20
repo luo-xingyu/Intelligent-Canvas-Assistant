@@ -1007,6 +1007,18 @@ def test_recording_tabs_for_enrolled_courses():
         client.video_tools("43")
 
 
+def test_model_probe_timeout_preserves_settings(monkeypatch):
+    import connections
+
+    def slow_model(url, **kwargs):
+        assert kwargs["timeout"] == (6, 75)
+        raise requests.ReadTimeout()
+
+    monkeypatch.setattr(requests, "post", slow_model)
+    with pytest.raises(ValueError, match="模型服务响应超时"):
+        connections.probe(dict(API_BASE_URL="https://example.test/v1", MODEL="qwen", API_KEY="fixture"))
+
+
 def test_local_connections(s, tmp_path, monkeypatch):
     import connections
     from dotenv import dotenv_values

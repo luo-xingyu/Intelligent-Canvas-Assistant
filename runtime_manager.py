@@ -285,9 +285,8 @@ def inspect(key, explicit=False):
     import retrieval
 
     if key == "browser":
-        if os.getenv("WSL_DISTRO_NAME") and school.windows_node():
-            if school.windows_login("probe" if explicit else "scan"):
-                return "Windows 浏览器已通过试开" if explicit else "Windows 浏览器可用"
+        if school.windows_login("probe" if explicit else "scan"):
+            return "Windows 浏览器已通过试开" if explicit else "Windows 浏览器可用"
         return probe_browser(visible=explicit)
     if key == "ocr":
         from documents import reader

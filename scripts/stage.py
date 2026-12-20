@@ -37,6 +37,7 @@ def payload(dest, windows=False):
             shutil.copy2(ROOT / "native/windows" / file, native)
     else:
         shutil.copy2(ROOT / "native/linux_window.py", dest / "native")
+        shutil.copy2(ROOT / "scripts/wsl_interop.py", dest / "native")
     shutil.copy2(ROOT / "native/windows/lecture.js", native)
     shutil.copy2(ROOT / "native/windows/login.cjs", native)
 

@@ -98,10 +98,15 @@ def windows_node():
 
 def windows_login(site):
     """WSL: keep the isolated Windows browser session off the network and disk IPC."""
-    if not os.getenv("WSL_DISTRO_NAME") or not windows_node():
+    if not (os.getenv("WSL_DISTRO_NAME") or os.getenv("WSL_INTEROP")) or not windows_node():
         return False
     import playwright
-    from desktop import windows_process
+    # AppRun clears WSL_DISTRO_NAME to keep Linux paths and the GTK shell.
+    # Use the host browser independently when WSL interop is available.
+    if (Path(__file__).resolve().parent / "native/wsl_interop.py").is_file():
+        from native.wsl_interop import launch as windows_process
+    else:
+        from desktop import windows_process
 
     def win(path):
         return subprocess.check_output(

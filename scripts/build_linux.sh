@@ -13,6 +13,8 @@ py=$(uv python find --managed-python 3.12)
 prefix=$("$py" -c 'import sys;print(sys.base_prefix)')
 cp -L "$py" "$D/runtime/bin/python3"
 cp -a "$prefix/lib/libpython3.12.so.1.0" "$prefix/lib/python3.12" "$D/runtime/lib/"
+# A small first-run dialog also works on minimal desktops without GTK or a browser.
+cp -a "$prefix/lib/"{libtcl*.so,tcl[0-9]*,tk[0-9]*} "$D/runtime/lib/"
 cp "$prefix/LICENSE"* "$D/runtime/" 2>/dev/null || true
 site=$D/runtime/lib/python3.12/site-packages
 # No package installer or IDLE in the immutable image.

@@ -505,7 +505,7 @@ def probe(v):
     token = v["CANVAS_TOKEN" if canvas else "API_KEY"]
     args = dict(
         headers={"Authorization": "Bearer " + token},
-        timeout=(6, 35),
+        timeout=(6, 35 if canvas else 75),
         allow_redirects=False,
     )
     try:
@@ -530,6 +530,9 @@ def probe(v):
             return "已连接 Canvas · " + str(body.get("name") or body["id"])
         if not canvas and body["choices"][0]["message"] is not None:
             return "模型响应正常 · " + v["MODEL"]
+    except requests.ReadTimeout as exc:
+        service = "Canvas" if canvas else "模型服务"
+        raise ValueError(f"{service}响应超时，请稍后重试。无需重新填写凭据。") from exc
     except (
         requests.RequestException,
         UnicodeError,

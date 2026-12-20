@@ -41,3 +41,40 @@ def test_headless_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(shell.webbrowser, "open", calls.append)
     shell.main()
     assert calls == [shell.LOCAL]
+
+
+def test_minimal_linux_uses_packaged_prompt_only_without_browser(monkeypatch, tmp_path):
+    root = tmp_path / "app"
+    bundled = tmp_path / "runtime/bin/python3"
+    bundled.parent.mkdir(parents=True)
+    bundled.touch()
+    monkeypatch.setattr(shell, "ROOT", root)
+    monkeypatch.setenv("DISPLAY", ":1")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setitem(shell.sys.modules, "webview", None)
+    monkeypatch.setattr(shell.sys, "argv", ["linux_window.py", "--updates"])
+    launches = []
+    monkeypatch.setattr(shell.os, "execv", lambda exe, argv: launches.append((exe, argv)))
+    monkeypatch.setattr(shell.webbrowser, "open", lambda url: True)
+    shell.main()
+    assert not launches
+    monkeypatch.setattr(shell.webbrowser, "open", lambda url: False)
+    shell.main()
+    assert launches == [(str(bundled), [str(bundled), shell.__file__, "--compat", "--updates"])]
+
+
+def test_packaged_wsl_host_window(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(shell, "ROOT", tmp_path)
+    monkeypatch.delenv("WSL_INTEROP", raising=False)
+    assert not shell.host_window(shell.LOCAL)
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/test_interop")
+    monkeypatch.setattr(shell.Path, "is_file", lambda p: True)
+
+    def start_host(start, args):
+        calls.append(args)
+        return SimpleNamespace(wait=lambda timeout: 0)
+
+    monkeypatch.setitem(shell.sys.modules, "wsl_interop", SimpleNamespace(launch=start_host))
+    assert shell.host_window(shell.LOCAL)
+    assert calls[0][1] == "--app=" + shell.LOCAL

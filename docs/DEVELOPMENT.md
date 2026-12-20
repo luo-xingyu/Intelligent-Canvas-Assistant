@@ -25,7 +25,9 @@ Flask 同时提供 API 和静态前端。访问 http://127.0.0.1:5178，
 Windows 和 WSL 需要 .NET Framework x64 编译器及 WebView2 Runtime。
 首次构建自动从 NuGet 获取 SDK；WSL 需要启用 Windows 互操作。
 原生 Linux 的启动脚本安装 pywebview。桌面窗口使用系统 Python、PyGObject、
-GTK 3 和 WebKit2GTK 4.1（兼容 4.0）。未安装时使用默认浏览器，
+GTK 3 和 WebKit2GTK 4.1（兼容 4.0）。缺少组件时尝试打开默认浏览器。
+在 WSLg 下测试 AppImage 时，如果 GTK 启动失败，会优先使用 Windows 的 Chrome 或 Edge 打开独立窗口，后台仍运行在 Linux。
+如果默认浏览器也不可用，AppImage 会在 X11 或 XWayland 桌面提示下载 Chromium，确认后打开独立窗口。
 诊断信息保存在 `$XDG_DATA_HOME/zhike/desktop.log`（默认 `~/.local/share`）。
 
 ## 验收

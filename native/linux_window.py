@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import tempfile
 import threading
 from urllib.request import ProxyHandler, Request, build_opener
@@ -142,6 +143,101 @@ def connect(window):
     view.connect("decide-policy", intercept)
 
 
+def host_window(url):
+    """Avoid an unresponsive WSLg app window on minimal WSL desktops."""
+    if not os.getenv("WSL_INTEROP") or not (ROOT / "native/wsl_interop.py").is_file():
+        return False
+    from wsl_interop import launch as start_host
+
+    for path in (
+        "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
+        "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    ):
+        if Path(path).is_file():
+            try:
+                proc = start_host(subprocess.Popen, [path, "--app=" + url])
+                return proc.wait(timeout=1) == 0
+            except subprocess.TimeoutExpired:
+                return True
+            except OSError:
+                logging.exception("无法打开宿主窗口")
+    return False
+
+
+def compatibility_window(cache):
+    """Run under the AppImage Python, not the host's GI interpreter."""
+    sys.path.insert(0, str(ROOT))
+    import school
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        chrome = Path(pw.chromium.executable_path)
+    if not chrome.is_file() and not offer_browser():
+        return
+    url = LOCAL + ("/#updates" if "--updates" in sys.argv else "/")
+    proc = subprocess.run(
+        [
+            str(chrome),
+            "--user-data-dir=" + str(cache / "chromium"),
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--app=" + url,
+        ],
+        env=school.browser_env(),
+    )
+    if proc.returncode:
+        from tkinter import messagebox
+
+        messagebox.showerror("知课", "兼容窗口启动失败。请检查图形环境或安装 WebKit2GTK。")
+
+
+def offer_browser():
+    import tkinter as tk
+    from tkinter import ttk
+
+    window = tk.Tk()
+    window.title("知课 · 首次启动")
+    frame = ttk.Frame(window, padding=24)
+    frame.pack()
+    ttk.Label(frame, text="需要安装窗口组件", font=("", 14, "bold")).pack(anchor="w")
+    status = ttk.Label(
+        frame,
+        wraplength=390,
+        text=(
+            "未找到 WebKit2GTK 或默认浏览器。可下载 Chromium（约 210 MB），"
+            "用于打开知课和校园登录窗口。只安装到当前用户目录。"
+        ),
+    )
+    status.pack(pady=16, anchor="w")
+    ready = False
+
+    def poll(start=False):
+        nonlocal ready
+        button.configure(state="disabled")
+        try:
+            args = dict(op="install", key="browser", confirm=True) if start else {}
+            with post("runtime", **args) as response:
+                job = json.load(response)["jobs"]["browser"]
+            percent = job.get("percent")
+            status.configure(text=job["text"] + (f" · {percent}%" if percent is not None else ""))
+            if job["state"] == "busy":
+                window.after(800, poll)
+                return
+            if job["state"] == "ready":
+                ready = True
+                window.destroy()
+                return
+        except (OSError, ValueError, KeyError):
+            status.configure(text="无法连接知课后台，请重新打开知课。")
+        button.configure(text="重试", state="normal")
+
+    button = ttk.Button(frame, text="下载并打开", command=lambda: poll(True))
+    button.pack(side="right")
+    ttk.Button(frame, text="取消", command=window.destroy).pack(side="left")
+    window.mainloop()
+    return ready
+
+
 def main():
     global webview, gtk_backend, GLib, Gtk, WebKit2
     cache = (
@@ -149,6 +245,9 @@ def main():
     )
     cache.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=cache / "desktop.log", level=logging.WARNING)
+    if "--compat" in sys.argv:
+        compatibility_window(cache)
+        return
     # Only pure Python shell dependencies; GI comes from the distribution.
     for vendor in (ROOT / "gtk", ROOT / ".venv/gtk"):
         if vendor.is_dir():
@@ -171,7 +270,16 @@ def main():
         )
     except Exception:
         logging.exception("GTK / WebKit2GTK 不可用，使用默认浏览器")
-        webbrowser.open(LOCAL)
+        if host_window(LOCAL + ("/#updates" if "--updates" in sys.argv else "/")):
+            return
+        if webbrowser.open(LOCAL):
+            return
+        bundled = ROOT.parent / "runtime/bin/python3"
+        if bundled.is_file() and os.getenv("DISPLAY"):
+            os.execv(
+                str(bundled),
+                [str(bundled), str(Path(__file__).resolve()), "--compat", *sys.argv[1:]],
+            )
         return
     try:
         post("windowClosed").close()
