@@ -3,6 +3,7 @@ import json, os, secrets, re, requests
 from pathlib import Path
 from datetime import timedelta
 from dotenv import load_dotenv
+from connections import model_label, model_settings
 from documents import render, parse, bundle
 from intelligence import now, date, ai, extract, model
 from canvas import Canvas
@@ -150,7 +151,7 @@ class Service:
             if x["kind"] == "f":
                 x.update(self.s.get("labels", {}).get(id, {}))
             if x["kind"] in ("a", "n"):
-                x["extractor"] = os.getenv("MODEL") if ai() else "local"
+                x["extractor"] = self.extractor()
             if x["kind"] == "a":
                 x["refs"] = [self.items.get(k, {}).get("rev") for k in x["attachments"]]
                 if not self.client and old:
@@ -302,8 +303,14 @@ class Service:
             mirror(self)
         self.save()
 
+    @staticmethod
+    def extractor():
+        config = model_settings()
+        return config["AI_PROVIDER"] + ":" + config["MODEL"] if ai() else "local"
+
     def analyze(self, x):
-        if not x.get("pending"):
+        extractor = self.extractor()
+        if not x.get("pending") and (x.get("edited") or x.get("extractor") == extractor):
             return x
         if x["kind"] == "a":
             self.index([k for k in x["attachments"] if k in self.items])
@@ -343,6 +350,7 @@ class Service:
                     if before is not None and before != x[field]:
                         event.setdefault("changes", {})[label] = [before, x[field]]
         x["pending"] = False
+        x["extractor"] = extractor
         return x
 
     def index(self, ids):
@@ -403,7 +411,7 @@ class Service:
             offline=getattr(self,"offline",False),
             live=bool(self.client),
             canSubmit=not getattr(self,"offline",False) and (not self.client or os.getenv("ALLOW_SUBMIT") == "true"),
-            model=os.getenv("MODEL") if ai() else "本地规则",
+            model=model_label(),
         )
 
     def get(self, id, kind):

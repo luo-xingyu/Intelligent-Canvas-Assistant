@@ -20,7 +20,7 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
     appearance: "外观与主题",
     canvas: "Canvas 账号",
     ai: "AI 模型",
-    codex: "外部助手与 MCP",
+    codex: "外部工具接入（MCP）",
     storage: "存储与云盘同步",
     sync: "同步与提醒",
     local: "本机数据",

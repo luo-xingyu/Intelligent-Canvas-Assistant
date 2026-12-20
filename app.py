@@ -309,59 +309,11 @@ def api(action):
             import school
 
             return jsonify(school.handle(s, d))
-        if action == "codexChat":
-            obj = s
-
-            def lookup(query):
-                words = str(query).lower().split()
-                rows = [
-                    {
-                        k: x.get(k)
-                        for k in ("name", "course", "kind", "due", "submitted")
-                    }
-                    for x in obj.items.values()
-                    if x.get("kind") in ("a", "n", "f")
-                ]
-                rows.sort(
-                    key=lambda r: (
-                        -sum(w in str(r).lower() for w in words),
-                        r["kind"] != "a",
-                        str(r["due"]),
-                    )
-                )
-                return rows[:35]
-
-            def frames():
-                try:
-                    for frame in codex_bridge.stream(d, lookup if obj else None):
-                        yield json.dumps(frame) + "\n"
-                except Exception as exc:
-                    yield (
-                        json.dumps(
-                            dict(
-                                error=str(exc)
-                                if type(exc) is ValueError
-                                else "Codex 连接失败，请重新检测"
-                            )
-                        )
-                        + "\n"
-                    )
-
-            return Response(frames(), mimetype="application/x-ndjson")
         if action == "agentConfig":
             return jsonify(mcpServers={"zhike": codex_bridge.server()})
         if action == "codex":
             if d.get("op") == "cancel":
                 return jsonify(codex_bridge.cancel(d["key"]))
-            if d.get("op") == "probe":
-                return jsonify(
-                    message="".join(
-                        f.get("delta", "")
-                        for f in codex_bridge.stream(
-                            dict(key=d["key"], q="仅回复 ZHIKE_OK", consent=True)
-                        )
-                    )
-                )
             return jsonify(codex_bridge.manage(d))
         if action == "release":
             return jsonify(
@@ -410,7 +362,7 @@ def api(action):
                 connections.save_connection(values, bool(d.get("protected")))
                 if "MODE" in values:
                     s = None
-            return jsonify(ok=True)
+            return jsonify(ok=True, model=connections.model_label())
         if action == "videoTools":
             if not s or not s.client:
                 raise ValueError("请先连接 Canvas")

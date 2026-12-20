@@ -329,16 +329,6 @@ def tutor(s, d, lock=guard):
         dict(**r, name=s.items.get(r["id"], {}).get("name", "选中文字"))
         for r in sources
     ]
-    if d.get("provider") == "codex":
-        from codex_bridge import answer as ask_cli
-
-        if d.get("consent") is not True:
-            raise ValueError("请确认将问题及所选材料发送给 Codex")
-        if not q.strip():
-            raise ValueError("请填写问题")
-        if ids and not refs:
-            raise ValueError("未找到可读正文，请更换引用材料")
-        return dict(answer=ask_cli(q, refs, d["key"]), refs=refs)
     if not refs:
         raise ValueError("未找到可读正文，请选择有文本的材料或粘贴字幕")
     answer = "当前使用本地规则，以下为相关原文。"

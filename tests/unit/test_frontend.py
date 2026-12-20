@@ -15,6 +15,7 @@ def test_frontend_assets(tmp_path, monkeypatch):
     client = app.app.test_client()
     home = client.get("/?desktop=1")
     assert home.data == b"production" and not home.cache_control.max_age
+    home.close()
     asset = client.get("/assets/index-abcdefgh.js")
     assert asset.data == b"export {}"
     assert asset.cache_control.immutable and asset.cache_control.max_age == 31536000

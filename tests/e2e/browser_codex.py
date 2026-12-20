@@ -18,31 +18,14 @@ with sync_playwright() as p:
             )
         ),
     )
-    requests = []
-
-    def reply(route):
-        requests.append(route.request.post_data_json)
-        route.fulfill(
-            content_type="application/x-ndjson",
-            body='{"delta":"12 月 25 日"}\n{"done":true}\n',
-        )
-
-    page.route("**/api/codexChat", reply)
-    page.goto("http://127.0.0.1:5181/?desktop=1")
-    page.click("#settingsLink")
-    page.click("text=外部助手")
-    page.click("#askCodex")
-    assert "Codex CLI" in page.locator(".ant-segmented-item-selected").last.inner_text()
-    page.fill("#input", "截止日期？")
-    page.press("#input", "Enter")
-    page.get_by_test_id("confirm-prompt").get_by_role("button",name="取消",exact=True).click()
-    assert not requests
-    page.press("#input", "Enter")
-    page.get_by_test_id("confirm-prompt").get_by_role("button",name="确认",exact=True).click()
-    page.wait_for_selector('#history:has-text("12 月 25 日")')
-    assert len(requests) == 1 and not requests[0]["courses"]
-    assert requests[0]["consent"] and not requests[0]["history"]
-    page.keyboard.press("Escape")
+    page.goto("http://127.0.0.1:5181/#/settings?section=ai")
+    page.locator('div[aria-label="模型接入方式"]').click()
+    page.get_by_text("Codex CLI", exact=True).last.click()
+    page.fill("[name=MODEL]", "fixture-model")
+    with page.expect_request("**/api/connections") as saving:
+        page.get_by_text("保存模型", exact=True).click()
+    assert saving.value.post_data_json["AI_PROVIDER"] == "codex"
+    assert saving.value.post_data_json["MODEL"] == "fixture-model"
     page.click("#nav3")
     page.fill("#input", "我正在输入的问题")
     page.click("text=@ 引用")

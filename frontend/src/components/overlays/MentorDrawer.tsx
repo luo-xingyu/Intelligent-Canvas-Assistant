@@ -1,5 +1,5 @@
 import { study, ask, tell, sessions } from "../../features/workspace";
-import { Drawer, Select, Button, Input, Space, Checkbox } from "antd";
+import { Drawer, Select, Button, Input, Space } from "antd";
 import { useState, useRef } from "react";
 import { useAppStore } from "../../stores/useAppStore";
 import { useMentorStore } from "../../stores/useMentorStore";
@@ -10,10 +10,9 @@ const RichContent = lazy(() => import("../common/RichContent"));
 const change = useMentorStore.setState;
 export default function MentorDrawer() {
   const data = useAppStore((s) => s.snapshot),
-    { open, ids, draft, provider, selection } = useMentorStore();
+    { open, ids, draft, selection } = useMentorStore();
   const [plan, schedule] = useState(false),
-    [busy, wait] = useState(false),
-    [consent, allow] = useState(false);
+    [busy, wait] = useState(false);
   const [result, answer] = useState<{
     answer: string;
     refs: { name: string; location: string; text: string }[];
@@ -22,40 +21,31 @@ export default function MentorDrawer() {
   function close() {
     controller.current?.abort();
     change({ open: false });
-    allow(false);
     answer(undefined);
   }
   if (!data) return null;
-  const codex = provider === "codex";
   async function send() {
     const q = draft.trim();
     if (busy) {
       controller.current?.abort();
       return;
     }
-    if (!q || (codex && !consent)) return;
-    if (!codex && !ids.length && !selection) {
+    if (!q) return;
+    if (!ids.length && !selection) {
       close();
       change({ draft: "" });
       study.route(3);
       ask(q);
       return;
     }
-    const key = crypto.randomUUID(),
-      active = new AbortController();
+    const active = new AbortController();
     controller.current = active;
-    if (codex)
-      active.signal.addEventListener(
-        "abort",
-        () => void api("codex", { op: "cancel", key }).catch(() => {}),
-        { once: true },
-      );
     wait(true);
     answer(undefined);
     try {
       const r = await api(
         "tutor",
-        { q, ids, selection, key, provider, consent: codex },
+        { q, ids, selection },
         active.signal,
       );
       answer(r);
@@ -93,24 +83,11 @@ export default function MentorDrawer() {
           value={ids}
           onChange={(ids) => {
             change({ ids });
-            allow(false);
-          }}
+                  }}
           options={Object.values(data.items).map((x) => ({
             value: x.id,
             label: x.name + " · " + x.course,
           }))}
-        />
-        <Select
-          data-testid="provider"
-          value={provider}
-          onChange={(provider) => {
-            change({ provider });
-            allow(false);
-          }}
-          options={[
-            { value: "default", label: data.model },
-            { value: "codex", label: "Codex CLI" },
-          ]}
         />
         {selection && (
           <details>
@@ -129,8 +106,7 @@ export default function MentorDrawer() {
             change({
               selection: (await f.slice(0, 20000).text()).slice(0, 4500),
             });
-            allow(false);
-          }}
+                  }}
         >
           <Button
             onClick={() => document.getElementById("mentor-file")?.click()}
@@ -151,8 +127,7 @@ export default function MentorDrawer() {
                 change({
                   selection: (await f.slice(0, 20000).text()).slice(0, 4500),
                 });
-                allow(false);
-              }
+                          }
             }}
           />
         </div>
@@ -164,16 +139,11 @@ export default function MentorDrawer() {
           value={draft}
           onChange={(e) => change({ draft: e.target.value })}
         />
-        {codex && (
-          <Checkbox checked={consent} onChange={(e) => allow(e.target.checked)}>
-            允许将本次问题和引用内容发送到 Codex CLI
-          </Checkbox>
-        )}
         <Space wrap>
           <Button
             type="primary"
             data-testid="send"
-            disabled={!busy && (!draft.trim() || (codex && !consent))}
+            disabled={!busy && !draft.trim()}
             onClick={send}
           >
             {busy ? "停止" : "发送"}

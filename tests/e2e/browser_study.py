@@ -42,7 +42,7 @@ with sync_playwright() as p:
     assert "90 分" in page.inner_text("#projected")
     page.keyboard.press("Escape")
     page.click("#settingsLink")
-    page.click("text=外部助手")
+    page.get_by_test_id("settings-codex").click()
     page.click("text=手动配置与其他 MCP 客户端")
     page.wait_for_selector("#mcp:has-text('connector.py')")
     page.keyboard.press("Escape")

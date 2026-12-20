@@ -117,9 +117,6 @@ type Inputs = {
     q: string;
     ids: string[];
     selection: string;
-    key: string;
-    provider: string;
-    consent: boolean;
   };
 
   sync: { verify?: boolean; update?: boolean };

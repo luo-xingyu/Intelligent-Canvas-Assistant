@@ -1,9 +1,9 @@
 """Read-only evidence selection and streaming for the conversation."""
 
 import json
-from connections import model_config
+from connections import model_settings
 import requests
-from intelligence import ai, search
+from intelligence import ai, search, codex_messages, model_request
 
 
 def evidence(service, ids, question):
@@ -35,9 +35,9 @@ def stream_answer(question, refs):
             yield f"〔{i}〕{r['text'][:200]}\n"
         return
     materials = [[i, r["location"], r["text"]] for i, r in enumerate(refs, 1)]
-    base_url, key, model_name = model_config()
+    config = model_settings()
     payload = dict(
-        model=model_name,
+        model=config["MODEL"],
         stream=True,
         messages=[
             dict(
@@ -50,9 +50,11 @@ def stream_answer(question, refs):
             ),
         ],
     )
-    with requests.post(
-        base_url.rstrip("/") + "/chat/completions",
-        headers={"Authorization": "Bearer " + key},
+    if config["AI_PROVIDER"] == "codex":
+        yield from codex_messages(payload["messages"], config)
+        return
+    with model_request(
+        config,
         json=payload,
         stream=True,
         timeout=(10, 90),

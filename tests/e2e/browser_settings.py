@@ -22,8 +22,7 @@ with sync_playwright() as p:
     page.fill("[name=CANVAS_TOKEN]", "fixture")
     assert page.input_value("[name=MODE]") == "live"
     page.get_by_test_id("settings-ai").click()
-    page.get_by_test_id("model-picker").click()
-    page.locator(".ant-select-item-option[title='Qwen3.8-27B · qwen']").click()
+    page.fill("[name=MODEL]", "qwen")
     assert page.input_value("[name=MODEL]") == "qwen"
     page.locator(".serviceForm").screenshot(path="/tmp/zkai.png")
     page.click("#probe")

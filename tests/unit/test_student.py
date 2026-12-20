@@ -117,20 +117,14 @@ def test_stop_active_transfer(tmp_path, demo, monkeypatch, op):
         assert Path(job["path"]).read_bytes() == b"x" * 20
 
 
-def test_codex_consent_and_sources(demo, monkeypatch):
-    import codex_bridge
-
+def test_tutor_uses_shared_model(demo, monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        codex_bridge, "answer", lambda *a: calls.append(a) or "结果 [1]"
-    )
-    d = dict(provider="codex", q="截止时间？", ids=["n0"], key="demo")
-    with pytest.raises(ValueError, match="确认"):
-        student.tutor(demo, d)
-    assert not calls
-    result = student.tutor(demo, dict(d, consent=True))
+    monkeypatch.setattr(student, "ai", lambda: True)
+    monkeypatch.setattr(student, "model", lambda *a: calls.append(a) or {"answer": "结果 [1]"})
+    result = student.tutor(demo, dict(q="截止时间？", ids=["n0"], provider="codex"))
     assert result["answer"] == "结果 [1]"
-    assert [r["id"] for r in calls[0][1]] == ["n0"]
+    assert result["refs"][0]["id"] == "n0"
+    assert calls[0][1][0] == "截止时间？"
 
 
 def test_codex_conflicts_and_secrets(monkeypatch):

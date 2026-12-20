@@ -13,12 +13,25 @@ ENV = Path(".env")
 _model_lock = Lock()
 
 
-def model_config():
+def model_settings():
     with _model_lock:
-        return os.environ["API_BASE_URL"], os.environ["API_KEY"], os.environ["MODEL"]
+        return {
+            k: os.getenv(k, DEFAULTS.get(k, ""))
+            for k in ("AI_PROVIDER", "API_BASE_URL", "API_KEY", "OLLAMA_URL", "MODEL")
+        }
+
+
+def model_label():
+    v = model_settings()
+    provider = v["AI_PROVIDER"]
+    if provider == "api" and not v["API_KEY"]:
+        return "本地规则"
+    return v["MODEL"]
 
 
 DEFAULTS = {
+    "AI_PROVIDER": "api",
+    "OLLAMA_URL": "http://127.0.0.1:11434",
     "CANVAS_URL": "https://oc.sjtu.edu.cn",
     "API_BASE_URL": "https://models.sjtu.edu.cn/api/v1",
     "MODEL": "deepseek-chat",
@@ -41,6 +54,40 @@ def candidate(d):
     canvas = d["section"] == "canvas"
     if not canvas and d["section"] != "ai":
         raise ValueError("未知设置")
+    if not canvas:
+        old = model_settings()
+        provider = d.get("AI_PROVIDER", old["AI_PROVIDER"])
+        if provider not in ("api", "ollama", "codex"):
+            raise ValueError("请选择模型接入方式")
+        if provider != "api":
+            name = d.get("MODEL", "").strip()
+            if (
+                not name
+                or len(name) > 200
+                or "${" in name
+                or any(c.isspace() or ord(c) < 32 for c in name)
+            ):
+                raise ValueError("请填写准确的模型名")
+            values = dict(AI_PROVIDER=provider, MODEL=name)
+            if provider == "ollama":
+                url = d.get("OLLAMA_URL", old["OLLAMA_URL"]).strip().rstrip("/")
+                u = urlsplit(url)
+                if (
+                    u.scheme not in ("http", "https")
+                    or u.hostname not in ("localhost", "127.0.0.1", "::1")
+                    or u.username is not None
+                    or u.path
+                    or u.query
+                    or u.fragment
+                    or "\\" in url
+                    or any(c.isspace() or ord(c) < 32 for c in url)
+                ):
+                    raise ValueError(
+                        "请填写本机 Ollama 服务地址，例如 http://127.0.0.1:11434"
+                    )
+                _ = u.port
+                values["OLLAMA_URL"] = url
+            return values
     address, secret, field = (
         ("CANVAS_URL", "CANVAS_TOKEN", "MODE")
         if canvas
@@ -75,11 +122,37 @@ def candidate(d):
         values[secret] = os.getenv(secret, "")
     if not values[secret] and (d.get("test") or (canvas and values[field] == "live")):
         raise ValueError("请填写 Canvas Token" if canvas else "请填写 API Key")
+    if not canvas:
+        values["AI_PROVIDER"] = "api"
     return values
 
 
 def probe(v):
     canvas = "CANVAS_URL" in v
+    if not canvas and v.get("AI_PROVIDER") in ("ollama", "codex"):
+        from intelligence import complete_messages
+
+        try:
+            text = complete_messages(
+                [{"role": "user", "content": "Reply only OK"}],
+                v,
+                timeout=110 if v["AI_PROVIDER"] == "ollama" else 45,
+                max_tokens=8,
+            )
+        except requests.Timeout as exc:
+            raise ValueError(
+                "模型响应超时；首次加载本机模型可能较慢，请稍后重试"
+            ) from exc
+        except requests.RequestException as exc:
+            code = exc.response.status_code if exc.response is not None else None
+            raise ValueError(
+                f"模型连接失败（HTTP {code}），请检查模型名称"
+                if code
+                else "无法连接模型服务，请检查 Ollama 是否已启动"
+            ) from exc
+        if not text.strip():
+            raise ValueError("模型未返回正文")
+        return "模型响应正常 · " + v["MODEL"]
     token = v["CANVAS_TOKEN" if canvas else "API_KEY"]
     args = dict(
         headers={"Authorization": "Bearer " + token},
@@ -161,6 +234,8 @@ def load_vault():
 def save_connection(values, protected):
     from uuid import uuid4
 
+    if "AI_PROVIDER" in values and values["AI_PROVIDER"] != "api":
+        return save(values)
     field = "CANVAS_TOKEN" if "CANVAS_TOKEN" in values else "API_KEY"
     pointer = field + "_VAULT"
     old = os.getenv(pointer, "")

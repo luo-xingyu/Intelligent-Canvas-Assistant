@@ -52,7 +52,7 @@ export function route(path: string) {
 export function start(navigate: (path: string) => void) {
   const saved = (k: string, v: unknown) => {
     if (k === "events") useCalendarStore.setState({ events: v as Plan[] });
-    if (k === "engine" || k === "sessions") useChatStore.setState({ [k]: v });
+    if (k === "sessions" && Array.isArray(v)) useChatStore.setState({ sessions: v });
   };
 
   const workspace = {
@@ -104,7 +104,7 @@ export function start(navigate: (path: string) => void) {
     ready(data: Snapshot) {
       const key = "canvas.chat.v1." + data.profile;
       useChatStore.setState({ active: key });
-      for (const name of ["events", "engine", "sessions"]) {
+      for (const name of ["events", "sessions"]) {
         const raw = localStorage.getItem(key + "." + name);
         if (raw) saved(name, JSON.parse(raw));
       }

@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { stream } from "../api/streams";
 type Chat = {
-  engine: "default" | "codex";
   sessions: { title: string; raw: string }[];
   active: string;
   busy: boolean;
@@ -9,7 +8,6 @@ type Chat = {
   streaming: boolean;
 };
 export const useChatStore = create<Chat>(() => ({
-  engine: "default",
   sessions: [],
   active: "",
   busy: false,

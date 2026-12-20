@@ -21,7 +21,6 @@ export const useMessages = create(() => ({
   rows: [],
   draft: "",
   active: null,
-  allowCourses: false,
 }));
 export function editMessage(draft) {
   chatDraft = draft;
@@ -721,11 +720,7 @@ async function saveToSyncFolder(id, progress) {
     tell(e.message);
   }
 }
-function codexDock() {
-  closeBox();
-  write("engine", "codex");
-  show(3);
-}
+
 async function enqueue(ids, cloud = false) {
   if (cloud && !(await api("storage")).cloud) {
     await storagePanel();
@@ -939,46 +934,6 @@ async function followSearch(r) {
   if (op && tab === 3)
     await prepare(op, context, { folder: "复习资料", topic: r.query });
 }
-async function codexChat(q) {
-  const courses = !!useMessages.getState().allowCourses;
-  const history = savedRows.slice(-8).map((x) => ({
-    role: x.mine ? "user" : "assistant",
-    text: x.text.slice(0, 1800),
-  }));
-  if (
-    !(await confirmAction(
-      "发送本次问题" +
-        (history.length ? "和最近 " + history.length + " 条对话" : "") +
-        "给 Codex？" +
-        (courses
-          ? "本次允许查询课程、作业截止时间、公告和课件标题。"
-          : "不读取课程。"),
-    ))
-  )
-    return;
-  chatDraft = "";
-  historyRows.push({ text: q, mine: true });
-  const task = async () => {
-    const key = crypto.randomUUID(),
-      signal = activeChat.controller.signal;
-    activeChat.partial = "";
-    const stream = workspace.stream;
-    await stream(
-      "codexChat",
-      { q, history, courses, key, consent: true },
-      signal,
-      (f) => {
-        if (f.phase) progress(f.phase);
-        if (f.delta) {
-          activeChat.partial += f.delta;
-          progress("Codex 正在回答…");
-        }
-      },
-    );
-    historyRows.push({ text: activeChat.partial, markdown: true });
-  };
-  return runChat(task, () => runChat(task));
-}
 let activeChat = null,
   retryChat = null,
   chatDraft = "",
@@ -1077,41 +1032,19 @@ async function ask(q, selectedRefs = []) {
   q = q.trim();
   if (activeChat || !q) return;
   if (selectedRefs.length) {
-    const provider = read("engine", "default"),
-      ids = selectedRefs.slice();
-    if (
-      provider === "codex" &&
-      !(await confirmAction(
-        "将问题和选中的 " + ids.length + " 份资料发送给 Codex？",
-      ))
-    )
-      return;
+    const ids = selectedRefs.slice();
     chatDraft = "";
     inlineId = null;
     expansion = null;
     context = ids;
     historyRows.push({ text: q, mine: true });
     const task = async (request) => {
-      const key = crypto.randomUUID();
-      if (provider === "codex")
-        activeChat.controller.signal.addEventListener(
-          "abort",
-          () => api("codex", { op: "cancel", key }).catch(() => {}),
-          { once: true },
-        );
-      const r = await request("tutor", {
-        q,
-        ids,
-        provider,
-        key,
-        consent: provider === "codex",
-      });
+      const r = await request("tutor", { q, ids });
       historyRows.push({ text: r.answer, markdown: true, refs: r.refs });
     };
     const retry = () => runChat(task, retry);
     return retry();
   }
-  if (read("engine", "default") === "codex") return codexChat(q);
   chatDraft = "";
   expansion = null;
   inlineId = null;
@@ -1243,7 +1176,6 @@ export {
   saveSettings,
   saveDirectory,
   saveToSyncFolder,
-  codexDock,
   inlineCheck,
   checkHere,
   expandSearch,
@@ -1295,10 +1227,7 @@ export const study = {
     videoCourse = name;
     show(4);
   },
-  session(engine) {
-    write("engine", engine);
-    redrawChat();
-  },
+
   route(i, name = "") {
     if (i === 7 && course !== name) {
       course = name;

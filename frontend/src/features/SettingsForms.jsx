@@ -10,7 +10,6 @@ import {
   reminders,
   saveSettings,
   verifyFiles,
-  codexDock,
   setModel,
   modal,
 } from "./workspace";
@@ -71,13 +70,13 @@ export function ServiceForm({ section }) {
 function Connection({ config: c, section, refresh }) {
   const canvas = section === "canvas",
     stored = canvas ? c.hasToken : c.hasKey;
-  const models = ["deepseek-chat", "deepseek-reasoner", "qwen3.8-27b", "qwen"];
   const [mode, source] = useState(c.MODE),
-    [model, choose] = useState(models.includes(c.MODEL) ? c.MODEL : ""),
+    [provider, setProvider] = useState(c.AI_PROVIDER || "api"),
     [clear, erase] = useState(false),
     [busy, wait] = useState(false),
     [message, status] = useState("");
   const ref = useRef();
+  const usesKey = canvas || provider === "api";
   async function send(test, reset = false) {
     const form = ref.current;
     if (!reset && !form.reportValidity()) return;
@@ -91,7 +90,7 @@ function Connection({ config: c, section, refresh }) {
       if (test) status(r.message);
       else if (canvas) location.reload();
       else {
-        setModel(clear || (!stored && !body.API_KEY) ? "本地规则" : body.MODEL);
+        setModel(r.model);
         tell("模型设置已保存");
         closeBox();
         refresh();
@@ -143,52 +142,44 @@ function Connection({ config: c, section, refresh }) {
           </>
         ) : (
           <>
+            <p>问答、作业自查和任务规划共用下面选定的模型。</p>
             <label>
-              模型服务地址 · Base URL
-              <Input
-                type="url"
-                required
-                name="API_BASE_URL"
-                defaultValue={c.API_BASE_URL}
-              />
-            </label>
-            <label>
-              模型
+              接入方式
+              <input type="hidden" name="AI_PROVIDER" value={provider} />
               <Select
-                data-testid="model-picker"
-                aria-label="模型"
-                value={model}
-                onChange={choose}
+                aria-label="模型接入方式"
+                value={provider}
+                onChange={(value) => { setProvider(value); erase(false); status(""); }}
                 options={[
-                  ...models.map((m, i) => ({
-                    value: m,
-                    label:
-                      [
-                        "DeepSeek V4 Flash",
-                        "DeepSeek 推理",
-                        "Qwen3.8-27B",
-                        "Qwen3.8-27B",
-                      ][i] +
-                      " · " +
-                      m,
-                  })),
-                  { value: "", label: "自定义调用名" },
+                  { value: "api", label: "OpenAI兼容API" },
+                  { value: "ollama", label: "本机Ollama" },
+                  { value: "codex", label: "Codex CLI" },
                 ]}
               />
             </label>
-            {model ? (
-              <input type="hidden" name="MODEL" value={model} />
-            ) : (
+            {provider !== "codex" && <label>
+              模型服务地址 · Base URL
               <Input
+                key={provider}
+                type="url"
+                required
+                name={provider === "ollama" ? "OLLAMA_URL" : "API_BASE_URL"}
+                defaultValue={provider === "ollama" ? c.OLLAMA_URL : c.API_BASE_URL}
+              />
+            </label>}
+            <label>
+              模型名
+              <Input
+                key={provider}
                 required
                 name="MODEL"
-                placeholder="输入模型调用名"
-                defaultValue={models.includes(c.MODEL) ? "" : c.MODEL}
+                placeholder={provider === "ollama" ? "输入已下载的模型及标签" : "输入服务支持的模型名"}
+                defaultValue={provider === (c.AI_PROVIDER || "api") ? c.MODEL : ""}
               />
-            )}
+            </label>
           </>
         )}
-        <label>
+        {usesKey && <label>
           {canvas ? "Canvas Token" : "API Key"} · {stored ? "已保存" : "未配置"}
           <Input.Password
             name={canvas ? "CANVAS_TOKEN" : "API_KEY"}
@@ -199,8 +190,8 @@ function Connection({ config: c, section, refresh }) {
               if (canvas && e.target.value) source("live");
             }}
           />
-        </label>
-        {(c.vaultAvailable || (canvas ? c.protectedCanvas : c.protectedAI)) && (
+        </label>}
+        {usesKey && (c.vaultAvailable || (canvas ? c.protectedCanvas : c.protectedAI)) && (
           <Checkbox
             name="protected"
             defaultChecked={canvas ? c.protectedCanvas : c.protectedAI}
@@ -208,7 +199,7 @@ function Connection({ config: c, section, refresh }) {
             使用系统凭据库保存{canvas ? "令牌" : "密钥"}
           </Checkbox>
         )}
-        {!canvas && stored && (
+        {!canvas && usesKey && stored && (
           <Checkbox
             name="clear"
             checked={clear}
@@ -231,7 +222,12 @@ function Connection({ config: c, section, refresh }) {
           </details>
         ) : (
           <p>
-            测试只发送一条简短消息，不含课程资料。未配置密钥时使用本地规则。
+            {provider === "codex"
+              ? "请先在运行后端的电脑上登录Codex CLI。选用后，AI任务的问题和相关材料会交给Codex处理。"
+              : provider === "ollama"
+                ? "请先启动本机Ollama并下载所填模型，无需API Key。"
+                : "可接入交大、OpenAI、DeepSeek等兼容服务。未配置API Key时使用本地规则。"}
+            测试连接只发送一条简短消息。
           </p>
         )}
         <div id="connectionStatus" role="status">
@@ -468,13 +464,6 @@ function Codex({ config }) {
       ))
     )
       return;
-    if (
-      op === "probe" &&
-      !(await confirmAction(
-        "发送一条不含课程内容的测试消息？将使用 Codex 额度。",
-      ))
-    )
-      return;
     wait(op);
     status("");
     try {
@@ -483,8 +472,7 @@ function Codex({ config }) {
         confirm: edit,
         key: crypto.randomUUID(),
       });
-      if (op === "probe") status("Codex 已回答：" + r.message.slice(0, 80));
-      else if (op === "test")
+      if (op === "test")
         status(
           "连接正常，已发现 " + r.tools.length + " 项工具并读取技能列表。",
         );
@@ -502,9 +490,9 @@ function Codex({ config }) {
     v = config.mcpServers.zhike;
   return (
     <>
-      <h2>Codex CLI</h2>
+      <h2>外部工具接入（MCP）</h2>
       <p>
-        在知课里提问无需注册 MCP。使用 Codex 账号额度，与学校 API Key 分开。
+        此处管理外部助手对知课工具的访问。应用内使用的模型在「AI模型」中设置。
       </p>
       <p id="cliStatus">
         {busy
@@ -515,20 +503,6 @@ function Codex({ config }) {
             : "未找到 Codex CLI"}
       </p>
       <div className="flow">
-        <Button
-          type="primary"
-          id="askCodex"
-          disabled={!info.loggedIn}
-          onClick={codexDock}
-        >
-          用 Codex 提问
-        </Button>
-        <Button
-          disabled={!info.loggedIn || !!busy}
-          onClick={() => run("probe")}
-        >
-          测试回答
-        </Button>
         <Button disabled={!!busy} onClick={() => run("status")}>
           重新检测
         </Button>

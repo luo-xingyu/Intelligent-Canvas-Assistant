@@ -2,25 +2,18 @@ import {
   useMessages,
   newSession,
   sessions,
-  study,
   clearConversation,
   connections,
 } from "../features/workspace";
 import { Chat } from "../features/Chat";
 import { Skills } from "../features/Skills";
-import { Button, Segmented, Switch } from "antd";
-import { useEffect, useState } from "react";
+import { Button, Segmented } from "antd";
+import { useState } from "react";
 import { History, Plus, Settings2 } from "lucide-react";
 import { useChatStore } from "../stores/useChatStore";
 import { useData } from "./shared";
 export default function AssistantPage() {
-  useEffect(
-    () => () => {
-      useMessages.setState({ allowCourses: false });
-    },
-    [],
-  );
-  const { engine, sessions: history, busy, count } = useChatStore(),
+  const { sessions: history, busy, count } = useChatStore(),
     data = useData();
   const revision = useMessages((s) => s.revision);
   const [section, open] = useState("对话助手");
@@ -57,38 +50,7 @@ export default function AssistantPage() {
             </Button>
           </div>
           <div className="engine flow">
-            <Segmented
-              data-testid="chat-engine"
-              disabled={busy}
-              value={engine}
-              options={[
-                {
-                  label:
-                    data.model === "本地规则"
-                      ? data.model
-                      : "校内模型 · " + data.model,
-                  value: "default",
-                },
-                { label: "Codex CLI", value: "codex" },
-              ]}
-              onChange={(v) => {
-                useMessages.setState({ allowCourses: false });
-                study.session(v);
-              }}
-            />
-            {engine === "codex" && (
-              <label>
-                <Switch
-                  disabled={busy}
-                  id="courseAccess"
-                  onChange={(allowCourses) =>
-                    useMessages.setState({ allowCourses })
-                  }
-                  data-testid="course-access"
-                />{" "}
-                允许只读查课
-              </label>
-            )}
+            <span>当前模型：{data.model}</span>
             <small>引用 {count} 份</small>
             <Button type="text" onClick={clearConversation} disabled={busy}>
               清空对话
