@@ -350,18 +350,22 @@ def api(action):
             return jsonify(student.tutor(obj, d, lock))
         if action == "connections":
             if not d:
-                return jsonify(connections.public())
+                with lock:
+                    return jsonify(connections.public())
+            if d.get("section") == "ai" and d.get("op"):
+                with lock:
+                    message = connections.manage_model_profiles(d)
+                    return jsonify(ok=True, model=connections.model_label(), message=message)
+            if d.get("section") == "canvas" and not d.get("test"):
+                with lock:
+                    if connections.manage_canvas(d):
+                        s = None
+                return jsonify(ok=True)
             values = connections.candidate(d)
             if d.get("test"):
                 return jsonify(message=connections.probe(values))
-            if values.get("MODE") == "live":
-                connections.probe(values)
             with lock:
-                if "MODE" in values:
-                    values["OFFLINE_PROFILE"] = ""
                 connections.save_connection(values, bool(d.get("protected")))
-                if "MODE" in values:
-                    s = None
             return jsonify(ok=True, model=connections.model_label())
         if action == "videoTools":
             if not s or not s.client:

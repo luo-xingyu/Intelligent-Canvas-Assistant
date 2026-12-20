@@ -74,11 +74,13 @@ def environment():
         if k.upper()
         not in {
             "CANVAS_TOKEN",
+            "CANVAS_ACCOUNTS",
             "API_KEY",
             "CANVAS_URL",
             "API_BASE_URL",
             "MODEL",
             "AI_PROVIDER",
+            "AI_PROFILES",
             "OLLAMA_URL",
             "ALLOW_SUBMIT",
             "CODEX_THREAD_ID",

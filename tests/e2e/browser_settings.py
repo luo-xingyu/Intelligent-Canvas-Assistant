@@ -20,7 +20,7 @@ with sync_playwright() as p:
     page.locator(".serviceForm").screenshot(path="/tmp/zkcanvas.png")
     page.once("dialog", lambda d: d.accept())
     page.fill("[name=CANVAS_TOKEN]", "fixture")
-    assert page.input_value("[name=MODE]") == "live"
+    assert page.locator('[name="CANVAS_TOKEN"]').get_attribute("required") is not None
     page.get_by_test_id("settings-ai").click()
     page.fill("[name=MODEL]", "qwen")
     assert page.input_value("[name=MODEL]") == "qwen"

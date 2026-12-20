@@ -3,12 +3,15 @@ import { Drawer, Select, Button, Input, Space } from "antd";
 import { useState, useRef } from "react";
 import { useAppStore } from "../../stores/useAppStore";
 import { useMentorStore } from "../../stores/useMentorStore";
+import { useChatStore } from "../../stores/useChatStore";
 import { api } from "../../api/endpoints";
 import ReviewPlanModal from "./ReviewPlanModal";
+import ModelPicker from "../common/ModelPicker";
 import { lazy, Suspense } from "react";
 const RichContent = lazy(() => import("../common/RichContent"));
 const change = useMentorStore.setState;
 export default function MentorDrawer() {
+  const switching = useChatStore((s) => s.modelSwitching);
   const data = useAppStore((s) => s.snapshot),
     { open, ids, draft, selection } = useMentorStore();
   const [plan, schedule] = useState(false),
@@ -30,7 +33,7 @@ export default function MentorDrawer() {
       controller.current?.abort();
       return;
     }
-    if (!q) return;
+    if (!q || useChatStore.getState().modelSwitching) return;
     if (!ids.length && !selection) {
       close();
       change({ draft: "" });
@@ -73,6 +76,7 @@ export default function MentorDrawer() {
       onClose={close}
     >
       <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        {open && <ModelPicker busy={busy} />}
         <Select
           style={{ width: "100%" }}
           data-testid="references"
@@ -143,7 +147,7 @@ export default function MentorDrawer() {
           <Button
             type="primary"
             data-testid="send"
-            disabled={!busy && !draft.trim()}
+            disabled={!busy && (switching || !draft.trim())}
             onClick={send}
           >
             {busy ? "停止" : "发送"}

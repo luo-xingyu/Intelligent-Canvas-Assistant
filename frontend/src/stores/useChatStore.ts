@@ -6,6 +6,7 @@ type Chat = {
   busy: boolean;
   count: number;
   streaming: boolean;
+  modelSwitching: boolean;
 };
 export const useChatStore = create<Chat>(() => ({
   sessions: [],
@@ -13,6 +14,7 @@ export const useChatStore = create<Chat>(() => ({
   busy: false,
   count: 0,
   streaming: false,
+  modelSwitching: false,
 }));
 export const runStream: typeof stream = async (...args) => {
   useChatStore.setState({ streaming: true });

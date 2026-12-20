@@ -56,6 +56,7 @@ export function start(navigate: (path: string) => void) {
   };
 
   const workspace = {
+    modelSwitching: () => useChatStore.getState().modelSwitching,
     preview,
     article: (article: string) => set({ article }),
     date: (date: string) => set({ date }),

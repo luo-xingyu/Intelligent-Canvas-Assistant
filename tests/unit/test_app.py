@@ -16,6 +16,8 @@ def s(tmp_path, monkeypatch):
     monkeypatch.setenv("RERANK", "off")
     monkeypatch.setenv("API_KEY", "")
     monkeypatch.setenv("MODE", "demo")
+    for key in ("CANVAS_ACCOUNTS", "CANVAS_ACCOUNT_ID", "CANVAS_TOKEN_VAULT", "OFFLINE_PROFILE"):
+        monkeypatch.setenv(key, "")
     obj = Service(tmp_path)
     obj.sync()
     monkeypatch.setattr(app, "s", obj)
@@ -482,6 +484,40 @@ def test_missing_model_intent_clarifies(s, monkeypatch):
     monkeypatch.setattr(skills, "ai", lambda: True)
     monkeypatch.setattr(skills, "model", lambda *args: {})
     assert route(s, "请处理一下", [])["op"] == "ask"
+
+
+@pytest.mark.parametrize("question", ["你好", "你能做什么", "为什么天空是蓝色的？"])
+def test_chat_reply_uses_active_model(s, monkeypatch, question):
+    import skills
+
+    def respond(prompt, data):
+        assert "可用课程工具" in prompt and data[0] == question
+        return {"op": "reply", "message": "模型生成的回答"}
+
+    monkeypatch.setattr(skills, "ai", lambda: True)
+    monkeypatch.setattr(skills, "model", respond)
+    response = post("chat", q=question, context=[], staged=True)
+    assert response.json == dict(op="reply", ids=[], message="模型生成的回答")
+
+
+def test_time_query_uses_clock_without_model(s, monkeypatch):
+    import skills
+    from datetime import datetime
+
+    monkeypatch.setattr(skills, "now", lambda: datetime.fromisoformat("2030-01-01T09:07:00+08:00"))
+    monkeypatch.setattr(skills, "model", lambda *args: pytest.fail("time must use the clock"))
+    assert route(s, "现在几点", [])["message"] == "现在是09:07（北京时间，UTC+8）。"
+
+
+def test_model_can_pick_tool_or_ask_for_missing_information(s, monkeypatch):
+    import skills
+
+    monkeypatch.setattr(skills, "ai", lambda: True)
+    monkeypatch.setattr(skills, "model", lambda *args: {"op": "ask", "message": "是指哪门课程？"})
+    assert route(s, "帮我处理一下", [])["message"] == "是指哪门课程？"
+    monkeypatch.setattr(skills, "model", lambda *args: {"op": "todo", "index": 1})
+    assert route(s, "把这场会列为行动事项", ["n0"])["op"] == "todo"
+    assert not s.s["todos"]
 
 
 def test_structure_and_filename(s, monkeypatch):
@@ -1007,6 +1043,54 @@ def test_local_connections(s, tmp_path, monkeypatch):
     assert env.read_text() == before
     assert post(**canvas).json["ok"] and app.s is None
     assert dotenv_values(env)["MODE"] == "live"
+
+
+def test_saved_canvas_accounts(s, tmp_path, monkeypatch):
+    import connections
+    from dotenv import dotenv_values
+
+    env = tmp_path / ".env"
+    monkeypatch.setattr(connections, "ENV", env)
+    monkeypatch.setenv("MODE", "live")
+    monkeypatch.setenv("CANVAS_TOKEN", "old-secret")
+    monkeypatch.setenv("CANVAS_URL", "https://canvas.test")
+    tokens = {"old-secret": (1, "甲"), "new-secret": (2, "乙")}
+
+    def profile(url, headers, **kwargs):
+        assert url == "https://canvas.test/api/v1/users/self/profile"
+        response = requests.Response()
+        row = tokens.get(headers["Authorization"].removeprefix("Bearer "))
+        response.status_code = 200 if row else 401
+        if row:
+            response._content = ('{"id":%s,"name":"%s"}' % row).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", profile)
+    client = app.app.test_client()
+
+    def settings(**body):
+        return client.post("/api/connections", headers={"X-Canvas": "local"}, json=body)
+
+    assert settings().json["activeCanvasAccount"] == "legacy"
+    assert settings(section="canvas", op="add", MODE="live", CANVAS_URL="https://canvas.test", CANVAS_TOKEN="new-secret").json["ok"]
+    state = settings()
+    assert len(state.json["canvasAccounts"]) == 2
+    assert b"old-secret" not in state.data and b"new-secret" not in state.data
+    added = state.json["activeCanvasAccount"]
+    assert settings(section="canvas", op="switch", id="legacy").json["ok"]
+    assert dotenv_values(env)["CANVAS_TOKEN"] == "old-secret"
+    tokens.pop("new-secret")
+    assert settings(section="canvas", op="switch", id=added).status_code == 400
+    assert settings().json["activeCanvasAccount"] == "legacy"
+    assert settings(section="canvas", op="delete", id=added).json["ok"]
+    assert settings().json["activeCanvasAccount"] == "legacy"
+    assert "new-secret" not in env.read_text()
+    assert settings(section="canvas", op="demo").json["ok"]
+    assert len(settings().json["canvasAccounts"]) == 1
+    assert settings(section="canvas", op="switch", id="legacy").json["ok"]
+    assert settings(section="canvas", op="delete", id="legacy").json["ok"]
+    assert settings().json["MODE"] == "demo"
+    assert not settings().json["canvasAccounts"] and "old-secret" not in env.read_text()
 
 
 def test_only_explicit_module_weeks():

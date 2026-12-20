@@ -306,7 +306,7 @@ class Service:
     @staticmethod
     def extractor():
         config = model_settings()
-        return config["AI_PROVIDER"] + ":" + config["MODEL"] if ai() else "local"
+        return ":".join((config["AI_PROVIDER"], config["MODEL"], os.getenv("AI_ACTIVE_PROFILE", ""))) if ai() else "local"
 
     def analyze(self, x):
         extractor = self.extractor()

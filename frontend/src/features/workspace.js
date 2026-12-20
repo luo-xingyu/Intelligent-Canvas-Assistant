@@ -1030,6 +1030,7 @@ function expandSearch() {
 }
 async function ask(q, selectedRefs = []) {
   q = q.trim();
+  if (workspace.modelSwitching()) return tell("正在切换模型，请稍后发送");
   if (activeChat || !q) return;
   if (selectedRefs.length) {
     const ids = selectedRefs.slice();
@@ -1106,8 +1107,8 @@ async function ask(q, selectedRefs = []) {
         return;
       }
     }
-    if (r.op === "ask" && !r.next) {
-      historyRows.push({ text: r.message || "" });
+    if (r.op === "reply" || (r.op === "ask" && !r.next)) {
+      historyRows.push({ text: r.message || "", markdown: r.op === "reply" });
       return;
     }
     const id = r.ids[0];

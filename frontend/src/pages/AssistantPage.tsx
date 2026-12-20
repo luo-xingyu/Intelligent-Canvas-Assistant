@@ -11,10 +11,9 @@ import { Button, Segmented } from "antd";
 import { useState } from "react";
 import { History, Plus, Settings2 } from "lucide-react";
 import { useChatStore } from "../stores/useChatStore";
-import { useData } from "./shared";
+import ModelPicker from "../components/common/ModelPicker";
 export default function AssistantPage() {
-  const { sessions: history, busy, count } = useChatStore(),
-    data = useData();
+  const { sessions: history, busy, count } = useChatStore();
   const revision = useMessages((s) => s.revision);
   const [section, open] = useState("对话助手");
   return (
@@ -50,7 +49,7 @@ export default function AssistantPage() {
             </Button>
           </div>
           <div className="engine flow">
-            <span>当前模型：{data.model}</span>
+            <ModelPicker busy={busy} />
             <small>引用 {count} 份</small>
             <Button type="text" onClick={clearConversation} disabled={busy}>
               清空对话

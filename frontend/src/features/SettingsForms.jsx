@@ -68,21 +68,42 @@ export function ServiceForm({ section }) {
   );
 }
 function Connection({ config: c, section, refresh }) {
-  const canvas = section === "canvas",
-    stored = canvas ? c.hasToken : c.hasKey;
-  const [mode, source] = useState(c.MODE),
-    [provider, setProvider] = useState(c.AI_PROVIDER || "api"),
+  const canvas = section === "canvas";
+  const [provider, setProvider] = useState(c.AI_PROVIDER || "api"),
     [clear, erase] = useState(false),
     [busy, wait] = useState(false),
     [message, status] = useState("");
   const ref = useRef();
+  const [account, selectAccount] = useState(c.activeCanvasAccount || "");
+  const [profileId, selectProfile] = useState(c.activeModelProfile || "");
+  const profiles = c.modelProfiles || [];
+  const profile = profiles.find((row) => row.id === profileId);
+  const modelFieldsKey = `${profileId}:${provider}`;
+  const savedAccounts = c.canvasAccounts || [];
   const usesKey = canvas || provider === "api";
-  async function send(test, reset = false) {
+  async function manage(op) {
+    const selected = savedAccounts.find((row) => row.id === account);
+    if (op === "delete" && (!selected || !(await confirmAction(
+      `删除本机保存的账号「${selected.name}」？${account === c.activeCanvasAccount ? "删除当前账号后将返回演示课程。" : ""}`,
+    )))) return;
+    wait(true);
+    status(op === "switch" ? "正在验证账号…" : "正在更新账号…");
+    try {
+      await api("connections", { section, op, id: account });
+      if (op !== "delete" || account === c.activeCanvasAccount) location.reload();
+      else { tell("已删除保存的账号"); refresh(); }
+    } catch (e) {
+      status(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function send(test) {
     const form = ref.current;
-    if (!reset && !form.reportValidity()) return;
-    const body = reset
-      ? { CANVAS_URL: c.CANVAS_URL, MODE: "demo", clear: true }
-      : Object.fromEntries(new FormData(form));
+    if (!form.reportValidity()) return;
+    const body = Object.fromEntries(new FormData(form));
+    if (canvas) Object.assign(body, { MODE: "live", op: "add" });
+    else Object.assign(body, { op: "profile", id: profileId });
     wait(true);
     status(test ? "正在测试连接…" : "正在保存…");
     try {
@@ -91,10 +112,25 @@ function Connection({ config: c, section, refresh }) {
       else if (canvas) location.reload();
       else {
         setModel(r.model);
+        window.dispatchEvent(new Event("model-profiles-changed"));
         tell("模型设置已保存");
         closeBox();
         refresh();
       }
+    } catch (e) {
+      status(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function deleteProfile() {
+    if (!profile || !(await confirmAction(`删除模型配置「${profile.name}」？`))) return;
+    wait(true);
+    try {
+      const r = await api("connections", { section: "ai", op: "delete", id: profile.id });
+      setModel(r.model);
+      window.dispatchEvent(new Event("model-profiles-changed"));
+      refresh();
     } catch (e) {
       status(e.message);
     } finally {
@@ -113,23 +149,30 @@ function Connection({ config: c, section, refresh }) {
       }}
     >
       <h2>{canvas ? "Canvas 账号" : "AI 模型"}</h2>
-      {canvas && <p>粘贴新账号的令牌，验证通过后才会替换当前账号。</p>}
+      {canvas && <p>选择已保存的账号即可切换。新账号只需输入一次令牌。</p>}
       <fieldset disabled={busy}>
         {canvas ? (
           <>
             <label>
-              课程来源
-              <input type="hidden" name="MODE" value={mode} />
+              已保存账号
               <Select
-                aria-label="课程来源"
-                value={mode}
-                onChange={source}
-                options={[
-                  { value: "demo", label: "演示课程" },
-                  { value: "live", label: "我的 Canvas 课程" },
-                ]}
+                aria-label="已保存账号"
+                value={account || undefined}
+                onChange={selectAccount}
+                placeholder={savedAccounts.length ? "请选择账号" : "暂无已保存账号"}
+                options={savedAccounts.map(({ id, name }) => ({
+                  value: id,
+                  label: name,
+                }))}
               />
             </label>
+            <div className="flow">
+              <Button disabled={!account || busy || account === c.activeCanvasAccount} onClick={() => manage("switch")}>切换到此账号</Button>
+              <Button danger disabled={!account || busy} onClick={() => manage("delete")}>删除账号</Button>
+              <Button disabled={busy || c.MODE === "demo"} onClick={() => manage("demo")}>使用演示课程</Button>
+            </div>
+            <Divider />
+            <h3>添加账号或更新令牌</h3>
             <label>
               Canvas 站点
               <Input
@@ -142,7 +185,25 @@ function Connection({ config: c, section, refresh }) {
           </>
         ) : (
           <>
-            <p>问答、作业自查和任务规划共用下面选定的模型。</p>
+            <p>可保存多套配置，并在对话中切换应用当前使用的模型。</p>
+            <label>
+              编辑配置
+              <Select
+                aria-label="编辑模型配置"
+                value={profileId}
+                onChange={(id) => {
+                  selectProfile(id);
+                  setProvider(profiles.find((row) => row.id === id)?.AI_PROVIDER || c.AI_PROVIDER || "api");
+                  erase(false);
+                  status("");
+                }}
+                options={[{ value: "", label: "新增配置" }, ...profiles.map((row) => ({ value: row.id, label: row.name }))]}
+              />
+            </label>
+            <label>
+              配置名称
+              <Input key={profileId} name="name" maxLength={120} defaultValue={profile?.name || ""} placeholder="可选，留空使用模型名" />
+            </label>
             <label>
               接入方式
               <input type="hidden" name="AI_PROVIDER" value={provider} />
@@ -160,46 +221,46 @@ function Connection({ config: c, section, refresh }) {
             {provider !== "codex" && <label>
               模型服务地址 · Base URL
               <Input
-                key={provider}
+                key={modelFieldsKey}
                 type="url"
                 required
                 name={provider === "ollama" ? "OLLAMA_URL" : "API_BASE_URL"}
-                defaultValue={provider === "ollama" ? c.OLLAMA_URL : c.API_BASE_URL}
+                defaultValue={provider === "ollama" ? profile?.OLLAMA_URL || c.OLLAMA_URL : profile?.API_BASE_URL || c.API_BASE_URL}
               />
             </label>}
             <label>
               模型名
               <Input
-                key={provider}
+                key={modelFieldsKey}
                 required
                 name="MODEL"
                 placeholder={provider === "ollama" ? "输入已下载的模型及标签" : "输入服务支持的模型名"}
-                defaultValue={provider === (c.AI_PROVIDER || "api") ? c.MODEL : ""}
+                defaultValue={provider === (profile?.AI_PROVIDER || c.AI_PROVIDER || "api") ? profile?.MODEL || c.MODEL : ""}
               />
             </label>
           </>
         )}
         {usesKey && <label>
-          {canvas ? "Canvas Token" : "API Key"} · {stored ? "已保存" : "未配置"}
+          {canvas ? "Canvas令牌" : `API Key · ${profile?.hasKey ? "已保存" : "未配置"}`}
           <Input.Password
+            key={modelFieldsKey}
             name={canvas ? "CANVAS_TOKEN" : "API_KEY"}
             autoComplete="new-password"
             disabled={clear}
-            placeholder={stored ? "留空保留，输入新值替换" : "粘贴到这里"}
-            onChange={(e) => {
-              if (canvas && e.target.value) source("live");
-            }}
+            required={canvas}
+            placeholder={!canvas && profile?.hasKey ? "留空保留此配置的密钥" : "粘贴到这里"}
           />
         </label>}
-        {usesKey && (c.vaultAvailable || (canvas ? c.protectedCanvas : c.protectedAI)) && (
+        {usesKey && (c.vaultAvailable || (canvas ? c.protectedCanvas : profile?.protected)) && (
           <Checkbox
+            key={modelFieldsKey}
             name="protected"
-            defaultChecked={canvas ? c.protectedCanvas : c.protectedAI}
+            defaultChecked={canvas ? c.protectedCanvas : profile?.protected}
           >
             使用系统凭据库保存{canvas ? "令牌" : "密钥"}
           </Checkbox>
         )}
-        {!canvas && usesKey && stored && (
+        {!canvas && usesKey && profile?.hasKey && (
           <Checkbox
             name="clear"
             checked={clear}
@@ -234,27 +295,12 @@ function Connection({ config: c, section, refresh }) {
           {message}
         </div>
         <div className="flow">
-          {canvas && stored && (
-            <Button
-              danger
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  await confirmAction(
-                    "清除已保存的 Canvas 令牌并返回演示课程？",
-                  )
-                )
-                  send(false, true);
-              }}
-            >
-              清除 Canvas 令牌
-            </Button>
-          )}
+          {!canvas && profile && <Button danger disabled={busy} onClick={deleteProfile}>删除配置</Button>}
           <Button id="probe" disabled={busy} onClick={() => send(true)}>
             测试连接
           </Button>
           <Button type="primary" htmlType="submit" disabled={busy}>
-            {canvas ? "保存并同步" : "保存模型"}
+            {canvas ? "保存并切换" : "保存模型"}
           </Button>
         </div>
       </fieldset>

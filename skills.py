@@ -3,6 +3,19 @@ from intelligence import ai, model, now, date, search
 import re
 
 
+TOOL_GUIDE = (
+    "可用课程工具：assignments 查询作业与要求；news 查询公告和评分；"
+    "search 查找课件并可基于原文问答；check 检查作业草稿；"
+    "todo 从公告准备待办；delete 准备删除待办；submit 准备提交作业；"
+    "download、merge、summary 分别准备下载、合并和整理资料；clock 读取当前北京时间。"
+    "应用负责实际调用，写操作须让用户确认。"
+)
+
+
+def clock_reply(context):
+    return dict(op="reply", ids=context, message=f"现在是{now():%H:%M}（北京时间，UTC+8）。")
+
+
 def route(s, q, context, *, staged=False, forced=None):
     rows = list(s.items.values())
     op = ""
@@ -64,12 +77,11 @@ def route(s, q, context, *, staged=False, forced=None):
     ):
         return dict(op="assignments", ids=context, steps=["requirements"])
 
-    if re.fullmatch(r"(你好|您好|嗨|hello|hi|在吗|你能做什么)[！!？?。 ]*", q, re.I):
-        return dict(
-            op="ask",
-            ids=context,
-            message="你好！我可以查未交作业、从公告创建待办，也可以按知识点找课件。",
-        )
+    if not forced and re.fullmatch(
+        r"(?:请问[，, ]*)?(?:现在|当前|此刻)(?:是|的时间是)?(?:几点(?:钟)?(?:了)?|什么时间|时间是多少)[？?。！! ]*",
+        q.strip(),
+    ):
+        return clock_reply(context)
     if (
         not forced
         and ai()
@@ -81,7 +93,14 @@ def route(s, q, context, *, staged=False, forced=None):
         )
     ):
         intent = model(
-            '识别意图并规划步骤。steps 是按顺序执行的后续动作数组，作业需要说明时加requirements，资料综合问答加answer，公告转待办加todo，搜索后要合并、摘要或下载时加merge、summary或download；只选用户明确要求的动作。assignments作业列表、news公告评分、todo设置待办、check自查、submit提交作业、search检索文件。course仅在明确给出课程名时填写。输出 {"op":"assignments|news|todo|delete|check|submit|search|download|merge|summary|ask","days":0,"index":0,"course":"","term":"检索词","steps":[],"unsubmitted":false}。index为上次结果序号从1起，0表示未指定。days为未来天数。',
+            '你是Canvas助手。识别意图，决定直接回答还是使用工具。'
+            '打招呼、询问能力、通用知识等不需要课程数据的问题，返回 op="reply"，并在 message 中自然回答。'
+            '只在用户明确请求课程查询或操作时选择工具。缺少必要信息时用 op="ask"，message 只询问缺少的信息。'
+            '不要声称已经完成查询或操作。'
+            + TOOL_GUIDE
+            + '作业说明加requirements，基于课件回答加answer，搜索后需整理时加merge、summary或download。'
+            'course仅在明确给出课程名时填写；index为上次结果序号，从1起。'
+            '输出 {"op":"reply|ask|clock|assignments|news|todo|delete|check|submit|search|download|merge|summary","message":"","days":0,"index":0,"course":"","term":"","steps":[],"unsubmitted":false}。',
             [q, [s.items[i]["name"] for i in context if i in s.items]],
         )
         if not isinstance(intent, dict):
@@ -89,6 +108,12 @@ def route(s, q, context, *, staged=False, forced=None):
         op = intent.get("op") or intent.get("intent") or "ask"
         if not isinstance(op, str):
             op = "ask"
+        if op == "clock":
+            return clock_reply(context)
+        if op in ("reply", "ask"):
+            message = intent.get("message")
+            if isinstance(message, str) and message.strip():
+                return dict(op=op, ids=context, message=message.strip())
         days = int(intent.get("days") or 0)
         index = int(intent.get("index") or 0)
         course = intent.get("course") or ""
@@ -349,7 +374,8 @@ def route(s, q, context, *, staged=False, forced=None):
                 message="请选择具体对象，再回复“第几项”。",
             )
     else:
-        return dict(
-            op="ask", ids=context, message="要查作业、查看公告，还是检索课程资料？"
-        )
+        return dict(op="ask", ids=context, message=(
+            "请补充你想查询的内容或要操作的对象。" if ai()
+            else "当前使用本地规则，普通问题可在「AI模型」中选择一个模型后再问。"
+        ))
     return dict(op=op, ids=list(dict.fromkeys(x["id"] for x in rows)))

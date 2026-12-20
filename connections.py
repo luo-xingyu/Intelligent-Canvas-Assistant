@@ -1,10 +1,14 @@
 """Local desktop connection settings. Never return stored credentials to a view."""
 
+import base64
+import json
+import logging
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import requests
 from dotenv import set_key
@@ -40,6 +44,8 @@ DEFAULTS = {
 
 
 def public():
+    accounts, active = canvas_accounts()
+    profiles, active_model = model_profiles()
     return dict(
         **{k: os.getenv(k, v) for k, v in DEFAULTS.items()},
         vaultAvailable=native_vault() is not None,
@@ -47,10 +53,353 @@ def public():
         protectedAI=bool(os.getenv("API_KEY_VAULT")),
         hasToken=bool(os.getenv("CANVAS_TOKEN")),
         hasKey=bool(os.getenv("API_KEY")),
+        canvasAccounts=[{k: row[k] for k in ("id", "name", "url")} for row in accounts],
+        activeCanvasAccount=active if os.getenv("MODE") == "live" else "",
+        modelProfiles=[
+            dict(
+                id=p["id"],
+                name=p["name"],
+                **{
+                    k: p["config"][k]
+                    for k in ("AI_PROVIDER", "MODEL", "API_BASE_URL", "OLLAMA_URL")
+                },
+                hasKey=bool(p["key"] or p["ref"]),
+                protected=bool(p["ref"]),
+            )
+            for p in profiles
+        ],
+        activeModelProfile=active_model,
     )
 
 
-def candidate(d):
+def model_profiles():
+    stored = os.getenv("AI_PROFILES", "")
+    if stored:
+        return json.loads(base64.b64decode(stored)), os.getenv("AI_ACTIVE_PROFILE", "")
+    config = model_settings()
+    key = config.pop("API_KEY")
+    ref = os.getenv("API_KEY_VAULT", "")
+    if config["AI_PROVIDER"] == "api" and not (key or ref):
+        return [], ""
+    return [
+        dict(
+            id="legacy",
+            name=config["MODEL"],
+            config=config,
+            key="" if ref else key,
+            ref=ref,
+        )
+    ], "legacy"
+
+
+def encode_model_profiles(rows):
+    # Keep dotenv quoting from interpreting escapes inside JSON strings.
+    return base64.b64encode(json.dumps(rows).encode()).decode("ascii")
+
+
+def profile_key(profile):
+    if not profile["ref"]:
+        return profile["key"]
+    try:
+        key = native_vault().get_password("ZhiKe", profile["ref"])
+    except Exception:
+        key = None
+    if not key:
+        raise ValueError("无法读取此配置的API Key，请解锁系统凭据库或输入新密钥")
+    return key
+
+
+def activate_model(profiles, profile, key=""):
+    config = (
+        profile["config"]
+        if profile
+        else dict(
+            AI_PROVIDER="api",
+            MODEL=DEFAULTS["MODEL"],
+            API_BASE_URL=DEFAULTS["API_BASE_URL"],
+            OLLAMA_URL=DEFAULTS["OLLAMA_URL"],
+        )
+    )
+    ref = profile["ref"] if profile else ""
+    save(
+        {
+            **config,
+            "API_KEY_VAULT": ref,
+            "API_KEY": "" if ref else key,
+            "AI_PROFILES": encode_model_profiles(profiles),
+            "AI_ACTIVE_PROFILE": profile["id"] if profile else "",
+        },
+        runtime={"API_KEY": key},
+    )
+
+
+def prepare_model_profile(d, selected):
+    provider = d.get("AI_PROVIDER", "api")
+    fields = dict(d)
+    if (
+        provider == "api"
+        and selected
+        and not fields.get("API_KEY")
+        and not fields.get("clear")
+    ):
+        old = selected["config"]
+        if (
+            old["AI_PROVIDER"] == "api"
+            and fields.get("API_BASE_URL", "").strip().rstrip("/")
+            == old["API_BASE_URL"]
+        ):
+            fields["API_KEY"] = profile_key(selected)
+        elif selected["key"] or selected["ref"]:
+            raise ValueError("更换服务地址时请重新输入API Key")
+    values = candidate(fields, inherit_secret=False)
+    key = values.pop("API_KEY", "")
+    config = {
+        k: values.get(k, DEFAULTS[k])
+        for k in ("AI_PROVIDER", "MODEL", "API_BASE_URL", "OLLAMA_URL")
+    }
+    return config, key
+
+
+def manage_model_profiles(d):
+    rows, active = model_profiles()
+    op = d.get("op")
+    selected = next((row for row in rows if row["id"] == d.get("id")), None)
+    if d.get("id") and not selected:
+        raise ValueError("找不到该模型配置，请刷新列表")
+    if op == "local":
+        activate_model(rows, None)
+    elif op == "switch" and selected:
+        activate_model(rows, selected, profile_key(selected))
+    elif op == "delete" and selected:
+        remaining = [row for row in rows if row != selected]
+        if active == selected["id"]:
+            activate_model(remaining, None)
+        else:
+            save(
+                {
+                    "AI_PROFILES": encode_model_profiles(remaining),
+                    "AI_ACTIVE_PROFILE": active,
+                }
+            )
+        forget_account_secret(selected["ref"])
+    elif op == "profile":
+        config, key = prepare_model_profile(d, selected)
+        if d.get("test"):
+            return probe({**config, "API_KEY": key})
+        name = d.get("name", "").strip() or config["MODEL"]
+        if len(name) > 120 or any(ord(c) < 32 for c in name) or "${" in name:
+            raise ValueError("配置名称无效")
+        ref = ""
+        if key and (
+            d.get("protected")
+            or (selected and selected["ref"] and not d.get("API_KEY"))
+        ):
+            ref = uuid4().hex
+            try:
+                vault = native_vault()
+                vault.set_password("ZhiKe", ref, key)
+                if vault.get_password("ZhiKe", ref) != key:
+                    raise ValueError()
+            except Exception:
+                forget_account_secret(ref)
+                raise ValueError("无法写入系统凭据库，原设置未更改") from None
+        entry = dict(
+            id=selected["id"] if selected else uuid4().hex,
+            name=name,
+            config=config,
+            key="" if ref else key,
+            ref=ref,
+        )
+        try:
+            activate_model(
+                [entry if row == selected else row for row in rows]
+                if selected
+                else rows + [entry],
+                entry,
+                key,
+            )
+        except Exception:
+            forget_account_secret(ref)
+            raise
+        if selected:
+            forget_account_secret(selected["ref"])
+    else:
+        raise ValueError("未知模型配置操作")
+    return None
+
+
+def canvas_accounts():
+    rows = json.loads(os.getenv("CANVAS_ACCOUNTS") or "[]")
+    active = os.getenv("CANVAS_ACCOUNT_ID", "")
+    # Bring single-account installs forward without requiring another token.
+    if not rows and not active:
+        ref = os.getenv("CANVAS_TOKEN_VAULT", "")
+        token = os.getenv("CANVAS_TOKEN", "")
+        if ref or token:
+            active = "legacy"
+            rows = [
+                dict(
+                    id=active,
+                    name="原有账号",
+                    url=os.getenv("CANVAS_URL", DEFAULTS["CANVAS_URL"]).rstrip("/"),
+                    token="" if ref else token,
+                    ref=ref,
+                )
+            ]
+    return rows, active
+
+
+def account_token(row):
+    if not row["ref"]:
+        return row["token"]
+    try:
+        token = native_vault().get_password("ZhiKe", row["ref"])
+    except Exception:
+        token = None
+    if not token:
+        raise ValueError("无法读取账号令牌，请解锁系统凭据库或重新添加账号")
+    return token
+
+
+def canvas_profile(values):
+    try:
+        response = requests.get(
+            values["CANVAS_URL"] + "/api/v1/users/self/profile",
+            headers={"Authorization": "Bearer " + values["CANVAS_TOKEN"]},
+            timeout=(6, 35),
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise ValueError(
+                f"Canvas连接失败（HTTP {response.status_code}），请检查站点和令牌"
+            )
+        profile = response.json()
+        if isinstance(profile, dict) and profile.get("id"):
+            return str(profile["id"]), str(profile.get("name") or profile["id"])
+    except (requests.RequestException, UnicodeError):
+        pass
+    raise ValueError("无法读取Canvas账号，请检查网络和站点地址")
+
+
+def save_canvas_accounts(rows, active, values):
+    token = values.get("CANVAS_TOKEN", "")
+    persisted = {
+        **values,
+        "CANVAS_ACCOUNTS": json.dumps(rows, ensure_ascii=True),
+        "CANVAS_ACCOUNT_ID": active,
+        "OFFLINE_PROFILE": "",
+    }
+    if persisted.get("CANVAS_TOKEN_VAULT"):
+        persisted["CANVAS_TOKEN"] = ""
+    save(persisted, runtime={"CANVAS_TOKEN": token})
+
+
+def forget_account_secret(ref):
+    if ref:
+        try:
+            native_vault().delete_password("ZhiKe", ref)
+        except Exception:
+            logging.warning(
+                "Could not remove an unused Canvas credential from the system vault"
+            )
+
+
+def manage_canvas(d):
+    rows, active = canvas_accounts()
+    op = d.get("op")
+    selected = next((row for row in rows if row["id"] == d.get("id")), None)
+    demo = dict(MODE="demo", CANVAS_TOKEN="", CANVAS_TOKEN_VAULT="")
+    if op == "demo":
+        save_canvas_accounts(rows, "", demo)
+        return True
+    if op == "delete" or (not op and d.get("clear")):
+        selected = selected or (
+            next((row for row in rows if row["id"] == active), None) if not op else None
+        )
+        if not selected:
+            raise ValueError("找不到该账号，请刷新列表")
+        new_rows = [row for row in rows if row != selected]
+        changed = selected["id"] == active
+        if changed:
+            save_canvas_accounts(new_rows, "", demo)
+        else:
+            save(
+                {
+                    "CANVAS_ACCOUNTS": json.dumps(new_rows, ensure_ascii=True),
+                    "CANVAS_ACCOUNT_ID": active,
+                }
+            )
+        forget_account_secret(selected["ref"])
+        return changed
+    if op == "switch":
+        if not selected:
+            raise ValueError("找不到该账号，请刷新列表")
+        values = dict(
+            MODE="live",
+            CANVAS_URL=selected["url"],
+            CANVAS_TOKEN=account_token(selected),
+            CANVAS_TOKEN_VAULT=selected["ref"],
+        )
+        user, name = canvas_profile(values)
+        if selected.get("user") and selected["user"] != user:
+            raise ValueError("该令牌与保存的账号不匹配，请重新添加账号")
+        selected.update(user=user, name=name)
+        save_canvas_accounts(rows, selected["id"], values)
+        return True
+    if op not in (None, "add"):
+        raise ValueError("未知账号操作")
+    values = candidate(d)
+    if values["MODE"] == "demo":
+        save_canvas_accounts(rows, "", demo)
+        return True
+    user, name = canvas_profile(values)
+    token, url = values["CANVAS_TOKEN"], values["CANVAS_URL"]
+    existing = next(
+        (row for row in rows if row["url"] == url and row.get("user") == user), None
+    )
+    if not existing:
+        legacy = next(
+            (row for row in rows if row["id"] == "legacy" and row["url"] == url), None
+        )
+        if legacy:
+            try:
+                if account_token(legacy) == token:
+                    existing = legacy
+            except ValueError:
+                pass
+    ref = ""
+    if d.get("protected") or (existing and existing["ref"]):
+        ref = uuid4().hex
+        try:
+            vault = native_vault()
+            vault.set_password("ZhiKe", ref, token)
+            if vault.get_password("ZhiKe", ref) != token:
+                raise ValueError()
+        except Exception:
+            raise ValueError("无法写入系统凭据库，原设置未更改") from None
+    entry = dict(
+        id=existing["id"] if existing else uuid4().hex,
+        name=name,
+        url=url,
+        user=user,
+        token="" if ref else token,
+        ref=ref,
+    )
+    try:
+        save_canvas_accounts(
+            [row for row in rows if row != existing] + [entry],
+            entry["id"],
+            {**values, "CANVAS_TOKEN_VAULT": ref},
+        )
+    except Exception:
+        forget_account_secret(ref)
+        raise
+    if existing:
+        forget_account_secret(existing["ref"])
+    return True
+
+
+def candidate(d, *, inherit_secret=True):
     canvas = d["section"] == "canvas"
     if not canvas and d["section"] != "ai":
         raise ValueError("未知设置")
@@ -116,7 +465,7 @@ def candidate(d):
         raise ValueError("设置中含无效字符")
     if d.get("clear"):
         values[secret] = ""
-    elif not values[secret]:
+    elif not values[secret] and inherit_secret:
         if os.getenv(secret) and url != public()[address].rstrip("/"):
             raise ValueError("更换地址时请重新输入凭据，不会将原凭据发往新地址")
         values[secret] = os.getenv(secret, "")
