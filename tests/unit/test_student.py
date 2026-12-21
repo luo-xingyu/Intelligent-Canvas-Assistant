@@ -213,3 +213,12 @@ def test_study_aid_validates_provenance(demo, monkeypatch):
     assert result["rows"] == [[35, "复习", ""]]
     result = student.study_aid(demo, dict(op="cards", lessons=[dict(id="1", name="课堂", rows=[[8, "复习"]])]))
     assert len(result["cards"]) == 1 and result["cards"][0]["source"]["loc"] == 8
+
+
+def test_open_notebook_uses_course_folder(demo, monkeypatch):
+    opened = []
+    monkeypatch.setattr(student, "open_folder", opened.append)
+    student.notebook(demo, {"id": "f0", "op": "open", "path": "/ignored"})
+    note = student.note_path(demo, demo.get("f0", "f"))
+    assert opened == [note.parent]
+    assert note.parent.is_dir() and not note.exists()

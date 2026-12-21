@@ -203,7 +203,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
                     className="monogram"
                     style={{ color: courseColor(x.course) }}
                   >
-                    {x.course[0]}
+                    {x.course.slice(0, 2)}
                   </span>
                   <button
                     className="resourceLink"

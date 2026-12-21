@@ -24,6 +24,8 @@ with sync_playwright() as p:
     pane.get_by_text("加入笔记草稿", exact=True).click()
     pane.get_by_text("追加到笔记", exact=True).click()
     pane.locator(".markdown").wait_for()
+    expect(pane).to_contain_text("笔记 /")
+    expect(pane.get_by_text("打开笔记文件夹", exact=True)).to_be_visible()
     pane.get_by_text("书签", exact=True).click()
     pane.get_by_text("收藏第 1 页", exact=True).click()
     pane.get_by_role("button", name="第 1 页").wait_for()

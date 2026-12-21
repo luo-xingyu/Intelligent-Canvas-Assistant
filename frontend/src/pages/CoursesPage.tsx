@@ -124,7 +124,7 @@ export default function CoursesPage({
               onClick={() => enterCourse(i)}
             >
               <span className="monogram" style={{ color }}>
-                {name[0]}
+                {(style.alias || name).slice(0, 2)}
               </span>
               <span>
                 <b>{style.alias || name}</b>

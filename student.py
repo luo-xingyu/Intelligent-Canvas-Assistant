@@ -91,6 +91,16 @@ def persist_queue(s, jobs):
     tmp.replace(path)
 
 
+def open_folder(p):
+    if WIN:
+        os.startfile(str(p))
+    else:
+        windows_process(
+            subprocess.Popen,
+            ["explorer.exe", winpath(p)] if WSL else ["xdg-open", str(p)]
+        )
+
+
 def queue(s, d):
     with guard:
         if str(s.root) not in queues:
@@ -101,13 +111,7 @@ def queue(s, d):
         elif d.get("op") == "open":
             p = root(s, d.get("cloud"))
             p.mkdir(exist_ok=True, parents=True)
-            if WIN:
-                os.startfile(str(p))
-            else:
-                windows_process(
-                    subprocess.Popen,
-                    ["explorer.exe", winpath(p)] if WSL else ["xdg-open", str(p)]
-                )
+            open_folder(p)
         elif d.get("op") in ("retry", "cancel", "pause", "resume"):
             for j in jobs:
                 if j["key"] != d["key"]:
@@ -378,6 +382,10 @@ def notebook(s, d):
     path = note_path(s, item)
     course = path.parent
     with guard:
+        if d.get("op") == "open":
+            course.mkdir(exist_ok=True, parents=True)
+            open_folder(course)
+            return {"opened": True}
         if d.get("op") == "append":
             text = d.get("text", "").strip()
             if not text or len(text) > 64000 or d.get("confirm") is not True:

@@ -69,7 +69,8 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
         confirm: true,
       });
       set(r);
-      if (text === draft && read(file.id + ".noteDraft", "") === draft) edit("");
+      if (text === draft && read(file.id + ".noteDraft", "") === draft)
+        edit("");
       tell("已追加到 Markdown 笔记");
     } catch (e) {
       fail(e.message);
@@ -306,7 +307,19 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
           </Button>
           {book && (
             <>
-              <small style={{ overflowWrap: "anywhere" }}>{book.path}</small>
+              <small style={{ overflowWrap: "anywhere" }}>
+                笔记 / {file.course} / {file.name}
+              </small>
+              <Button
+                size="small"
+                onClick={() =>
+                  api("notebook", { id: file.id, op: "open" }).catch((e) =>
+                    tell(e.message),
+                  )
+                }
+              >
+                打开笔记文件夹
+              </Button>
               <Suspense fallback={book.text}>
                 <Rich text={book.text} />
               </Suspense>

@@ -44,7 +44,8 @@ with sync_playwright() as p:
     page.click("button:has-text('生成技能')")
     page.wait_for_selector(".step")
     assert page.locator(".step").count() == 2
-    page.select_option("#toolChoice", "待办")
+    page.locator(".ant-select-selector:has(#toolChoice)").click()
+    page.locator(".ant-select-item-option-content:visible").filter(has_text="预览待办").first.click()
     page.click("button:has-text('添加一步')")
     assert page.locator("#interval").is_disabled()
     page.locator(".actionBody").screenshot(path="/tmp/skillView.png")

@@ -7,7 +7,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tempfile import TemporaryDirectory
 
-os.environ.update(MODE="demo", API_KEY="", RAG="basic", RERANK="off")
+os.environ.update(
+    MODE="demo", API_KEY="", AI_PROVIDER="api", AI_PROFILES="", AI_ACTIVE_PROFILE="",
+    CANVAS_TOKEN="", CANVAS_ACCOUNTS="", CANVAS_ACCOUNT_ID="",
+    API_KEY_VAULT="", CANVAS_TOKEN_VAULT="", RAG="basic", RERANK="off",
+)
 import app
 from service import Service
 

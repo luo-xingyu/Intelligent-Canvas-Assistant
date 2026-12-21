@@ -4,7 +4,7 @@ import GradeScenarios from "./GradeScenarios";
 import { PlayLesson } from "./CampusPreview";
 import { SaveButton } from "../components/common/SaveButton";
 import { useEffect, useState } from "react";
-import { Button, Input, Modal, Checkbox } from "antd";
+import { Button, Input, Select, Modal, Checkbox } from "antd";
 import {
   openCloud,
   prepare,
@@ -128,6 +128,38 @@ function Todo({ x, old }) {
     </form>
   );
 }
+function LabelEditor({ ids }) {
+  const [category, choose] = useState(items[ids[0]].category || "课件");
+  return (
+    <>
+      <h2>设置本地分类</h2>
+      <p>只修改已选的 {ids.length} 份资料，不修改 Canvas。</p>
+      <div className="flow">
+        <Select
+          popupMatchSelectWidth={false}
+          id="labelType"
+          style={{ minWidth: 148 }}
+          aria-label="分类"
+          value={category}
+          onChange={choose}
+          options={[
+            "课件",
+            "讲义",
+            "作业附件",
+            "实验资料",
+            "阅读材料",
+            "试题",
+            "视频",
+            "其他",
+          ].map((value) => ({ value, label: value }))}
+        />
+        <Button onClick={() => prepare("label", ids, { category })}>
+          预览修改
+        </Button>
+      </div>
+    </>
+  );
+}
 function RuleEditor({ id }) {
   const [rows, set] = useState(items[id].rules || []);
   return (
@@ -139,18 +171,18 @@ function RuleEditor({ id }) {
       </p>
       {rows.map(([k, v, s], i) => (
         <div className="flow" key={i}>
-          <select
+          <Select
+            popupMatchSelectWidth={false}
+            aria-label="条件类型"
+            style={{ minWidth: 100 }}
             value={k}
-            onChange={(e) =>
-              set(rows.map((r, j) => (j === i ? [e.target.value, v, s] : r)))
+            onChange={(value) =>
+              set(rows.map((r, j) => (j === i ? [value, v, s] : r)))
             }
-          >
-            {[...new Set([k, "格式", "命名", "篇幅", "章节", "内容"])].map(
-              (t) => (
-                <option key={t}>{t}</option>
-              ),
-            )}
-          </select>
+            options={[
+              ...new Set([k, "格式", "命名", "篇幅", "章节", "内容"]),
+            ].map((value) => ({ value, label: value }))}
+          />
           <Input
             className="grow"
             value={k === "命名" ? v.replaceAll("[.]", ".") : v}
@@ -436,32 +468,7 @@ function Content({ kind, args: a }) {
         </form>
       );
     case "labels":
-      return (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            prepare("label", a, { category: e.currentTarget.labelType.value });
-          }}
-        >
-          <h2>设置本地分类</h2>
-          <p>只修改已选的 {a.length} 份资料，不修改 Canvas。</p>
-          <select id="labelType" defaultValue={items[a[0]].category}>
-            {[
-              "课件",
-              "讲义",
-              "作业附件",
-              "实验资料",
-              "阅读材料",
-              "试题",
-              "视频",
-              "其他",
-            ].map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          <Button htmlType="submit">预览修改</Button>
-        </form>
-      );
+      return <LabelEditor ids={a} />;
     case "review":
       return (
         <>

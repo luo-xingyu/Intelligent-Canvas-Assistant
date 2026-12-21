@@ -134,13 +134,29 @@ export default function CalendarPage() {
             return (
               <button
                 key={day}
-                title={items.map((x) => x.name).join("\n")}
+                className={
+                  month && date.getMonth() !== d.getMonth()
+                    ? "otherMonth"
+                    : undefined
+                }
+                aria-current={day === dayKey(new Date()) ? "date" : undefined}
+                title={items
+                  .map(
+                    (x) =>
+                      x.name +
+                      " · " +
+                      new Date(x.due).toLocaleTimeString("zh-CN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                  )
+                  .join("\n")}
                 data-testid={"day-" + day}
                 aria-pressed={key === day}
                 onClick={() => select(date)}
               >
                 <b>{date.getDate()}</b>
-                {!!items.length && (
+                {items.length > 1 && (
                   <small className="eventCount">{items.length} 项</small>
                 )}
                 {items.slice(0, 3).map((x, j) => (

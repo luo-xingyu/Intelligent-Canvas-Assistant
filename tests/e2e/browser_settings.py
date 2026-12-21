@@ -19,6 +19,7 @@ with sync_playwright() as p:
     page.click("text=Canvas 账号")
     page.locator(".serviceForm").screenshot(path="/tmp/zkcanvas.png")
     page.once("dialog", lambda d: d.accept())
+    assert page.locator(".serviceForm details").first.evaluate("el => el.open")
     page.fill("[name=CANVAS_TOKEN]", "fixture")
     assert page.locator('[name="CANVAS_TOKEN"]').get_attribute("required") is not None
     page.get_by_test_id("settings-ai").click()

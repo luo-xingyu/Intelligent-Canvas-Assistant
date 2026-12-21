@@ -38,7 +38,7 @@ export function buildAntdTheme(a: Appearance, dark: boolean): ThemeConfig {
       colorBgLayout: dark ? "#0F1115" : "#F6F8FA",
       colorBgElevated: dark ? "#242936" : "#FFFFFF",
       colorText: dark ? "#F1F5F9" : "#0F172A",
-      colorTextSecondary: dark ? "#94A3B8" : "#475569",
+      colorTextSecondary: dark ? "#B1BFD1" : "#475569",
       colorBorder: dark ? "#3B4354" : "#CBD5E1",
       colorBorderSecondary: dark ? "#2A303E" : "#E5E9F0",
       colorSuccess: dark ? "#34D399" : "#059669",

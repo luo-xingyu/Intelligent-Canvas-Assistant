@@ -10,6 +10,7 @@ import {
   Alert,
   InputNumber,
   Slider,
+  Select,
   Tabs,
   Tree,
   Spin,
@@ -82,17 +83,18 @@ export function Media({ id, url }: { id: string; url: string }) {
         onError={() => tell("此编码不支持，请下载播放")}
       />
       <div className="flow">
-        <select
+        <Select
+          popupMatchSelectWidth={false}
           aria-label="倍速"
           defaultValue={1}
-          onChange={(e) => (video.current!.playbackRate = +e.target.value)}
-        >
-          {[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
-            <option key={v} value={v}>
-              {v}×
-            </option>
-          ))}
-        </select>
+          onChange={(value) => {
+            video.current!.playbackRate = value;
+          }}
+          options={[0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => ({
+            value,
+            label: value + "×",
+          }))}
+        />
         <Input
           id="note"
           className="grow"
@@ -116,14 +118,21 @@ export function Media({ id, url }: { id: string; url: string }) {
         </Button>
       </div>
       <div className="flow">
-        <label>
-          导入字幕{" "}
-          <input
-            type="file"
-            accept=".srt,.vtt"
-            onChange={(e) => void importFile(e.target.files?.[0])}
-          />
-        </label>
+        <Button
+          onClick={() => document.getElementById("subtitle-file")?.click()}
+        >
+          导入字幕
+        </Button>
+        <input
+          type="file"
+          hidden
+          id="subtitle-file"
+          accept=".srt,.vtt"
+          onChange={(e) => {
+            void importFile(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
         <Input
           id="subSearch"
           className="grow"
@@ -262,17 +271,13 @@ export function Reader({
                 <Button disabled={!index} onClick={() => turn(index - 1)}>
                   上一页
                 </Button>
-                <select
+                <Select
+                  popupMatchSelectWidth={false}
                   aria-label="页码"
                   value={index}
-                  onChange={(e) => turn(+e.target.value)}
-                >
-                  {parts.map(([label], i) => (
-                    <option key={i} value={i}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => turn(value)}
+                  options={parts.map(([label], value) => ({ label, value }))}
+                />
                 <Button
                   disabled={index >= parts.length - 1}
                   onClick={() => turn(index + 1)}

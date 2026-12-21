@@ -1,6 +1,6 @@
 import { confirmAction } from "./confirmAction";
 import { useState, useEffect } from "react";
-import { Button, Input, Checkbox, Spin } from "antd";
+import { Button, Input, Select, Checkbox, Spin } from "antd";
 import {
   study,
   api,
@@ -179,6 +179,11 @@ export function SkillEditor({ value, existing = false }) {
   const tail = steps.at(-1)?.[0],
     locked = ["待办", "下载", "合并", "摘要"].includes(tail),
     plan = steps.map((x) => x.join(" ").trim()).join("\n");
+  const [choice, chooseTool] = useState("");
+  const available = Object.keys(toolNames).filter(
+    (k) => !parents[k] || parents[k] === tail,
+  );
+  const tool = available.includes(choice) ? choice : available[0];
   useEffect(() => {
     if (!job) return;
     let timer;
@@ -315,18 +320,15 @@ export function SkillEditor({ value, existing = false }) {
                 {i + 1} · {toolNames[tool]}
               </b>
               {opts ? (
-                <select
+                <Select
+                  popupMatchSelectWidth={false}
                   aria-label="筛选条件"
+                  style={{ minWidth: 120, maxWidth: "100%" }}
                   value={arg}
-                  onChange={(e) =>
-                    set(
-                      steps.map((x, j) =>
-                        i === j ? [tool, e.target.value] : x,
-                      ),
-                    )
+                  onChange={(value) =>
+                    set(steps.map((x, j) => (i === j ? [tool, value] : x)))
                   }
-                >
-                  {[
+                  options={[
                     ...new Set([
                       arg,
                       ...opts,
@@ -334,12 +336,8 @@ export function SkillEditor({ value, existing = false }) {
                         ? all("f").flatMap((x) => opts.map((o) => x.course + o))
                         : []),
                     ]),
-                  ].map((o) => (
-                    <option value={o} key={o}>
-                      {o || "全部"}
-                    </option>
-                  ))}
-                </select>
+                  ].map((value) => ({ value, label: value || "全部" }))}
+                />
               ) : (
                 <small>
                   {tool === "同步" ? "读取最新课程" : "使用上一步结果"}
@@ -364,19 +362,21 @@ export function SkillEditor({ value, existing = false }) {
             className="flow"
             onSubmit={(e) => {
               e.preventDefault();
-              const tool = e.currentTarget.toolChoice.value;
+
               set([...steps, [tool, choices[tool]?.[0] || ""]]);
             }}
           >
-            <select id="toolChoice" name="toolChoice">
-              {Object.keys(toolNames)
-                .filter((k) => !parents[k] || parents[k] === tail)
-                .map((k) => (
-                  <option key={k} value={k}>
-                    {toolNames[k]}
-                  </option>
-                ))}
-            </select>
+            <Select
+              popupMatchSelectWidth={false}
+              id="toolChoice"
+              aria-label="选择步骤"
+              value={tool}
+              onChange={chooseTool}
+              options={available.map((value) => ({
+                value,
+                label: toolNames[value],
+              }))}
+            />
             <Button htmlType="submit">＋ 添加一步</Button>
           </form>
         )}
@@ -390,18 +390,18 @@ export function SkillEditor({ value, existing = false }) {
         >
           启用
         </Checkbox>
-        <select
+        <Select
+          popupMatchSelectWidth={false}
           id="interval"
+          aria-label="执行间隔"
           disabled={locked}
           value={locked ? 0 : minutes}
-          onChange={(e) => schedule(+e.target.value)}
-        >
-          {[0, 15, 60, 1440].map((n) => (
-            <option key={n} value={n}>
-              {n ? "每 " + n + " 分钟" : "仅手动运行"}
-            </option>
-          ))}
-        </select>
+          onChange={schedule}
+          options={[0, 15, 60, 1440].map((value) => ({
+            value,
+            label: value ? "每 " + value + " 分钟" : "仅手动运行",
+          }))}
+        />
       </div>
       <p>试运行跳过写入。定时执行可能下载资料或调用模型。</p>
       <p role="status">{result}</p>

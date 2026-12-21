@@ -43,7 +43,7 @@ with sync_playwright() as p:
             expect(page.get_by_text("重新提取", exact=True)).to_have_css("color", color)
             test("nav-settings").click()
             test("settings-canvas").click()
-            primary = page.get_by_role("button", name="保存并同步")
+            primary = page.get_by_role("button", name="保存并切换")
             for target in (primary, test("mentor")):
                 expect(target).to_have_css("background-color", color)
                 fg, bg = target.evaluate("""el => {

@@ -68,6 +68,11 @@ export default function Sidebar() {
             key={i}
             id={"nav" + i}
             title={titles[i]}
+            aria-label={
+              i === 0 && pending
+                ? `${titles[i]}（${pending} 项未交）`
+                : titles[i]
+            }
             data-testid={"nav-" + paths[i]}
             aria-current={
               tab === i || (i === 4 && tab === 5) ? "page" : undefined
@@ -124,6 +129,7 @@ export default function Sidebar() {
           to="/settings"
           aria-current={tab === 11 ? "page" : undefined}
           title="设置"
+          aria-label="设置"
         >
           <Settings2 />
           <span>设置</span>

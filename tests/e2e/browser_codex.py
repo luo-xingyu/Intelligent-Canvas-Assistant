@@ -22,6 +22,13 @@ with sync_playwright() as p:
     page.locator('div[aria-label="模型接入方式"]').click()
     page.get_by_text("Codex CLI", exact=True).last.click()
     page.fill("[name=MODEL]", "fixture-model")
+    # The shared demo must not switch subsequent scenarios to the real CLI.
+    page.route(
+        "**/api/connections",
+        lambda route: route.fulfill(json={"ok": True, "model": "fixture-model"})
+        if route.request.post_data_json.get("op") == "profile"
+        else route.continue_(),
+    )
     with page.expect_request("**/api/connections") as saving:
         page.get_by_text("保存模型", exact=True).click()
     assert saving.value.post_data_json["AI_PROVIDER"] == "codex"

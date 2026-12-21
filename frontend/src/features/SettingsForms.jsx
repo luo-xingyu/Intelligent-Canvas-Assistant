@@ -270,7 +270,7 @@ function Connection({ config: c, section, refresh }) {
           </Checkbox>
         )}
         {canvas ? (
-          <details>
+          <details open={!c.hasToken || !c.activeCanvasAccount}>
             <summary>在哪里获取 Canvas Token？</summary>打开{" "}
             <a
               href="https://oc.sjtu.edu.cn/profile/settings"
@@ -385,17 +385,7 @@ function Sync({ config: b, refresh }) {
       </label>
       <label>
         自动同步
-        <select
-          id="cadence"
-          value={minutes}
-          onChange={(e) => cadence(+e.target.value)}
-        >
-          {[0, 5, 15, 30, 60].map((n) => (
-            <option key={n} value={n}>
-              {n ? "每 " + n + " 分钟" : "关闭"}
-            </option>
-          ))}
-        </select>
+        <Select popupMatchSelectWidth={false} id="cadence" aria-label="自动同步" value={minutes} onChange={cadence} options={[0,5,15,30,60].map(value=>({value,label:value ? "每 "+value+" 分钟":"关闭"}))} />
       </label>
       {desktopMode ? (
         <input type="checkbox" hidden id="desktop" />

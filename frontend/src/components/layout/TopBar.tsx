@@ -17,6 +17,7 @@ import { useUnread } from "../overlays/NotificationDrawer";
 export default function TopBar() {
   const { ready, course, tab, snapshot, syncing } = useAppStore(),
     { count, read } = useUnread();
+  const today = new Date();
   const navigate = useNavigate();
   const [accountOpen, setAccountOpen] = useState(false);
   const account = snapshot?.live
@@ -27,21 +28,21 @@ export default function TopBar() {
   return (
     <div className="top">
       <div>
-        <strong id="title">
+        <strong id="title" title={tab === 7 && course ? course : titles[tab]}>
           {tab === 7 && course ? (
             <>
-              <Link to="/courses">我的课程</Link> / {course}
+              <span className="crumb">
+                <Link to="/courses">我的课程</Link> /{" "}
+              </span>
+              {course}
             </>
           ) : (
             titles[tab]
           )}
         </strong>
         <small id="today">
-          {new Date().toLocaleDateString("zh-CN", {
-            month: "long",
-            day: "numeric",
-            weekday: "long",
-          })}
+          {today.getMonth() + 1}/{today.getDate()} 周
+          {"日一二三四五六"[today.getDay()]}
         </small>
       </div>
       <div className="tools">

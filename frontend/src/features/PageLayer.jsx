@@ -131,7 +131,7 @@ export function AnnotationList({ file, turn, page, selection, clear, append }) {
           </Button>
         </>
       ) : (
-        <small>在左侧 PDF 上拖选文字，添加高亮或批注。</small>
+        <small>在 PDF 正文上拖选文字即可批注。若无法选中，请展开「本页文字」摘录到笔记。</small>
       )}
       {marks.map((m) => (
         <section key={m.id}>
