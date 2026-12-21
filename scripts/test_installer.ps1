@@ -20,6 +20,8 @@ foreach ($f in @("runtime/pythonw.exe", "native/windows/ZhiKe.exe", "VERSION", "
 if (Get-ChildItem $program -Recurse -Force | Where-Object { $_.Name -in @("pytest","tests","__pycache__",".local-browsers") -or $_.Extension -eq ".pyc" }) {
     throw "Development files in installer"
 }
+python "$PSScriptRoot/check_payload.py" "$program" windows
+if ($LASTEXITCODE) { throw "Installed application mismatch" }
 Push-Location $root
 & "$program/runtime/python.exe" -B -c 'import app; from documents import reader; reader();print(app.student.VERSION)'
 if ($LASTEXITCODE) { throw "Embedded Python failed" }

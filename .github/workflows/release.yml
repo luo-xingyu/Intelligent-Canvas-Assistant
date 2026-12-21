@@ -90,6 +90,8 @@ jobs:
         run: |
           dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract-and-run --self-test
           dist/ZhiKe-Linux-x86_64.AppImage --appimage-extract >/dev/null
+          python3 scripts/check_payload.py squashfs-root/app linux
+          xvfb-run -a squashfs-root/runtime/bin/python3 -c 'import tkinter as tk; w=tk.Tk(); w.update(); w.destroy()'
           xvfb-run -a /usr/bin/python3 tests/e2e/linux_shell.py squashfs-root/app
           xvfb-run -a squashfs-root/runtime/bin/python3 -c 'import sys;sys.path.insert(0,"squashfs-root/app");exec(open("scripts/check_login.py").read())'
       - name: Test Fedora runtime and GTK
@@ -134,9 +136,12 @@ jobs:
             dist/ZhiKe-Linux-x86_64.AppImage
             dist/SHA256SUMS.txt
           body: |
-            知课 4.0.1 将近期截止与逾期未交分开显示。从学习概览点「自查」可直接检查草稿，作业详情可快速跳转到提交要求和原文。
+            **知课 4.0.2**
 
-            对话助手支持搜索、重命名和恢复历史会话。课程 PDF 可直接翻页，搜索和云盘上传列表会显示课件所在目录和周次（如有）。
+            - 修复部分 Linux 桌面首次启动没有窗口、从 WSL 使用交大云盘和录屏时登录窗口不显示的问题。
+            - 可保存多个 Canvas 账号和 AI 配置，在对话中切换模型。延长 API 连接测试的等待时间，减少模型冷启动时的误报。
+            - 改善窄屏顶栏、弹窗和深色模式。月历区分跨月日期，悬停可看完整事件和时间。
+            - 阅读课件时，在「笔记」里可直接打开这门课的笔记文件夹。
 
             **选择你的系统下载：**
             - Windows x64：运行 Setup.exe 安装或升级。
