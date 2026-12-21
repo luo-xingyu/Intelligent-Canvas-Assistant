@@ -94,6 +94,8 @@ def dashboard(state):
         desktop=state.get("desktop", desktop.DEFAULT),
         error=state.get("desktopError", ""),
         snooze=state.get("snooze", ""),
+        nextSync=state.get("nextSync"), notices=state.get("notices", []),
+        nextReminder=desktop.next_reminder(state),
     )
 
 
@@ -230,6 +232,23 @@ def api(action):
     global s
     try:
         d = request.get_json(silent=True) or {}
+        if action == "timetable":
+            from timetable import schedule
+            upload = request.files["file"]
+            try:
+                return jsonify(schedule(upload.filename, upload.read(5 * 1024 * 1024 + 1)))
+            except Exception as exc:
+                if isinstance(exc, ValueError) and str(exc).startswith(("请", "课表", "单次")):
+                    raise
+                raise ValueError("无法导入，请检查课表格式和开始时间") from exc
+        if action == "receipt" and s:
+            obj = s
+            if not obj.client or getattr(obj, "offline", False):
+                raise ValueError("请先连接 Canvas")
+            a = obj.get(d["id"], "a")
+            current = obj.client.submission(a)
+            return jsonify(at=current.get("submitted_at"), state=current.get("workflow_state"),
+                           attempt=current.get("attempt"), late=current.get("late"))
         if action == "cache" and s:
             with lock:
                 return jsonify(local_data.cache(s, d))
@@ -443,6 +462,15 @@ def api(action):
                 ).decode("ascii")
                 response.headers["Cache-Control"] = "no-store"
                 return response
+            if action == "testNotice":
+                try:
+                    desktop.start_tray(command)
+                    desktop.deliver(s, "知课测试提醒 · 通知通道已响应")
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    raise ValueError("发送失败，请检查系统通知权限和桌面会话") from exc
+                finally:
+                    s.save()
+                return jsonify(ok=True)
             if action == "settings":
                 try:
                     return jsonify(desktop.configure(s, d, command))

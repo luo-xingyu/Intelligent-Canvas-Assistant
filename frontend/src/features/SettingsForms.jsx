@@ -366,6 +366,8 @@ function Sync({ config: b, refresh }) {
     p = reminders();
   const [hours, changeHours] = useState(p.threshold),
     [minutes, cadence] = useState(d.enabled ? d.minutes : p.minutes);
+  const [quiet,quietHours]=useState(d.quiet||null);
+  const [busy,wait]=useState(false);
   const [resident, keep] = useState(d.enabled),
     [login, auto] = useState(d.login),
     [notify, enable] = useState(!desktopMode && p.notify && !d.enabled);
@@ -432,6 +434,16 @@ function Sync({ config: b, refresh }) {
       >
         登录系统时自动启动
       </Checkbox>
+      {resident&&<div className="flow">
+      <Checkbox checked={!!quiet} onChange={e=>quietHours(e.target.checked?[23,7]:null)}>免打扰</Checkbox>
+      {quiet&&quiet.map((v,i)=><Select key={i} aria-label={i?"结束时间":"开始时间"} value={v} options={Array.from({length:24},(_,value)=>({value,label:value+":00"}))} onChange={v=>quietHours(quiet.map((x,j)=>i===j?v:x))}/>)}
+      </div>}
+      <div className="flow">
+       <Button loading={busy} onClick={async()=>{wait(true);try{await api("testNotice",{});tell("已发送，请查看系统通知")}catch(e){tell(e.message)}finally{wait(false);refresh()}}}>发送测试通知</Button>
+       {b.nextReminder&&<small>下次待办提醒：{new Date(b.nextReminder).toLocaleString()}</small>}
+       {d.enabled&&b.nextSync&&Date.parse(b.nextSync)>Date.now()&&<small>下次同步：{new Date(b.nextSync).toLocaleString("zh-CN")}</small>}
+      </div>
+      <details><summary>通知记录 · {b.notices?.length||0}</summary>{b.notices?.map((x,i)=><p key={i}>{new Date(x.at).toLocaleString()} · {x.status}<br/>{x.message}</p>)}</details>
       <p>
         {b.error}
         {Date.parse(b.snooze) > Date.now() &&
@@ -448,7 +460,7 @@ function Sync({ config: b, refresh }) {
                 minutes,
                 resident,
                 login,
-                enabled: notify,
+                enabled: notify, quiet,
               })
             )
               refresh();

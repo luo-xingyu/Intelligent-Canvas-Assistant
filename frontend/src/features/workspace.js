@@ -549,7 +549,7 @@ async function saveDirectory(token, progress) {
     tell(e.message);
   }
 }
-async function saveSettings({ enabled, hours, resident, login, minutes }) {
+async function saveSettings({ enabled, hours, resident, login, minutes, quiet }) {
   hours = Math.max(1, Math.min(8760, hours));
   if (
     enabled &&
@@ -562,7 +562,7 @@ async function saveSettings({ enabled, hours, resident, login, minutes }) {
   if (resident && !minutes) throw Error("请选择后台同步间隔");
   if (resident || data.desktop?.enabled)
     data.desktop = await api("settings", {
-      enabled: resident,
+      enabled: resident, quiet,
       login,
       minutes: minutes || 15,
       hours: hours,

@@ -149,6 +149,35 @@ def notify(message):
         sp.run(["notify-send", "知课", message], check=True, timeout=10)
 
 
+def deliver(s, message):
+    log = s.s.setdefault("notices", [])
+    entry = dict(at=now().isoformat(), message=message, status="发送失败")
+    log.insert(0, entry)
+    del log[40:]
+    notify(message)
+    entry["status"] = "已发送"
+
+
+def next_reminder(state):
+    if not state.get("desktop", {}).get("enabled"):
+        return None
+    stamps = []
+    for todo in state.get("todos", {}).values():
+        stamp = todo_time(todo.get("at") or todo.get("time", ""))
+        if stamp and stamp > now() and todo.get("reminded") != stamp.isoformat():
+            stamps.append(stamp)
+    return min(stamps).isoformat() if stamps else None
+
+
+def quiet(state):
+    current = now()
+    hours = state.get("desktop", {}).get("quiet")
+    if not hours:
+        return False
+    a, b = hours
+    return a <= current.hour < b if a < b else current.hour >= a or current.hour < b
+
+
 def configure(s, d, callback):
     pref = {k: d[k] for k in DEFAULT}
     if (
@@ -160,6 +189,11 @@ def configure(s, d, callback):
         raise ValueError("请检查同步间隔与提醒时间")
     if pref["login"] and not pref["enabled"]:
         raise ValueError("请先开启后台提醒")
+    if d.get("quiet"):
+        hours = d["quiet"]
+        if not isinstance(hours, list) or len(hours) != 2 or hours[0] == hours[1] or not all(type(h) is int and 0 <= h < 24 for h in hours):
+            raise ValueError("请选择有效的免打扰时段")
+        pref["quiet"] = hours
     old = s.s.get("desktop", DEFAULT)
     if pref["enabled"]:
         start_tray(callback)
@@ -195,7 +229,7 @@ def todo_time(value):
 
 
 def remind_todos(s, callback, lock):
-    if not s.s.get("desktop", {}).get("enabled"):
+    if not s.s.get("desktop", {}).get("enabled") or quiet(s.s):
         return
     current = now()
     if s.s.get("snooze") and date(s.s["snooze"]) > current:
@@ -208,13 +242,15 @@ def remind_todos(s, callback, lock):
             continue
         try:
             start_tray(callback)
-            notify("待办到时 · " + stamp.strftime("%H:%M") + " · " + todo["name"][:60])
+            deliver(s, ("补发提醒 · " if current - stamp > timedelta(minutes=2) else "待办到时 · ") + stamp.strftime("%H:%M") + " · " + todo["name"][:60])
         except (OSError, ValueError, sp.SubprocessError):
             with lock:
                 s.s["desktopError"] = "待办提醒发送失败，请检查系统通知和托盘"
                 s.save()
             return
         with lock:
+            if s.s.get("desktopError", "").startswith("待办提醒"):
+                s.s.pop("desktopError", None)
             todo["reminded"] = stamp.isoformat()
             s.save()
 
@@ -233,7 +269,7 @@ def tick(s, callback):
             or now() - date(s.s["synced"]) >= timedelta(minutes=pref["minutes"])
         ):
             s.sync()
-        if s.s.get("snooze") and date(s.s["snooze"]) > now():
+        if quiet(s.s) or (s.s.get("snooze") and date(s.s["snooze"]) > now()):
             return
         news = {n["id"] + n["at"] for n in s.s["news"]}
         due = {
@@ -250,7 +286,7 @@ def tick(s, callback):
         fresh = [x for x in changes if x["at"] not in s.s.get("seenUpdates", [])]
         if updates or near or fresh:
             detail = (fresh[0]["name"][:36] + " · " + fresh[0]["summary"] + "。") if fresh else ""
-            notify(detail + f"{updates + len(fresh)} 条课程更新，{near} 项作业即将截止。")
+            deliver(s, detail + f"{updates + len(fresh)} 条课程更新，{near} 项作业即将截止。")
         s.s["seenUpdates"] = [x["at"] for x in changes]
         s.s.update(seenNews=list(news), seenDue=list(due), desktopError="")
     except Exception as exc:

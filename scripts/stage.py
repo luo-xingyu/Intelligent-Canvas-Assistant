@@ -6,7 +6,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 MODULES = """app canvas campus_files local_data school runtime_manager downloads updater codex_bridge connections connector
-desktop documents filters guidance intelligence reader student retrieval service skills workflows""".split()
+desktop documents filters guidance intelligence reader student retrieval service skills timetable workflows""".split()
 
 
 def payload(dest, windows=False):

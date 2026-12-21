@@ -1,3 +1,4 @@
+import ImportSchedule from "../features/ImportSchedule";
 import {
   study,
   tell,
@@ -120,6 +121,7 @@ export default function CalendarPage() {
         >
           添加日程
         </Button>
+        <ImportSchedule />
         <Button onClick={exportCal}>导出 ICS</Button>
       </div>
       {!list && (
