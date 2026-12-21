@@ -102,6 +102,7 @@ def check(current, install=None):
         return dict(
             newer=True,
             message="可更新至 " + name,
+            notes=(release.get("body") or "")[:900],
             version=name,
             file=file if asset and (asset.get("digest") or sums) else None,
         )

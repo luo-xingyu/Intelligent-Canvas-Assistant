@@ -178,3 +178,17 @@ def test_course_directory_idempotent_and_scoped(monkeypatch, tmp_path):
     for changed in (dict(confirm=False), dict(expectedSpace="B"), dict(folder="../别处")):
         with pytest.raises(ValueError):
             school.handle(s, {**args, **changed})
+
+
+def test_archive_gap_does_not_duplicate(monkeypatch):
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    import campus_files
+    import school
+    s = SimpleNamespace(get=lambda *_: {"name": "课件.pdf"}, file=lambda _: b"new")
+    monkeypatch.setattr(school, "listing", lambda *_: [{"name": "课件 (2).pdf", "folder": False, "id": "2", "size": 3}])
+    monkeypatch.setattr(campus_files, "source", lambda path: path)
+    monkeypatch.setattr(campus_files, "remote", lambda url: nullcontext(
+        SimpleNamespace(iter_content=lambda _: [b"new"])))
+    monkeypatch.setattr(school, "upload_stream", lambda *_: pytest.fail("重复上传"))
+    assert school.archive_copy(s, "", "f1")["skipped"]

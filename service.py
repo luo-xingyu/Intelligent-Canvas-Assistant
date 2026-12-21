@@ -421,7 +421,7 @@ class Service:
                     if a not in ("signature", "download", "parts")
                 }
                 | (
-                    {"cached": (self.root / v["rev"]).is_file()}
+                    {"unavailable": "download" in v and not v.get("download"), "cached": (self.root / v["rev"]).is_file()}
                     if v["kind"] == "f" and v.get("rev")
                     else {}
                 )

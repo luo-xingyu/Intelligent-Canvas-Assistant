@@ -14,7 +14,7 @@ const policyKey = "archive.policies";
 function files(course, types) {
   return Object.values(current().items).filter(
     (x) =>
-      x.kind === "f" &&
+      x.kind === "f" && !x.unavailable &&
       courseOf(x) === course &&
       (!types || types.includes(x.category || "其他")),
   );

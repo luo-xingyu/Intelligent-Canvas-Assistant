@@ -528,11 +528,15 @@ def archive_copy(s, folder, file_id):
     raw = s.file(file_id)
     entries = {x["name"]: x for x in listing("pan", folder)}
     stem, ext = PurePosixPath(name).stem, PurePosixPath(name).suffix
+    free = None
     for n in range(1000):
-        candidate = name if not n else f"{stem} ({n}){ext}"
+        suffix = f" ({n}){ext}"
+        candidate = name if not n else stem[:max(1, 115 - len(suffix))] + suffix
         row = entries.get(candidate)
         if not row:
-            return upload_stream(folder, candidate, BytesIO(raw))
+            if free is None:
+                free = candidate
+            continue
         if row["folder"] or row.get("size") not in (None, len(raw), str(len(raw))):
             continue
         with remote(source(row["id"])) as response:
@@ -544,6 +548,8 @@ def archive_copy(s, folder, file_id):
             else:
                 if offset == len(raw):
                     return {"ok": True, "skipped": True}
+    if free:
+        return upload_stream(folder, free, BytesIO(raw))
     raise ValueError("目录中同名版本过多，请更换目录")
 
 

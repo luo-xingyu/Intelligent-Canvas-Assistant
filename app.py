@@ -249,6 +249,36 @@ def api(action):
             current = obj.client.submission(a)
             return jsonify(at=current.get("submitted_at"), state=current.get("workflow_state"),
                            attempt=current.get("attempt"), late=current.get("late"))
+        if action == "accountHealth" and s:
+            import school
+            obj = s
+            state = "离线" if getattr(obj, "offline", False) else "演示模式"
+            if obj.client and not getattr(obj, "offline", False):
+                try:
+                    obj.client.call("users/self/profile").raise_for_status()
+                    state = "已连接"
+                except Exception:
+                    state = "连接失败，请检查网络或令牌"
+            results = {}
+            for site in ("pan", "video"):
+                if site not in school.sessions:
+                    results[site] = school.states.get(site, "未连接")
+                    continue
+                try:
+                    school.listing(site, "")
+                    results[site] = "已连接"
+                except Exception:
+                    results[site] = "检查失败，请重新连接"
+            return jsonify(canvas=state, **results)
+        if action == "progressCloud" and s:
+            return jsonify(local_data.progress_cloud(s, d))
+        if action == "offlineExport" and s:
+            return jsonify(local_data.offline_export(s, d))
+        if action == "prefetch" and s:
+            obj = s
+            if obj.root.name != d.get("profile") or obj.get(d["id"], "f")["rev"] != d.get("rev"):
+                raise ValueError("资料已更新，请刷新后重试")
+            return jsonify(size=len(obj.file(d["id"])))
         if action == "cache" and s:
             with lock:
                 return jsonify(local_data.cache(s, d))

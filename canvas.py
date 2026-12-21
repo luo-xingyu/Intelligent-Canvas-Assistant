@@ -95,9 +95,9 @@ class Canvas:
     def resume(self, f, part, progress):
         from downloads import fetch
 
-        url = f["download"]
+        url = f["download"] or ""
         if not url.startswith("https://"):
-            raise ValueError("下载地址无效")
+            raise ValueError("Canvas 暂未开放此文件下载")
         fetch(
             url,
             part,
@@ -107,9 +107,9 @@ class Canvas:
         )
 
     def download(self, f):
-        url = f["download"]
+        url = f["download"] or ""
         if not url.startswith("https://"):
-            raise ValueError("下载地址无效")
+            raise ValueError("Canvas 暂未开放此文件下载")
         r = requests.get(
             url,
             headers=self.auth if url.startswith(self.base + "/") else {},

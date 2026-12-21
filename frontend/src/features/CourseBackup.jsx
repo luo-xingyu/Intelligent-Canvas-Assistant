@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { Alert, Button, Checkbox, Modal, Select, Segmented } from "antd";
 import { api } from "../api/endpoints";
 import { read, write, modal, tell } from "./workspace";
@@ -18,6 +18,9 @@ export default function CourseBackup({ course = "" }) {
     [error, fail] = useState(""),
     [auto, enable] = useState(false),
     [scan, rescan] = useState(false);
+  const stop = useRef(false);
+  const [status, report] = useState("");
+  const offline = target === "离线资料包";
   const groups = new Map();
   for (const x of Object.values(data.items)) {
     if (x.kind !== "f" || (course && x.course !== course)) continue;
@@ -34,7 +37,11 @@ export default function CourseBackup({ course = "" }) {
   const rows = [...groups.values()],
     terms = [...new Set(rows.map((r) => r.term))];
   const visible = rows.filter((r) => !term || term === r.term),
-    chosen = visible.filter((r) => ids.includes(r.key)),
+    selected = visible.filter((r) => ids.includes(r.key)),
+    blocked = selected.flatMap((r) => r.files.filter((x) => x.unavailable)),
+    chosen = selected
+      .map((r) => ({ ...r, files: r.files.filter((x) => !x.unavailable) }))
+      .filter((r) => r.files.length),
     files = chosen.flatMap((r) => r.files);
   const cloud = target === "交大云盘",
     scope = "pan." + space;
@@ -43,6 +50,7 @@ export default function CourseBackup({ course = "" }) {
     const t = terms.length === 1 ? terms[0] : "";
     choose(t);
     pick(rows.filter((r) => !t || t === r.term).map((r) => r.key));
+    report("");
     set(dest);
     fail("");
     enable(false);
@@ -85,6 +93,50 @@ export default function CourseBackup({ course = "" }) {
     };
     try {
       check();
+      if (offline) {
+        stop.current = false;
+        const ready = [],
+          failed = [];
+        for (const x of files) {
+          if (stop.current) {
+            report("已停止，准备好的原件已保留。");
+            return;
+          }
+          check();
+          report(
+            "准备原件 " +
+              (ready.length + failed.length + 1) +
+              " / " +
+              files.length,
+          );
+          try {
+            await api("prefetch", {
+              profile: data.profile,
+              id: x.id,
+              rev: x.rev,
+            });
+            ready.push(x.id);
+          } catch (e) {
+            failed.push(x.name + "：" + e.message);
+          }
+        }
+        if (stop.current) {
+          report("已停止");
+          return;
+        }
+        if (!ready.length) throw Error(failed.join("；"));
+        check();
+        report("正在生成离线目录…");
+        const r = await api("offlineExport", {
+          ids: ready,
+          confirm: true,
+          profile: data.profile,
+        });
+        report("已导出 " + r.count + " 份资料。打开 " + r.path);
+        if (failed.length)
+          fail(failed.length + " 份未导出：" + failed.join("；"));
+        return;
+      }
       if (!cloud) {
         await api("queue", {
           ids: files.map((x) => x.id),
@@ -122,6 +174,7 @@ export default function CourseBackup({ course = "" }) {
           : "已加入下载队列，相同内容会自动跳过",
       );
     } catch (e) {
+      report("");
       fail(e.message);
     } finally {
       run(false);
@@ -148,9 +201,10 @@ export default function CourseBackup({ course = "" }) {
         title={course || "按学期备份课程"}
         open={!!target}
         confirmLoading={busy}
-        onCancel={() => !busy && set("")}
+        cancelText={busy && offline ? "停止" : "关闭"}
+        onCancel={() => (busy ? (stop.current = true) : set(""))}
         onOk={submit}
-        okText={cloud ? "确认归档" : "开始下载"}
+        okText={offline ? "准备离线资料" : cloud ? "确认归档" : "开始下载"}
         okButtonProps={{ disabled: !files.length || (cloud && !space) }}
       >
         <fieldset
@@ -165,9 +219,10 @@ export default function CourseBackup({ course = "" }) {
         >
           <div className="flow">
             <Segmented
-              options={["本机", "交大云盘"]}
+              options={["本机", "交大云盘", "离线资料包"]}
               value={target}
               onChange={(v) => {
+                report("");
                 set(v);
                 fail("");
               }}
@@ -193,9 +248,9 @@ export default function CourseBackup({ course = "" }) {
             <>
               <Checkbox
                 style={{ marginBlock: 12 }}
-                checked={chosen.length === visible.length}
+                checked={selected.length === visible.length}
                 indeterminate={
-                  !!chosen.length && chosen.length < visible.length
+                  !!selected.length && selected.length < visible.length
                 }
                 onChange={(e) =>
                   pick(e.target.checked ? visible.map((r) => r.key) : [])
@@ -237,6 +292,16 @@ export default function CourseBackup({ course = "" }) {
                 " MB" +
                 (files.some((x) => !x.size) ? "（部分大小未知）" : "")}
           </p>
+          {blocked.length > 0 && (
+            <details>
+              <summary>Canvas 暂未开放 {blocked.length} 份下载，已跳过</summary>
+              {blocked.map((x) => (
+                <div key={x.id}>
+                  {x.course} · {x.name}
+                </div>
+              ))}
+            </details>
+          )}
           {cloud && space ? (
             <>
               <div className="flow">
@@ -258,7 +323,9 @@ export default function CourseBackup({ course = "" }) {
                 />
               </div>
               <p style={{ overflowWrap: "anywhere" }}>
-                个人空间 / {parent && parent + " / "}{term === "未提供学期" ? "" : (term || "各学期") + " / "}{course || "课程名"}
+                个人空间 / {parent && parent + " / "}
+                {term === "未提供学期" ? "" : (term || "各学期") + " / "}
+                {course || "课程名"}
               </p>
               {chosen
                 .filter((r) => bindings[r.key] != null)
@@ -286,6 +353,16 @@ export default function CourseBackup({ course = "" }) {
               >
                 重新核对云端文件（换设备或移动文件后使用）
               </Checkbox>
+            </>
+          ) : offline ? (
+            <>
+              <p>
+                缓存原件，并在下载目录另存一份带 index.html
+                的资料包，含关联笔记、作业、公告与成绩。请勿公开分享。断网启动请在设置中开启课程快照。
+              </p>
+              {status && (
+                <Alert message={status} style={{ overflowWrap: "anywhere" }} />
+              )}
             </>
           ) : !cloud ? (
             <p>

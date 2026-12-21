@@ -17,6 +17,16 @@ export function portable(k, v) {
           (!x.group || str(x.group)),
       )
     );
+  if (/^lecture\.\d+\.pages$/.test(k))
+    return list(
+      v,
+      (x) =>
+        record(x) &&
+        str(x.id) &&
+        str(x.rev) &&
+        num(x.time) &&
+        Number.isInteger(x.page),
+    );
   if (k === "lecture.history")
     return list(
       v,

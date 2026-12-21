@@ -240,3 +240,33 @@ def test_previous_file_text(demo):
     (demo.root / f["rev"]).write_text("增加实验步骤", encoding="utf-8")
     assert "+增加实验步骤" in demo.compare_file({"id": "f4", "rev": old})["diff"]
     assert "diff" not in demo.compare_file({"id": "f4", "rev": "../other"})
+
+
+def test_offline_export_scoped_index(demo, tmp_path):
+    from pathlib import Path
+    import local_data
+    demo.s["storage"] = {"local": str(tmp_path / "export")}
+    x = demo.items["f0"]
+    x["name"] = "<script>#?.pdf"
+    x.update(cid=44, course="测试")
+    demo.s["terms"] = {"44": "春季"}
+    demo.items["n-test"] = dict(kind="n", cid=44, name="公告", body="<script>oops</script>", course="测试")
+    d = dict(profile=demo.root.name, ids=["f0", "f0"], confirm=True)
+    with pytest.raises(ValueError):
+        local_data.offline_export(demo, dict(d, profile="other"))
+    result = local_data.offline_export(demo, d)
+    index = Path(result["path"])
+    text = index.read_text(encoding="utf8")
+    assert result["count"] == 1 and "春季 / 测试" in text
+    assert "<script>" not in text and "%23" in text and "oops" in text
+    assert next(index.parent.rglob("*.pdf")).read_bytes() == demo.file("f0")
+    with pytest.raises(ValueError):
+        local_data.progress_cloud(demo, dict(d, space="x", profile="other"))
+
+
+def test_lecture_alignment(demo, monkeypatch):
+    monkeypatch.setattr(demo, "index", lambda ids: None)
+    x = demo.items["f0"]
+    x.update(name="slides.pdf", parts=[("第 3 页", "simple linear regression estimation")])
+    rows = student.align(demo, dict(ids=["f0"], cues=[[67, "simple linear regression estimation"]]))["rows"]
+    assert rows[0]["time"] == 60 and rows[0]["page"] == 3 and rows[0]["rev"] == x["rev"]

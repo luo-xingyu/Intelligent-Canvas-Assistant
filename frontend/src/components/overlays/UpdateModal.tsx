@@ -16,6 +16,18 @@ export default function UpdateModal() {
       }}
       footer={null}
     >
+      {r.notes && (
+        <p style={{ whiteSpace: "pre-wrap", maxHeight: 220, overflow: "auto" }}>
+          {r.notes}
+        </p>
+      )}
+      {r.file && (
+        <p>
+          {r.file.endsWith(".AppImage")
+            ? "升级后若无法启动，可将同目录的 .previous 备份恢复为原文件名。"
+            : "升级失败可从下方链接重新下载原版本覆盖安装。"}
+        </p>
+      )}
       {r.file && (
         <p>
           {r.file} · 安装前请保存工作。

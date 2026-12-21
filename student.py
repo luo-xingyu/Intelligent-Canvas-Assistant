@@ -292,7 +292,7 @@ def mirror(s):
                 dict(
                     auto=True,
                     cloud=cloud,
-                    ids=[i for i, f in s.items.items() if f["kind"] == "f"],
+                    ids=[i for i, f in s.items.items() if f["kind"] == "f" and ("download" not in f or f["download"])],
                 ),
             )
 

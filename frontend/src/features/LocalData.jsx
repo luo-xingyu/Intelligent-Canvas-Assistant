@@ -36,7 +36,18 @@ export default function LocalData({ data }) {
     request({});
   }, [data.profile]);
   const [policy, choose] = useState("合并");
-  async function backup() {
+  async function cloud(op, bundle) {
+    const { space } = await api("school", { site: "pan", op: "status" });
+    if (!space) throw Error("请先在校园服务连接交大云盘");
+    return api("progressCloud", {
+      profile: data.profile,
+      confirm: true,
+      space,
+      op,
+      bundle,
+    });
+  }
+  async function backup(toCloud = false) {
     wait(true);
     fail("");
     try {
@@ -64,7 +75,16 @@ export default function LocalData({ data }) {
       };
       if (new Blob([JSON.stringify(bundle)]).size > 40 * 1024 ** 2)
         throw Error("学习记录超过 40 MB，请单独迁移笔记目录");
-      download("知课学习记录.json", bundle);
+      if (toCloud) {
+        if (
+          !(await confirmAction(
+            "将学习记录、批注和笔记备份到交大云盘的「知课学习记录」文件夹？旧备份会保留。",
+          ))
+        )
+          return;
+        await cloud("push", bundle);
+        tell("学习记录已备份到交大云盘");
+      } else download("知课学习记录.json", bundle);
     } catch (e) {
       fail(e.message);
     } finally {
@@ -75,8 +95,10 @@ export default function LocalData({ data }) {
     wait(true);
     fail("");
     try {
-      if (file.size > 40 * 1024 ** 2) throw Error("文件超过 40 MB");
-      const input = JSON.parse(await file.text());
+      if (file?.size > 40 * 1024 ** 2) throw Error("文件超过 40 MB");
+      const input = file
+        ? JSON.parse(await file.text())
+        : (await cloud("pull")).bundle;
       if (!["zhike-progress-1", "zhike-progress-2"].includes(input.format))
         throw Error("文件格式不匹配");
       if (input.format === "zhike-progress-2" && input.profile !== data.profile)
@@ -161,6 +183,13 @@ export default function LocalData({ data }) {
         </div>
       )}
       <h3>课程原件缓存</h3>
+      {stats && (
+        <span>
+          已缓存{" "}
+          {bytes(Object.values(stats.groups).reduce((n, g) => n + g.size, 0))} ·
+          缓存盘可用 {bytes(stats.free)}
+        </span>
+      )}
       <small>清理后需联网重新获取原件。保留正文索引、已下载文件和笔记。</small>
       {stats && !Object.keys(stats.groups).length && (
         <small>没有已缓存的原件</small>
@@ -199,7 +228,7 @@ export default function LocalData({ data }) {
             label: value,
           }))}
         />
-        <Button disabled={busy} onClick={backup}>
+        <Button disabled={busy} onClick={() => backup()}>
           导出学习记录
         </Button>
         <Upload
@@ -213,6 +242,14 @@ export default function LocalData({ data }) {
         >
           <Button>导入学习记录</Button>
         </Upload>
+      </div>
+      <div className="flow">
+        <Button disabled={busy} onClick={() => backup(true)}>
+          备份到交大云盘
+        </Button>
+        <Button disabled={busy} onClick={() => restore()}>
+          从云盘恢复最新记录
+        </Button>
       </div>
       <Button
         onClick={() =>

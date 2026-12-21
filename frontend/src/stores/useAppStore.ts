@@ -12,7 +12,12 @@ export type Review = {
   execute: (b: { disabled: boolean }) => Promise<void>;
   cancel: () => Promise<void>;
 };
-export type Release = { message: string; file?: string; version: string };
+export type Release = {
+  notes?: string;
+  message: string;
+  file?: string;
+  version: string;
+};
 type State = {
   selection?: string;
   checkTarget?: string;

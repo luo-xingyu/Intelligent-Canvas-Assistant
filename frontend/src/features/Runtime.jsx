@@ -1,3 +1,4 @@
+import { modal } from "./workspace";
 import { useEffect, useState } from "react";
 import { Button, Progress, Popconfirm, Alert } from "antd";
 import { api } from "../api/endpoints";
@@ -15,6 +16,16 @@ const labels = {
 };
 
 export function Runtime({ resume = null }) {
+  const [health, show] = useState(null);
+  async function scan() {
+    action({ op: "scan" });
+    show({ busy: true });
+    try {
+      show(await api("accountHealth", {}));
+    } catch (e) {
+      show({ error: e.message });
+    }
+  }
   const [jobs, set] = useState({});
   const [error, report] = useState("");
   const [request, action] = useState({ op: resume ? "status" : "scan" });
@@ -54,7 +65,27 @@ export function Runtime({ resume = null }) {
   }, [request]);
   return (
     <div className="stack">
-      {!resume && <h3>运行环境</h3>}
+      {!resume && (
+        <>
+          <div className="flow">
+            <h3>运行环境</h3>
+            <Button loading={health?.busy} onClick={scan}>
+              一键检查环境与登录
+            </Button>
+          </div>
+          {health?.error && <Alert message={health.error} />}
+          {health?.canvas && (
+            <div className="flow">
+              <span>Canvas · {health.canvas}</span>
+              {["pan", "video"].map((site) => (
+                <Button key={site} onClick={() => modal("school", { site })}>
+                  {site === "pan" ? "交大云盘" : "课程录屏"} · {health[site]}
+                </Button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       {error && <Alert type="error" message={error} />}
       {(resume ? ["browser"] : Object.keys(labels)).map((key) => {
         const [name, desc] = labels[key];
