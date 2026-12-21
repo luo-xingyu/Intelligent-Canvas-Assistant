@@ -32,7 +32,7 @@ const links = [
   [4, School],
 ] as const;
 export default function Sidebar() {
-  const { tab, snapshot } = useAppStore(),
+  const { tab, snapshot, ready } = useAppStore(),
     { collapsed, mode } = useThemeStore();
   const count =
     useActiveCloud() +
@@ -88,9 +88,10 @@ export default function Sidebar() {
       <div className="foot">
         <button
           data-testid="transfers"
+          disabled={!ready}
           title="传输队列"
           onClick={() => {
-            useTransferStore.setState({ open: true });
+            useAppStore.setState({ drawer: "transfers" });
             void refresh();
           }}
         >

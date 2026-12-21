@@ -3,8 +3,6 @@ import { Revision } from "../features/StudyUpdates";
 import {
   campus,
   modal,
-  study,
-  review,
   gradeCalc,
   jump,
   todo,
@@ -18,7 +16,7 @@ import { api } from "../api/endpoints";
 import { Due, date, useData } from "./shared";
 import CourseHome from "./CourseHome";
 import FilesPage from "./FilesPage";
-function Videos({ cid }: { cid?: string }) {
+function Videos({ cid, course }: { cid?: string; course: string }) {
   const [tools, load] = useState<{ tool: string; label: string }[]>([]),
     [note, msg] = useState("");
   useEffect(() => {
@@ -48,7 +46,11 @@ function Videos({ cid }: { cid?: string }) {
             {t.label} ↗
           </Button>
         ))}
-        <Button onClick={() => study.route(4)}>选择课次批量下载</Button>
+        <Button
+          onClick={() => modal("school", { site: "video", courseName: course })}
+        >
+          选择课次批量下载
+        </Button>
         <Button onClick={() => campus("recordings")}>官方录播空间 ↗</Button>
       </div>
     </section>
@@ -67,19 +69,14 @@ export default function CourseDetailPage() {
       <div className="sheet">
         <h1>{course}</h1>
         <div className="flow">
+          <Revision course={course} rows={rows} />
           <CourseBackup course={course} />
           <Button
-            type="primary"
             onClick={() =>
               modal("school", { site: "pan", courseName: course, courseId: id })
             }
           >
             课程云盘
-          </Button>
-          <Revision course={course} rows={rows} />
-          <Button onClick={() => review(course)}>生成复习提纲</Button>
-          <Button onClick={() => gradeCalc(names.indexOf(course))}>
-            成绩规则与试算
           </Button>
           {id && (
             <a
@@ -94,6 +91,8 @@ export default function CourseDetailPage() {
       </div>
       <Tabs
         data-testid="course-tabs"
+        className="courseTabs"
+        animated={false}
         items={Object.entries({
           home: "概览",
           a: "作业",
@@ -118,9 +117,14 @@ export default function CourseDetailPage() {
               ) : key === "f" ? (
                 <FilesPage scope={course} />
               ) : key === "v" ? (
-                <Videos cid={data.live ? id : undefined} />
+                <Videos course={course} cid={data.live ? id : undefined} />
               ) : (
                 <section className="sheet">
+                  {key === "g" && (
+                    <Button onClick={() => gradeCalc(names.indexOf(course))}>
+                      成绩规则与试算
+                    </Button>
+                  )}
                   {key === "a" && (
                     <Segmented
                       options={["全部", "未提交", "已提交"]}
@@ -134,7 +138,9 @@ export default function CourseDetailPage() {
                         <Button
                           type="link"
                           onClick={() =>
-                            x.kind === "n" ? set({ article: x.id }) : jump(x.id)
+                            x.kind === "n"
+                              ? set({ drawer: { article: x.id } })
+                              : jump(x.id)
                           }
                         >
                           {x.name}

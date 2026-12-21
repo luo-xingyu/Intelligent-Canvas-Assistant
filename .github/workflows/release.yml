@@ -109,9 +109,34 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  check-workspace:
+    needs: build-frontend
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: static/dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify workspace fixes on the packaged web build
+        env:
+          TEST_URL: http://127.0.0.1:5181
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python -m pytest tests/unit/test_app.py -k workspace_not_ready -q
+          python -m playwright install --with-deps --only-shell chromium
+          python tests/e2e/smoke_server.py > "$RUNNER_TEMP/demo.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS "$TEST_URL/__e2e__/demo" || { cat "$RUNNER_TEMP/demo.log"; exit 1; }
+          python tests/e2e/browser_workspace_polish.py
+
   publish:
     runs-on: ubuntu-22.04
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, check-workspace]
     permissions:
       contents: write
     steps:
@@ -136,12 +161,12 @@ jobs:
             dist/ZhiKe-Linux-x86_64.AppImage
             dist/SHA256SUMS.txt
           body: |
-            **知课 4.1.0**
+            **知课 4.1.1**
 
-            - 我的课程 → 批量备份：整门课或整个学期下载，自动跳过未开放下载的文件。
-            - 交大云盘可按学期和课程建目录，增量归档，保留已有版本。
-            - 生成带 HTML 目录的离线资料包，支持通过云盘备份和恢复学习记录。
-            - 导入课表、核实作业提交状态、按录屏字幕定位课件、安排考前复习。
+            - 修复启动时打开传输队列报错、设置页被加载占位挤下去的问题。Ctrl+K 可直接输入，Esc 关闭搜索。
+            - 课程详情保留「期末复习」「备份课程」「课程云盘」三个入口。成绩试算移入「成绩与反馈」，选择录屏课次不再离开课程。
+            - 通知、传输队列和随课问 AI 不再重叠。学习概览合并重复的阅读记录。
+            - 同名课件引用显示路径或周次，改善模型选择、消息显示和设置切换体验。
 
             **选择你的系统下载：**
             - Windows x64：运行 Setup.exe 安装或升级。

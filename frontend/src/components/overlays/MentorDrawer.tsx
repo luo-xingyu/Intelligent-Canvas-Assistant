@@ -1,6 +1,6 @@
 import { study, ask, tell, sessions, excerpt } from "../../features/workspace";
 import { Drawer, Select, Button, Input, Space } from "antd";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "../../stores/useAppStore";
 import { useMentorStore } from "../../stores/useMentorStore";
 import { useChatStore } from "../../stores/useChatStore";
@@ -13,7 +13,7 @@ const change = useMentorStore.setState;
 export default function MentorDrawer() {
   const switching = useChatStore((s) => s.modelSwitching);
   const data = useAppStore((s) => s.snapshot),
-    { open, ids, draft, selection } = useMentorStore();
+    open=useAppStore(s=>s.drawer==="mentor"), { ids, draft, selection } = useMentorStore();
   const [plan, schedule] = useState(false),
     [busy, wait] = useState(false);
   const [result, answer] = useState<{
@@ -21,10 +21,11 @@ export default function MentorDrawer() {
     refs: { id?:string; name: string; location: string; text: string }[];
   }>();
   const controller = useRef<AbortController>();
+  useEffect(()=>{
+    if (!open) { controller.current?.abort();answer(undefined);schedule(false); }
+  },[open]);
   function close() {
-    controller.current?.abort();
-    change({ open: false });
-    answer(undefined);
+    useAppStore.setState({drawer:undefined});
   }
   if (!data) return null;
   async function send() {

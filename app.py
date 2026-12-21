@@ -375,7 +375,7 @@ def api(action):
             return jsonify(
                 currentVersion=student.VERSION, **student.releases(d.get("install"))
             )
-        if s and action in (
+        if action in (
             "queue",
             "storage",
             "calendar",
@@ -384,6 +384,8 @@ def api(action):
             "mathText",
         ):
             obj = s
+            if obj is None:
+                return jsonify(error="课程数据尚未就绪，请稍后重试"), 503
             if action == "queue":
                 return jsonify(student.queue(obj, d))
             if action == "calendar":

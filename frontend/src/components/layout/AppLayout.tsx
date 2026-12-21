@@ -39,7 +39,7 @@ export default function AppLayout() {
             </div>
           )}
           {ready && snapshot && <StudyTabs key={snapshot.profile} />}
-          {!ready && !failed && <Skeleton active />}
+          {!ready && !failed && !settings && <Skeleton active />}
           {snapshot && tab === 6 && <OverviewPage data={snapshot} />}
           {snapshot && tab === 7 && !course && <CoursesPage />}
           {settings && <SettingsPage data={snapshot} />}

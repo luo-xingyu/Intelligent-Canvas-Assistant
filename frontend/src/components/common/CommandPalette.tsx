@@ -2,7 +2,8 @@ import { resourceLabel } from "../../features/resourceLabel";
 import { useSourceSearch } from "./SourceSearch";
 import { study, enterCourse, jump } from "../../features/workspace";
 import { Input, Modal, Empty, Checkbox } from "antd";
-import { useState } from "react";
+import type { InputRef } from "antd";
+import { useState, useEffect, useRef } from "react";
 import { Search, ArrowRight } from "lucide-react";
 import { set, useAppStore } from "../../stores/useAppStore";
 import { titles } from "../../bridge";
@@ -17,6 +18,25 @@ export default function CommandPalette() {
     palette ? query.trim() : "",
     cloud,
   );
+  const input = useRef<InputRef>(null);
+  function close() {
+    set({ palette: false });
+    include(false);
+    type("");
+    focus(0);
+  }
+  useEffect(() => {
+    if (!palette) return;
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    }
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [palette]);
   if (!palette || !snapshot) return null;
   const list = [
     ...titles.map((label, i) => ({
@@ -45,12 +65,6 @@ export default function CommandPalette() {
     )
     .slice(0, 50)
     .concat(results);
-  const close = () => {
-    set({ palette: false });
-    include(false);
-    type("");
-    focus(0);
-  };
   const choose = (i: number) => {
     if (list[i]) {
       close();
@@ -63,9 +77,13 @@ export default function CommandPalette() {
       footer={null}
       closable={false}
       onCancel={close}
+      afterOpenChange={(visible) => {
+        if (visible) input.current?.focus({ preventScroll: true });
+      }}
       data-testid="command-palette"
     >
       <Input
+        ref={input}
         autoFocus
         id="global"
         data-testid="command-input"

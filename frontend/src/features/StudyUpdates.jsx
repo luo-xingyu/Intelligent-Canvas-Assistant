@@ -11,7 +11,7 @@ import {
   Input,
 } from "antd";
 import { useState } from "react";
-import { read, write, jump, dock, previewFile } from "./workspace";
+import { review, read, write, jump, dock, previewFile } from "./workspace";
 import { pin } from "./StudyTabs";
 import { PlayLesson, historyList } from "./CampusPreview";
 import { api } from "../api/endpoints";
@@ -23,26 +23,11 @@ export function TodayUpdates({ data }) {
   const recent = historyList()
     .filter((x) => x.time > 0)
     .slice(0, 1);
-  const last = read("recent")
-    .map((id) => data.items[id])
-    .find((x) => x && /[.]pdf$/i.test(x.name));
-  const page = last && read(last.id + ".readingPage", 1);
-  if (!fresh.length && !recent.length && !last) return null;
+  if (!fresh.length && !recent.length) return null;
   return (
     <section className="sheet">
       <h2>学习动态</h2>
-      {last && (
-        <div className="resource">
-          <span>
-            {last.name}
-            <small>
-              {last.course} · 第 {page} 页
-            </small>
-          </span>
-          <Button onClick={() => previewFile(last.id, page)}>继续阅读</Button>
-        </div>
-      )}
-      {fresh.slice(0, 4).map((x) => (
+      {fresh.slice(0, 2).map((x) => (
         <div className="resource" key={x.at}>
           <span>
             <Button type="link" onClick={() => jump(x.id)}>
@@ -277,7 +262,9 @@ export function Revision({ course, rows }) {
   }
   return (
     <>
-      <Button onClick={() => show(true)}>期末复习</Button>
+      <Button type="primary" onClick={() => show(true)}>
+        期末复习
+      </Button>
       <Modal
         title={course + " · 期末复习"}
         open={open}
@@ -285,6 +272,14 @@ export function Revision({ course, rows }) {
         onCancel={() => show(false)}
       >
         <div className="stack">
+          <Button
+            onClick={() => {
+              show(false);
+              review(course);
+            }}
+          >
+            生成复习提纲
+          </Button>
           <ReviewPlan
             course={course}
             done={done}

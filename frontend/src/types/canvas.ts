@@ -37,6 +37,7 @@ export type Grade = Resource & { kind: "g"; score?: number };
 export type Item = Assignment | Material | Announcement | Grade;
 export type Todo = { id: string; name: string; at?: string; time?: string };
 export type Snapshot = {
+  courseUpdates?: {id:string;at:string;summary:string}[];
   items: Record<string, Item>;
   courses: Record<string, string>;
   canSubmit: boolean;

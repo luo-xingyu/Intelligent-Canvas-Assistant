@@ -1125,3 +1125,11 @@ def test_version_contract(s, monkeypatch):
     import updater
     monkeypatch.setattr(updater, "check", check)
     assert post("release").json == dict(currentVersion=version, newer=True, version="v99.0.0")
+
+
+@pytest.mark.parametrize("action", ["queue", "calendar", "storage", "tutor", "read"])
+def test_workspace_not_ready(monkeypatch, action):
+    monkeypatch.setattr(app, "s", None)
+    result = post(action)
+    assert result.status_code == 503
+    assert "尚未就绪" in result.json["error"]

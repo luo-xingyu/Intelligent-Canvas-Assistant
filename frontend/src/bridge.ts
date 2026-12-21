@@ -1,5 +1,4 @@
 import { preview } from "./components/common/QuickLookModal";
-import { useTransferStore } from "./stores/useTransferStore";
 
 import { initialize } from "./features/workspace";
 import { api } from "./api/endpoints";
@@ -52,19 +51,20 @@ export function route(path: string) {
 export function start(navigate: (path: string) => void) {
   const saved = (k: string, v: unknown) => {
     if (k === "events") useCalendarStore.setState({ events: v as Plan[] });
-    if (k === "sessions" && Array.isArray(v)) useChatStore.setState({ sessions: v });
+    if (k === "sessions" && Array.isArray(v))
+      useChatStore.setState({ sessions: v });
   };
 
   const workspace = {
     modelSwitching: () => useChatStore.getState().modelSwitching,
     preview,
-    article: (article: string) => set({ article }),
+    article: (article: string) => set({ drawer: { article } }),
     date: (date: string) => set({ date }),
     syncing: (syncing: boolean) => set({ syncing }),
     chat: (busy: boolean, count: number) =>
       useChatStore.setState({ busy, count }),
     transfers: () => {
-      useTransferStore.setState({ open: true });
+      set({ drawer: "transfers" });
       void refresh();
     },
     api,
@@ -88,7 +88,7 @@ export function start(navigate: (path: string) => void) {
       const state = useAppStore.getState();
       set({ tab, snapshot: { ...snapshot }, names, course, selection });
       if (tab === 10) {
-        useTransferStore.setState({ open: true });
+        set({ drawer: "transfers" });
         void refresh();
       }
       if (!state.ready) return;

@@ -14,6 +14,13 @@ import {
   modal,
 } from "./workspace";
 
+let pendingConnections;
+function loadConnections() {
+  if (!pendingConnections) {
+    pendingConnections = api("connections", {}).finally(() => { pendingConnections = undefined; });
+  }
+  return pendingConnections;
+}
 export function ServiceForm({ section }) {
   const [result, set] = useState(),
     [version, reload] = useState(0);
@@ -25,17 +32,18 @@ export function ServiceForm({ section }) {
     sync: "dashboard",
     codex: "agentConfig",
   };
+  const path = paths[section];
   useEffect(() => {
     const req = new AbortController();
     fail("");
     set(null);
-    api(paths[section], {}, req.signal)
-      .then(set)
-      .catch((e) => {
-        if (!req.signal.aborted) fail(e.message);
-      });
-    return () => req.abort();
-  }, [section, version]);
+    const timer = setTimeout(() => {
+      const result = path === "connections" ? loadConnections() : api(path, {}, req.signal);
+      result.then(value => { if (!req.signal.aborted) set(value); })
+        .catch(e => { if (!req.signal.aborted) fail(e.message); });
+    }, path === "connections" ? 90 : 0);
+    return () => { clearTimeout(timer); req.abort(); };
+  }, [path, version]);
   const Form = {
     canvas: Connection,
     ai: Connection,
@@ -57,6 +65,7 @@ export function ServiceForm({ section }) {
         />
       ) : result ? (
         <Form
+          key={section}
           config={result}
           section={section}
           refresh={() => reload(version + 1)}
@@ -241,7 +250,7 @@ function Connection({ config: c, section, refresh }) {
           </>
         )}
         {usesKey && <label>
-          {canvas ? "Canvas令牌" : `API Key · ${profile?.hasKey ? "已保存" : "未配置"}`}
+          {canvas ? "Canvas 令牌" : `API Key · ${profile?.hasKey ? "已保存" : "未配置"}`}
           <Input.Password
             key={modelFieldsKey}
             name={canvas ? "CANVAS_TOKEN" : "API_KEY"}

@@ -1,13 +1,12 @@
+import { useAppStore } from "./useAppStore";
 import { create } from "zustand";
 type Mentor = {
-  open: boolean;
   ids: string[];
   draft: string;
   selection: string;
   provider: string;
 };
 export const useMentorStore = create<Mentor>(() => ({
-  open: false,
   ids: [],
   draft: "",
   selection: "",
@@ -24,6 +23,6 @@ export function mentor(
     draft: draft || useMentorStore.getState().draft,
     selection,
     provider,
-    open: true,
   });
+  useAppStore.setState({ drawer: "mentor" });
 }

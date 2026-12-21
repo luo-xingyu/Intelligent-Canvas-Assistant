@@ -53,7 +53,7 @@ export default function ModelPicker({ busy = false }: { busy?: boolean }) {
   }
 
   return <Select
-    aria-label="当前AI模型"
+    className="modelPicker" aria-label="当前AI模型"
     data-testid="active-model-picker"
     style={{ minWidth: 160, maxWidth: "100%" }}
     value={active}

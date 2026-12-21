@@ -758,7 +758,7 @@ summary {
 .sheet.settingsNav button {
   padding: 13px;
 }
-.sheet.settingsNav button:is(:hover, [aria-pressed="true"]) {
+.sheet.settingsNav button[aria-pressed="true"] {
   background: var(--tint);
   color: var(--accent-text);
 }
@@ -1208,7 +1208,7 @@ kbd {
   min-width: 0;
 }
 #history {
-  padding: 0 10px 12px;
+  padding: 10px 12px 14px;
   overflow-wrap: anywhere;
 }
 .bubble {
@@ -1463,3 +1463,41 @@ kbd {
  .assistant .chatActions {gap:6px}
 }
 .markdown .sourceNumber{color:var(--accent-text);background:var(--tint);border-radius:5px;padding:0 2px;font:inherit}
+
+/* Selection and keyboard focus are independent. */
+.sidebar :is(a, button):not([aria-current]):not(:hover):focus,
+.sheet.settingsNav button[aria-pressed="false"]:not(:hover):focus {
+  background: transparent;
+}
+.sidebar a:focus-visible, .settingsNav button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sidebar button:disabled { opacity: .55; cursor: not-allowed; }
+.courseTabs > .ant-tabs-nav .ant-tabs-ink-bar { display: none; }
+.courseTabs > .ant-tabs-nav .ant-tabs-tab-active {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.noticeActions { margin-top: 8px; gap: 14px; }
+.noticeActions .ant-btn-link { padding-inline: 0; }
+.modelPicker.ant-select:not(.ant-select-disabled) .ant-select-selector {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink);
+  font-weight: 500;
+}
+.modelPicker.ant-select:not(.ant-select-disabled) .ant-select-arrow {
+  color: var(--accent-text);
+}
+.modelPicker.ant-select:not(.ant-select-disabled):hover .ant-select-selector {
+  border-color: var(--accent);
+}
+.fileCitation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+}
+.fileCitation > .ant-btn { grid-area: 1 / 2; }
+.fileCitation > :is(p, details) { grid-column: 1 / -1; }
+.fileCitation:last-child { padding-bottom: 0; }

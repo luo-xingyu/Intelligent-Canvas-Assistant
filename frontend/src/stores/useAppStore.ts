@@ -23,9 +23,9 @@ type State = {
   checkTarget?: string;
   fileQuery?: { course: string; q: string };
   date?: string;
-  notifications?: boolean;
+  drawer?: "notifications" | "transfers" | "mentor" | { article: string };
   syncing?: boolean;
-  article?: string;
+
   snapshot?: Snapshot;
   names: string[];
   tab: number;

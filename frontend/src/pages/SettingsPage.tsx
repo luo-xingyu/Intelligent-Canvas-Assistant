@@ -196,7 +196,7 @@ export default function SettingsPage({ data }: { data?: Snapshot | null }) {
             {section === "ai" && (
               <p>当前检索模式：{data?.rag ? "本地向量检索" : "基础检索"}</p>
             )}
-            <ServiceForm key={section} section={section} />
+            <ServiceForm key={section === "ai" ? "canvas" : section} section={section} />
           </>
         )}
       </div>

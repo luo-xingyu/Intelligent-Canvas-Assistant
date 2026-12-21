@@ -11,21 +11,21 @@ export function useUnread() {
     count: ids.filter((id) => !seen.includes(id)).length,
     read() {
       localStorage.setItem(key, JSON.stringify(ids));
-      set({ notifications: true });
+      set({ drawer: "notifications" });
     },
   };
 }
 export default function NotificationDrawer() {
-  const { snapshot: data, notifications, article } = useAppStore();
+  const { snapshot: data, drawer } = useAppStore();
   if (!data) return null;
-  const x = article ? data.items[article] : undefined;
+  const x = typeof drawer === "object" ? data.items[drawer.article] : undefined;
   return (
     <>
       <Drawer
         title="通知与待办"
         width={450}
-        open={notifications}
-        onClose={() => set({ notifications: false })}
+        open={drawer === "notifications"}
+        onClose={() => set({ drawer: undefined })}
         data-testid="notifications"
       >
         {data.news?.slice(0, 50).map((n, i) => {
@@ -38,12 +38,17 @@ export default function NotificationDrawer() {
                   <small>
                     {x.course} · {date(n.at)}
                   </small>
-                  <Button type="link" onClick={() => set({ article: x.id })}>
-                    阅读原文
-                  </Button>
-                  {x.kind === "n" && (
-                    <Button onClick={() => todo(x.id)}>加入待办</Button>
-                  )}
+                  <div className="flow noticeActions">
+                    <Button
+                      type="link"
+                      onClick={() => set({ drawer: { article: x.id } })}
+                    >
+                      阅读原文
+                    </Button>
+                    {x.kind === "n" && (
+                      <Button onClick={() => todo(x.id)}>加入待办</Button>
+                    )}
+                  </div>
                 </span>
               </section>
             )
@@ -61,7 +66,7 @@ export default function NotificationDrawer() {
         ))}
         <Button
           onClick={() => {
-            set({ notifications: false });
+            set({ drawer: undefined });
             study.route(1);
           }}
         >
@@ -72,7 +77,7 @@ export default function NotificationDrawer() {
         title={x?.name}
         width={540}
         open={!!x}
-        onClose={() => set({ article: undefined })}
+        onClose={() => set({ drawer: undefined })}
         data-testid="announcement"
       >
         {x && (
@@ -83,7 +88,7 @@ export default function NotificationDrawer() {
               {x.kind === "n" && (
                 <Button
                   onClick={() => {
-                    set({ article: undefined });
+                    set({ drawer: undefined });
                     todo(x.id);
                   }}
                 >
@@ -92,7 +97,7 @@ export default function NotificationDrawer() {
               )}
               <Button
                 onClick={() => {
-                  set({ article: undefined });
+                  set({ drawer: undefined });
                   dock([x.id]);
                 }}
               >

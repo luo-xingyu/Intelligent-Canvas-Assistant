@@ -79,7 +79,12 @@ function Message({ row: r }) {
       ) : r.requirement ? (
         <Requirement id={r.requirement} />
       ) : r.ids ? (
-        r.message
+        <>
+          {r.message}
+          {!data.live && !!r.hits?.length && (
+            <small>演示模式使用示例课程资料。展开片段可核对原文。</small>
+          )}
+        </>
       ) : (
         r.text
       )}
@@ -87,20 +92,25 @@ function Message({ row: r }) {
         const x = items[id];
         if (!x) return null;
         return (
-          <div key={id} className="line">
+          <div
+            key={id}
+            className={x.kind === "f" ? "line fileCitation" : "line"}
+          >
             <strong>
-              {i + 1}. {x.course} · {x.name}
+              {i + 1}. {x.name} · {resourceLabel(x)}
             </strong>
-            <p>
-              {x.kind === "a" ? (
-                <>
-                  <Due x={x} /> {date(x.due)}
-                  {x.due ? " 截止" : ""}
-                </>
-              ) : (
-                x.body
-              )}
-            </p>
+            {(x.kind === "a" || x.body) && (
+              <p>
+                {x.kind === "a" ? (
+                  <>
+                    <Due x={x} /> {date(x.due)}
+                    {x.due ? " 截止" : ""}
+                  </>
+                ) : (
+                  x.body
+                )}
+              </p>
+            )}
             <Button onClick={() => jump(id)}>
               {x.kind === "f" ? "预览" : "查看原文"}
             </Button>
@@ -109,7 +119,7 @@ function Message({ row: r }) {
               .map(([, loc, text, , summary], j) => (
                 <details key={j}>
                   <summary>
-                    {loc} · {summary}
+                    {[loc, summary].filter(Boolean).join(" · ")}
                   </summary>
                   <p>{text}</p>
                   <Button onClick={() => excerpt(id, loc, text)}>
@@ -123,8 +133,14 @@ function Message({ row: r }) {
       {r.refs?.map((v, i) => (
         <details key={i}>
           <summary>
-            〔{i + 1}〕{items[v.id]?.course} · {items[v.id]?.name} ·{" "}
-            {v.location}
+            〔{i + 1}〕
+            {[
+              items[v.id]?.name,
+              items[v.id] && resourceLabel(items[v.id]),
+              v.location,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </summary>
           <p>{v.text}</p>
           <Button onClick={() => excerpt(v.id, v.location, v.text)}>
@@ -210,6 +226,13 @@ export function Chat() {
   useEffect(() => {
     const el = log.current;
     el.scrollTop = el.scrollHeight;
+    const question = Array.from(el.querySelectorAll(".mine")).at(-1);
+    if (question) {
+      const offset =
+        question.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (offset < 0 && offset > -question.offsetHeight)
+        el.scrollTop += offset - 8;
+    }
   }, [rows.length, active?.partial, inlineId]);
   useEffect(() => {
     if (!active) input.current?.focus({ preventScroll: true });

@@ -470,20 +470,22 @@ export default function FilesPage({ scope }: { scope?: string }) {
             },
             {
               title: "大小",
+              hidden: !files.some(file=>file.size!=null),
               align: "right",
               width: 90,
               render: (_, x) =>
-                x.size
+                x.size!=null
                   ? x.size >= 1048576
                     ? (x.size / 1048576).toFixed(1) + " MB"
                     : Math.ceil(x.size / 1024) + " KB"
-                  : "未知",
+                  : "—",
             },
             {
               title: "更新时间",
+              hidden: !files.some(file=>file.modified),
               width: 110,
               align: "right",
-              render: (_, x) => (x.modified ? date(x.modified) : ""),
+              render: (_, x) => (x.modified ? date(x.modified) : "—"),
             },
             {
               title: "操作",

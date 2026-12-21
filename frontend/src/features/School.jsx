@@ -302,6 +302,14 @@ export function School({ site, upload, courseName, courseId, target }) {
               ...read(key + ".recent").filter((x) => x !== folder),
             ].slice(0, 8),
           );
+        if (video && courseName && initial.current && !folder) {
+          initial.current = false;
+          const matches = result.rows.filter(x => x.folder && x.name.trim() === courseName.trim());
+          if (matches.length === 1) {
+            go(matches[0].id, matches[0].name);
+            return;
+          }
+        }
         set(result.rows);
         msg("");
       } catch (e) {

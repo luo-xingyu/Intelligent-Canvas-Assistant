@@ -10,7 +10,8 @@ import {
   ArchiveTasks,
   useArchiveCount,
 } from "../../features/Archive";
-import { Drawer, Empty, Button, Progress } from "antd";
+import { useAppStore } from "../../stores/useAppStore";
+import { Alert, Drawer, Empty, Button, Progress } from "antd";
 import { useTransferStore, refresh } from "../../stores/useTransferStore";
 const actions = {
   pause: "暂停",
@@ -27,14 +28,15 @@ const allowed: Record<string, (keyof typeof actions)[]> = {
 export default function TransferDrawer() {
   const cloudCount = useCloudCount();
   const archiveCount = useArchiveCount();
-  const { open, rows } = useTransferStore();
+  const open = useAppStore((s) => s.drawer === "transfers");
+  const { rows, error } = useTransferStore();
   return (
     <Drawer
       width={460}
       title="传输队列"
       open={open}
       data-testid="transfer-drawer"
-      onClose={() => useTransferStore.setState({ open: false })}
+      onClose={() => useAppStore.setState({ drawer: undefined })}
       extra={
         <>
           <Button
@@ -53,10 +55,17 @@ export default function TransferDrawer() {
         </>
       }
     >
+      {error && (
+        <Alert
+          type="warning"
+          message={error}
+          action={<Button onClick={() => void refresh()}>重新加载</Button>}
+        />
+      )}
       {open && <Downloads compact />}
       <CloudTasks />
       <ArchiveTasks />
-      {!cloudCount && !archiveCount && !rows.length && (
+      {!error && !cloudCount && !archiveCount && !rows.length && (
         <Empty description="暂无文件传输" />
       )}
       {rows.map((r) => (

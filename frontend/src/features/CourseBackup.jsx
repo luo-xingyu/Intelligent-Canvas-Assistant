@@ -1,9 +1,17 @@
 import { useRef, useState, useEffect } from "react";
-import { Alert, Button, Checkbox, Modal, Select, Segmented } from "antd";
+import {
+  Dropdown,
+  Alert,
+  Button,
+  Checkbox,
+  Modal,
+  Select,
+  Segmented,
+} from "antd";
 import { api } from "../api/endpoints";
 import { read, write, modal, tell } from "./workspace";
 import { useAppStore } from "../stores/useAppStore";
-import { refresh, useTransferStore } from "../stores/useTransferStore";
+import { refresh } from "../stores/useTransferStore";
 import { archiveCourse } from "./Archive";
 
 export default function CourseBackup({ course = "" }) {
@@ -167,7 +175,7 @@ export default function CourseBackup({ course = "" }) {
         }
       }
       set("");
-      useTransferStore.setState({ open: true });
+      useAppStore.setState({ drawer: "transfers" });
       tell(
         cloud
           ? "已检查归档记录，未保存的资料将依次上传"
@@ -184,14 +192,20 @@ export default function CourseBackup({ course = "" }) {
   return (
     <>
       {course ? (
-        <>
-          <Button disabled={!rows.length} onClick={() => start("本机")}>
-            下载全部资料
-          </Button>
-          <Button disabled={!rows.length} onClick={() => start("交大云盘")}>
-            保存到交大云盘
-          </Button>
-        </>
+        <Dropdown
+          trigger={["click"]}
+          disabled={!rows.length}
+          menu={{
+            items: [
+              { key: "本机", label: "下载全部资料" },
+              { key: "交大云盘", label: "保存到交大云盘" },
+              { key: "离线资料包", label: "生成离线资料包" },
+            ],
+            onClick: ({ key }) => start(key),
+          }}
+        >
+          <Button disabled={!rows.length}>备份课程 ▾</Button>
+        </Dropdown>
       ) : (
         <Button disabled={!rows.length} onClick={() => start("本机")}>
           批量备份

@@ -5,6 +5,7 @@ import {
   connections,
   dock,
   openPlan,
+  previewFile,
   review,
 } from "../features/workspace";
 import { Due, courseColor, pref } from "./shared";
@@ -73,6 +74,14 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
   const materials = items
     .filter((x) => x.kind === "f")
     .sort((a, b) => (b.modified || "").localeCompare(a.modified || ""));
+  const displayedFiles = (reading.length ? reading : materials).slice(0, 3);
+  const handled = pref<string[]>(
+    "canvas.chat.v1." + data.profile + ".handledUpdates",
+    [],
+  );
+  const changes = (data.courseUpdates || []).filter(
+    (x) => !handled.includes(x.at),
+  );
   function rows(title: string, path: string, list: Item[]) {
     return (
       <section className="sheet">
@@ -85,6 +94,13 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
         {list.slice(0, 4).map((x) => {
           const Icon =
             x.kind === "a" ? ClipboardList : x.kind === "n" ? Bell : FileText;
+          const page =
+            x.kind === "f" && /\.pdf$/i.test(x.name)
+              ? pref(`canvas.chat.v1.${data.profile}.${x.id}.readingPage`, 1)
+              : undefined;
+          const summary =
+            x.kind === "f" &&
+            changes.find((change) => change.id === x.id)?.summary;
           const time = x.kind === "a" ? x.due : x.posted;
           return (
             <button
@@ -92,13 +108,21 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
               key={x.id}
               data-testid={"resource-" + x.id}
               onClick={() =>
-                x.kind === "n" ? set({ article: x.id }) : jump(x.id)
+                x.kind === "n"
+                  ? set({ drawer: { article: x.id } })
+                  : x.kind === "f"
+                    ? previewFile(x.id, page)
+                    : jump(x.id)
               }
             >
               {x.kind === "f" ? <FileTypeIcon name={x.name} /> : <Icon />}
               <span>
                 <b>{x.name}</b>
-                <small>{resourceLabel(x)}</small>
+                {summary && <small>{summary}</small>}
+                <small>
+                  {resourceLabel(x)}
+                  {page && reading.length > 0 ? " · 第 " + page + " 页" : ""}
+                </small>
               </span>
               <small
                 className={
@@ -184,7 +208,14 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
             })}
           </div>
         </div>
-        <TodayUpdates data={data} />
+        <TodayUpdates
+          data={{
+            ...data,
+            courseUpdates: changes.filter(
+              (x) => !displayedFiles.some((f) => f.id === x.id),
+            ),
+          }}
+        />
         <div className="homeColumns">
           <div className="stack">
             <section className="sheet">
@@ -255,7 +286,7 @@ export default function OverviewPage({ data }: { data: Snapshot }) {
             {rows(
               reading.length ? "继续阅读" : "课程资料",
               "/files",
-              (reading.length ? reading : materials).slice(0, 3),
+              displayedFiles,
             )}
           </div>
           <div className="stack">
