@@ -1,3 +1,4 @@
+import { ExamPractice } from "./ExamPractice";
 import { gradeCard, anki } from "./repetition.mjs";
 import { useState, useEffect } from "react";
 import { Button, Alert, Select, Input, Popconfirm, Segmented } from "antd";
@@ -86,6 +87,7 @@ export default function Cards({ course, files, close }) {
   return (
     <details className="rule">
       <summary>自测与错题 · {deck.length} 张卡片</summary>
+      {!!deck.length && <ExamPractice deck={deck} save={save} />}
       <div className="stack">
         <Select
           mode="multiple"

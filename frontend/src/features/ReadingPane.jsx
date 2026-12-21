@@ -1,3 +1,4 @@
+import { PageClips } from "./LectureLinks";
 import { layer, AnnotationList } from "./PageLayer";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { Alert, Button, Input, Segmented, Select, Checkbox } from "antd";
@@ -115,7 +116,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
           q: prompt,
           ids,
           selection: text?.slice(0, 4500) || "",
-          provider: "default",
+          extend: read("extend", false),
         },
         c.signal,
       );
@@ -161,6 +162,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
           </Button>
         </div>
       )}
+      {pdf && <PageClips file={file} page={page} />}
       {excerpt?.text && (
         <details>
           <summary>本页文字 · 可选中摘录</summary>
@@ -246,7 +248,17 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
                 {answer.prompt} · 第 {answer.page} 页
               </small>
               <Suspense fallback={answer.answer}>
-                <Rich text={answer.answer} />
+                <Rich
+                  text={answer.answer}
+                  onReference={(i) => {
+                    const r = answer.refs[i - 1];
+                    if (r?.id)
+                      previewFile(
+                        r.id,
+                        Number(r.location.match(/\d+/)?.[0] || answer.page),
+                      );
+                  }}
+                />
               </Suspense>
               {answer.refs.map((r, i) => (
                 <details key={i}>
@@ -304,6 +316,24 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
             onClick={() => append(draft)}
           >
             追加到笔记
+          </Button>
+          <Button
+            type="link"
+            onClick={() =>
+              edit(
+                draft +
+                  "\n## " +
+                  file.name +
+                  " · 第 " +
+                  page +
+                  " 页\n[[ " +
+                  file.course +
+                  " ]]\n\n### 核心概念\n\n### 疑问\n\n" +
+                  (file.url ? "[Canvas 原件](" + file.url + ")" : ""),
+              )
+            }
+          >
+            插入课堂笔记模板
           </Button>
           {book && (
             <>

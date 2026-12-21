@@ -85,7 +85,7 @@ export function CloudPreview({ row, close, download, space }) {
       open
       centered
       width="86vw"
-      zIndex={1100}
+      zIndex={startAt == null ? 1100 : 1140}
       title={row.name}
       onCancel={close}
       footer={<Button onClick={() => download([row])}>下载原件</Button>}
@@ -175,7 +175,7 @@ export function PlayLesson({ lesson, onProgress, startAt }) {
           centered
           width="84vw"
           title={lesson.name}
-          zIndex={1100}
+          zIndex={startAt == null ? 1100 : 1140}
           footer={null}
           onCancel={() => {
             show(false);

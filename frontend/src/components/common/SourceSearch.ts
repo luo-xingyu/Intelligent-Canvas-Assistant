@@ -21,7 +21,7 @@ export function useSourceSearch(
     const timer = setTimeout(async () => {
       const hits: Hit[] = [];
       for (const lesson of read("lecture.history")) {
-        for (const field of ["notes", "subs"]) {
+        for (const field of ["notes", "subs", "chapters"]) {
           const entries: [number, string][] = read(
             "lecture." + lesson.id + "." + field,
           );
@@ -39,6 +39,18 @@ export function useSourceSearch(
       }
       for (const x of Object.values(snapshot.items)) {
         if (x.kind !== "f") continue;
+        const annotations: { page: number; text: string; note: string }[] =
+          read(x.id + ".highlights");
+        for (const h of annotations
+          .filter((v) => (v.note + " " + v.text).toLowerCase().includes(q))
+          .slice(0, 3)) {
+          hits.push({
+            label: h.note || h.text,
+            group: x.name + " · 批注 · 第 " + h.page + " 页",
+            body: h.text,
+            run: () => previewFile(x.id, h.page),
+          });
+        }
         for (const field of ["subs", "notes"]) {
           const entries: [number, string][] = read(x.id + "." + field);
           const match = entries.find(([, text]) =>
@@ -57,6 +69,17 @@ export function useSourceSearch(
         }
       }
       try {
+        const notes = await api("noteHits", { q: query }, c.signal);
+        for (const [id, page, snippet] of notes) {
+          const x = snapshot.items[id];
+          if (x)
+            hits.push({
+              label: snippet,
+              group: x.name + " · 笔记 · 第 " + page + " 页",
+              body: "",
+              run: () => previewFile(id, page),
+            });
+        }
         const found = await api("localHits", { q: query }, c.signal);
         if (c.signal.aborted) return;
         for (const [id, loc, text] of found) {

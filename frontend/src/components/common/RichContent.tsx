@@ -4,7 +4,13 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import highlight from "rehype-highlight";
 
-export default function RichContent({ text }: { text: string }) {
+export default function RichContent({
+  text,
+  onReference,
+}: {
+  text: string;
+  onReference?: (index: number) => void;
+}) {
   return (
     <div className="markdown">
       <Markdown
@@ -13,6 +19,19 @@ export default function RichContent({ text }: { text: string }) {
         skipHtml
         components={{
           img: () => null,
+          a: ({ href, children }) =>
+            onReference && /^#zhike-ref-\d+$/.test(href || "") ? (
+              <button
+                className="sourceNumber"
+                onClick={() => onReference(Number(href!.slice(11)))}
+              >
+                {children}
+              </button>
+            ) : (
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {children}
+              </a>
+            ),
           pre: ({ children }) => (
             <div className="codeSample">
               <button
@@ -29,7 +48,9 @@ export default function RichContent({ text }: { text: string }) {
           ),
         }}
       >
-        {text}
+        {onReference
+          ? text.replace(/〔(\d+)〕/g, "[〔$1〕](#zhike-ref-$1)")
+          : text}
       </Markdown>
     </div>
   );

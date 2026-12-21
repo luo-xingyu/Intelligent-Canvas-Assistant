@@ -1462,3 +1462,4 @@ kbd {
  .assistant .engine small {margin-left:0}
  .assistant .chatActions {gap:6px}
 }
+.markdown .sourceNumber{color:var(--accent-text);background:var(--tint);border-radius:5px;padding:0 2px;font:inherit}

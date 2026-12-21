@@ -8,6 +8,7 @@
     "dev": "vite"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "antd": "^5.29.3",
     "dayjs": "^1.11.23",
     "dompurify": "^3.5.1",

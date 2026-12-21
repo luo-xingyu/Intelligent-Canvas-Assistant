@@ -1,3 +1,4 @@
+import { LectureLinks } from "./LectureLinks";
 import { Chapters } from "./Chapters";
 import { useEffect, useState, useRef } from "react";
 import { Button, Input, Select, Alert, Segmented, Checkbox } from "antd";
@@ -95,6 +96,9 @@ export default function LectureTools({ lesson, player, position }) {
           }}
         />
       </div>
+      {mode === "字幕" && (
+        <LectureLinks {...{ lesson, subs, current, player, set }} />
+      )}
       {mode === "章节" && !busy && !error ? (
         <Chapters {...{ lesson, subs, player }} />
       ) : mode === "笔记" ? (

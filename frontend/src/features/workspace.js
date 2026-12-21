@@ -100,7 +100,10 @@ export async function verifyFiles() {
     all("f").filter((f) => f.verification),
   );
 }
-export async function excerpt(id, loc, piece) {
+export async function excerpt(id, loc, piece, direct=false) {
+  if(!items[id]) return tell("原资料已不可用");
+  if(items[id].kind!=="f")return jump(id);
+  if(direct&&/\.pdf$/i.test(items[id].name)&&/第\s*\d+\s*页/.test(loc))return previewFile(id,Number(loc.match(/\d+/)[0]));
   const parts = await api("parts", { id });
   const i = parts.findIndex(([l, t]) => l === loc && (!piece || piece === t));
   if (i < 0) return tell("原文已更新，请重新检索");
@@ -908,7 +911,7 @@ async function composeAnswer(question, ids) {
     activeChat.controller.signal,
     AbortSignal.timeout(120000),
   ]);
-  const body = { staged: true, q: question, ids };
+  const body = { staged: true, q: question, ids, extend:read("extend",false) };
   function receive(event) {
     if (event.refs) refs = event.refs;
     if (event.text) {
@@ -1040,7 +1043,7 @@ async function ask(q, selectedRefs = []) {
     context = ids;
     historyRows.push({ text: q, mine: true });
     const task = async (request) => {
-      const r = await request("tutor", { q, ids });
+      const r = await request("tutor", { q, ids, extend:read("extend",false) });
       historyRows.push({ text: r.answer, markdown: true, refs: r.refs });
     };
     const retry = () => runChat(task, retry);

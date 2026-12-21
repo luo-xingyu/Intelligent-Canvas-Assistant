@@ -262,13 +262,16 @@ def api(action):
                     s = obj
                     return jsonify(version=student.VERSION, **s.public())
             if action not in {"state", "storage", "calendar", "pageText", "notebook",
-                              "migrateNotes", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
+                              "migrateNotes", "noteHits", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
         if action == "fileHistory" and s:
             return jsonify(s.compare_file(d))
         if action == "migrateNotes" and s:
             return jsonify(student.migrate_notes(s, d))
+        if action == "align" and s:
+            with lock:
+                return jsonify(student.align(s, d))
         if action == "studyAid" and s:
             return jsonify(student.study_aid(s, d))
         if action == "notebook" and s:
@@ -291,6 +294,8 @@ def api(action):
                             lines.append([text, box.x0 / sheet.rect.width, box.y0 / sheet.rect.height,
                                           box.width / sheet.rect.width, box.height / sheet.rect.height])
                 return jsonify(count=len(doc), page=page, text=sheet.get_text(sort=True), lines=lines)
+        if action == "noteHits" and s:
+            return jsonify(student.note_hits(s, d["q"]))
         if action == "localHits" and s:
             # Search previously extracted pages only. Never download or call AI while typing.
             query = str(d.get("q", "")).strip().lower()
@@ -394,10 +399,12 @@ def api(action):
             return jsonify(s.client.video_tools(str(d["cid"])))
         if action == "dashboard" and s and s.db.exists():
             return jsonify(dashboard(json.loads(s.db.read_text("utf8"))))
+        if action == "validateSkill":
+            return jsonify(plan="\n".join(workflows.validate(d["plan"])))
         if action == "generate":
             return jsonify(workflows.generate(d["q"]))
         if action == "chat" and re.match(
-            r"^(请|帮我|请帮我)?(创建|生成|新建|设计)(一个)?(技能|skill)", d["q"], re.I
+            r"^(请|帮我|请帮我)?((创建|生成|新建|设计)(一个)?(技能|skill)|规划任务[:：])", d["q"], re.I
         ):
             return jsonify(op="skill", draft=workflows.generate(d["q"]), ids=[])
         if action == "chat" and s and re.match(r"^(运行|执行)(技能)?", d["q"]):
@@ -416,7 +423,7 @@ def api(action):
                 for i in d["ids"]:
                     snapshot.get(i, "f")
                 return Response(
-                    events(snapshot, d["q"], d["ids"]),
+                    events(snapshot, d["q"], d["ids"], d.get("extend") is True),
                     mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-store"},
                 )

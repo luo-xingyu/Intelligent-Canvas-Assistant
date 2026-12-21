@@ -10,6 +10,7 @@ import {
   fmt,
   ask,
   read,
+  write,
   excerpt,
   useMessages,
   editMessage,
@@ -20,10 +21,16 @@ import {
   select,
 } from "./workspace";
 const Markdown = lazy(() => import("../components/common/RichContent"));
-function Answer({ text }) {
+function Answer({ text, refs }) {
   return (
     <Suspense fallback={text}>
-      <Markdown text={text} />
+      <Markdown
+        text={text}
+        onReference={(i) => {
+          const v = refs?.[i - 1];
+          if (v) excerpt(v.id, v.location, v.text, true);
+        }}
+      />
     </Suspense>
   );
 }
@@ -68,7 +75,7 @@ function Message({ row: r }) {
       role={r.error ? "alert" : undefined}
     >
       {r.markdown ? (
-        <Answer text={r.text} />
+        <Answer text={r.text} refs={r.refs} />
       ) : r.requirement ? (
         <Requirement id={r.requirement} />
       ) : r.ids ? (
@@ -207,6 +214,7 @@ export function Chat() {
   useEffect(() => {
     if (!active) input.current?.focus({ preventScroll: true });
   }, [!!active]);
+  const [extend, changeMode] = useState(() => read("extend", false));
   const [refs, pick] = useState([]),
     [choosing, choose] = useState(false);
   useEffect(() => {
@@ -316,6 +324,22 @@ export function Chat() {
           >
             @ 引用资料
           </Button>
+          <Select
+            size="small"
+            variant="borderless"
+            aria-label="资料回答范围"
+            popupMatchSelectWidth={false}
+            disabled={!!active}
+            value={extend ? "课程 + 拓展" : "仅课程资料"}
+            options={["仅课程资料", "课程 + 拓展"].map((value) => ({
+              value,
+              label: value,
+            }))}
+            onChange={(v) => {
+              write("extend", v === "课程 + 拓展");
+              changeMode(v === "课程 + 拓展");
+            }}
+          />
           <Button
             type="primary"
             data-testid="chat-send"

@@ -462,6 +462,7 @@ export default function QuickLookModal() {
   return (
     <Modal
       open
+      zIndex={1120}
       width="90vw"
       style={{ top: "4vh" }}
       title={file.name}

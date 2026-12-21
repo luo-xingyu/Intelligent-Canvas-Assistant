@@ -1,6 +1,6 @@
 import { confirmAction } from "./confirmAction";
 import { useState, useEffect } from "react";
-import { Button, Input, Select, Checkbox, Spin } from "antd";
+import { Button, Input, Select, Checkbox, Spin, Upload } from "antd";
 import {
   study,
   api,
@@ -73,6 +73,38 @@ export function Skills() {
           <Button type="primary" onClick={() => modal("generate")}>
             ＋ 新建技能
           </Button>
+          <Upload
+            accept=".json"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              (async () => {
+                try {
+                  if (file.size > 65536) throw Error("技能文件过大");
+                  const v = JSON.parse(await file.text());
+                  if (
+                    v.format !== "zhike-skill-1" ||
+                    typeof v.name !== "string" ||
+                    typeof v.plan !== "string"
+                  )
+                    throw Error("请选择知课导出的技能");
+                  const r = await api("validateSkill", { plan: v.plan });
+                  modal("skill", {
+                    value: {
+                      name: v.name,
+                      plan: r.plan,
+                      enabled: false,
+                      minutes: 0,
+                    },
+                  });
+                } catch (e) {
+                  tell(e.message);
+                }
+              })();
+              return false;
+            }}
+          >
+            <Button>导入技能</Button>
+          </Upload>
           <Button onClick={() => refresh(version + 1)}>刷新进度</Button>
         </div>
       </div>
@@ -90,6 +122,9 @@ export function Skills() {
               <small>
                 {v.builtin ? "内置" : v.enabled ? "已启用" : "已停用"}
                 {v.minutes ? " · 每 " + v.minutes + " 分钟" : ""}
+                {v.enabled && v.minutes > 0 && v.next
+                  ? " · 下次 " + fmt(v.next)
+                  : ""}
               </small>
               <p>
                 {v.plan
@@ -98,6 +133,29 @@ export function Skills() {
                   .join(" → ")}
               </p>
               <div className="flow">
+                <Button
+                  type="text"
+                  onClick={() => {
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(
+                      new Blob(
+                        [
+                          JSON.stringify({
+                            format: "zhike-skill-1",
+                            name,
+                            plan: v.plan,
+                          }),
+                        ],
+                        { type: "application/json" },
+                      ),
+                    );
+                    a.download = name + ".json";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                  }}
+                >
+                  导出
+                </Button>
                 <Button onClick={() => edit(!!v.builtin)}>
                   {v.builtin ? "复制编辑" : "编辑"}
                 </Button>
@@ -138,6 +196,21 @@ export function Skills() {
                   </div>
                 ))}
               </details>
+            )}
+            {j.status === "完成" && (
+              <Button
+                onClick={() =>
+                  modal("skill", {
+                    value: {
+                      name: j.name + " 副本",
+                      plan: j.lines.join("\n"),
+                      enabled: false,
+                    },
+                  })
+                }
+              >
+                另存为技能
+              </Button>
             )}
             {j.status === "待确认" && (
               <Button onClick={() => study.review(j.token)}>核对并确认</Button>

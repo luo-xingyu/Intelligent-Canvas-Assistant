@@ -1,4 +1,4 @@
-import { study, ask, tell, sessions } from "../../features/workspace";
+import { study, ask, tell, sessions, excerpt } from "../../features/workspace";
 import { Drawer, Select, Button, Input, Space } from "antd";
 import { useState, useRef } from "react";
 import { useAppStore } from "../../stores/useAppStore";
@@ -18,7 +18,7 @@ export default function MentorDrawer() {
     [busy, wait] = useState(false);
   const [result, answer] = useState<{
     answer: string;
-    refs: { name: string; location: string; text: string }[];
+    refs: { id?:string; name: string; location: string; text: string }[];
   }>();
   const controller = useRef<AbortController>();
   function close() {
@@ -185,6 +185,7 @@ export default function MentorDrawer() {
                   {r.name} · {r.location}
                 </summary>
                 {r.text}
+                {r.id&&r.location!=="选中文字或字幕"&&<Button type="link" onClick={()=>{close();excerpt(r.id,r.location,r.text)}}>定位原文</Button>}
               </details>
             ))}
           </>

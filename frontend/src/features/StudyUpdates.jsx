@@ -1,3 +1,4 @@
+import { ReviewPlan } from "./ExamPractice";
 import Cards from "./Cards";
 import {
   Button,
@@ -22,13 +23,25 @@ export function TodayUpdates({ data }) {
   const recent = historyList()
     .filter((x) => x.time > 0)
     .slice(0, 1);
-  const last=read("recent").map(id=>data.items[id]).find(x=>x && /[.]pdf$/i.test(x.name));
-  const page=last && read(last.id+".readingPage",1);
+  const last = read("recent")
+    .map((id) => data.items[id])
+    .find((x) => x && /[.]pdf$/i.test(x.name));
+  const page = last && read(last.id + ".readingPage", 1);
   if (!fresh.length && !recent.length && !last) return null;
   return (
     <section className="sheet">
       <h2>学习动态</h2>
-      {last&&<div className="resource"><span>{last.name}<small>{last.course} · 第 {page} 页</small></span><Button onClick={()=>previewFile(last.id,page)}>继续阅读</Button></div>}
+      {last && (
+        <div className="resource">
+          <span>
+            {last.name}
+            <small>
+              {last.course} · 第 {page} 页
+            </small>
+          </span>
+          <Button onClick={() => previewFile(last.id, page)}>继续阅读</Button>
+        </div>
+      )}
       {fresh.slice(0, 4).map((x) => (
         <div className="resource" key={x.at}>
           <span>
@@ -64,9 +77,9 @@ export function TodayUpdates({ data }) {
   );
 }
 export function WorkContext({ a, data }) {
-  const [receipt,report]=useState(null);
-  const [checking,check]=useState(false);
-  const drafts=data.draftHistory?.[a.id]||[];
+  const [receipt, report] = useState(null);
+  const [checking, check] = useState(false);
+  const drafts = data.draftHistory?.[a.id] || [];
   const changes = data.courseUpdates?.find((n) => n.id === a.id);
   const grade = data.items["g" + a.id.slice(1)];
   const keys =
@@ -76,7 +89,7 @@ export function WorkContext({ a, data }) {
   const related = Object.values(data.items)
     .filter(
       (x) =>
-        ["n","f"].includes(x.kind) &&
+        ["n", "f"].includes(x.kind) &&
         x.course === a.course &&
         !a.attachments.includes(x.id),
     )
@@ -89,21 +102,55 @@ export function WorkContext({ a, data }) {
     .filter((r) => r.n)
     .sort((a, b) => b.n - a.n)
     .slice(0, 4);
-  const videos=historyList().filter(v=>keys.some(k=>v.name.toLowerCase().includes(k))).slice(0,3);
+  const videos = historyList()
+    .filter((v) => keys.some((k) => v.name.toLowerCase().includes(k)))
+    .slice(0, 3);
   return (
     <>
       <div className="flow">
-      <Tag>{a.submitted?"已收到提交记录":drafts.length?(drafts[0].rev===a.rev?"已有本机草稿":"要求变更，请重新自查"):"尚无本机草稿"}</Tag>
-      {data.live&&<Button size="small" loading={checking} onClick={async()=>{
-        check(true);
-        try{
-         const r=await api("receipt",{id:a.id});
-         report({id:a.id,text:r.at?"Canvas 已收到 · "+new Date(r.at).toLocaleString()+(r.late?"（迟交）":""):"Canvas 未返回提交时间，请核对原页面"});
-        }catch(e){report({id:a.id,text:e.message})}finally{check(false)}
-      }}>核实提交状态</Button>}
+        <Tag>
+          {a.submitted
+            ? "已收到提交记录"
+            : drafts.length
+              ? drafts[0].rev === a.rev
+                ? "已有本机草稿"
+                : "要求变更，请重新自查"
+              : "尚无本机草稿"}
+        </Tag>
+        {data.live && (
+          <Button
+            size="small"
+            loading={checking}
+            onClick={async () => {
+              check(true);
+              try {
+                const r = await api("receipt", { id: a.id });
+                report({
+                  id: a.id,
+                  text: r.at
+                    ? "Canvas 已收到 · " +
+                      new Date(r.at).toLocaleString() +
+                      (r.late ? "（迟交）" : "")
+                    : "Canvas 未返回提交时间，请核对原页面",
+                });
+              } catch (e) {
+                report({ id: a.id, text: e.message });
+              } finally {
+                check(false);
+              }
+            }}
+          >
+            核实提交状态
+          </Button>
+        )}
       </div>
-      {receipt?.id===a.id&&<p role="status">{receipt.text}</p>}
-      {videos.map(v=><div className="flow" key={v.id}>{v.name}<PlayLesson lesson={v}/></div>)}
+      {receipt?.id === a.id && <p role="status">{receipt.text}</p>}
+      {videos.map((v) => (
+        <div className="flow" key={v.id}>
+          {v.name}
+          <PlayLesson lesson={v} />
+        </div>
+      ))}
       {changes && (
         <Alert
           message={changes.summary}
@@ -151,7 +198,11 @@ export function WorkContext({ a, data }) {
         <details className="rule">
           <summary>相关课件和公告</summary>
           {related.map(({ x }) => (
-            <Button type="link" key={x.id} onClick={() => x.kind==="n"?jump(x.id):previewFile(x.id)}>
+            <Button
+              type="link"
+              key={x.id}
+              onClick={() => (x.kind === "n" ? jump(x.id) : previewFile(x.id))}
+            >
               {x.name}
             </Button>
           ))}
@@ -234,6 +285,12 @@ export function Revision({ course, rows }) {
         onCancel={() => show(false)}
       >
         <div className="stack">
+          <ReviewPlan
+            course={course}
+            done={done}
+            files={files}
+            close={() => show(false)}
+          />
           <Cards course={course} files={files} close={() => show(false)} />
           <details>
             <summary>考试相关公告 · {notices.length}</summary>
