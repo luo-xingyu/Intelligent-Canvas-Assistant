@@ -16,7 +16,7 @@ function files(course, types) {
     (x) =>
       x.kind === "f" &&
       courseOf(x) === course &&
-      types.includes(x.category || "其他"),
+      (!types || types.includes(x.category || "其他")),
   );
 }
 function configure(id, value) {
@@ -65,6 +65,7 @@ async function processJobs() {
           folder: job.folder,
           confirm: true,
           layout: job.layout,
+          incremental: true,
           expectedProfile: job.profile,
           expectedSpace: state.space,
           expectedRev: x.rev,
@@ -86,7 +87,7 @@ function pending(rule) {
     "archive.done." +
     JSON.stringify([rule.space, rule.folder, rule.layout || "flat"]);
   const saved = read(record, {});
-  return files(rule.course, rule.types)
+  return files(rule.course, rule.allTypes ? null : rule.types)
     .filter(
       (x) =>
         x.rev &&
@@ -107,7 +108,10 @@ function pending(rule) {
 function queue(rule) {
   const jobs = useJobs.getState().jobs;
   const next = pending(rule).filter(
-    (j) => !jobs.some((x) => x.key === j.key && x.status !== "已取消"),
+    (j) =>
+      !jobs.some(
+        (x) => x.key === j.key && !["已取消", "已归档"].includes(x.status),
+      ),
   );
   useJobs.setState({
     jobs: [...jobs.filter((j) => !next.some((n) => n.key === j.key)), ...next],
@@ -167,7 +171,7 @@ export function ArchiveSettings({ space, course, folder }) {
           <Checkbox.Group
             options={types}
             value={rule.types}
-            onChange={(types) => set({ ...rule, types })}
+            onChange={(types) => set({ ...rule, types, allTypes: false })}
           />
           <Select
             aria-label="归档目录结构"
@@ -347,4 +351,26 @@ export function clearArchives() {
   useJobs.setState((s) => ({
     jobs: s.jobs.filter((j) => !["已归档", "已取消"].includes(j.status)),
   }));
+}
+
+export function archiveCourse(space, course, folder, items, auto, scan) {
+  const key = space + ".bindings";
+  write(key, { ...read(key, {}), [course]: folder });
+  const policy = JSON.stringify([space, course]);
+  const previous = read(policyKey, {})[policy];
+  const rule = {
+    policy,
+    space,
+    course,
+    folder,
+    layout: previous?.layout || "tree",
+    types: [...new Set(items.map((x) => x.category || "其他"))],
+    mode: auto ? "自动" : "手动",
+    ignore: [],
+    allTypes: true,
+  };
+  if (auto || !previous) configure(policy, rule);
+  if (scan)
+    write("archive.done." + JSON.stringify([space, folder, rule.layout]), {});
+  return queue(rule);
 }

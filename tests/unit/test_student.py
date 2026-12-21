@@ -222,3 +222,21 @@ def test_open_notebook_uses_course_folder(demo, monkeypatch):
     note = student.note_path(demo, demo.get("f0", "f"))
     assert opened == [note.parent]
     assert note.parent.is_dir() and not note.exists()
+
+
+def test_semester_paths_and_account_guard(demo):
+    demo.s.update(terms={"11": "秋季"}, courseNames={"11": "A/B", "12": "A_B"})
+    assert student.course_path(demo, {"cid": 11, "course": "A/B"}) == ["秋季", "A_B (11)"]
+    with pytest.raises(ValueError, match="账号"):
+        student.queue(demo, {"ids": ["f1"], "semester": True, "profile": "other"})
+
+
+def test_previous_file_text(demo):
+    from service import uid
+    f = demo.items["f4"]
+    demo.remember_file(f)
+    old = f["rev"]
+    f["rev"] = uid()
+    (demo.root / f["rev"]).write_text("增加实验步骤", encoding="utf-8")
+    assert "+增加实验步骤" in demo.compare_file({"id": "f4", "rev": old})["diff"]
+    assert "diff" not in demo.compare_file({"id": "f4", "rev": "../other"})

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from contextlib import contextmanager
 from urllib.parse import urlsplit, quote
 import requests
-from student import safe, root
+from student import safe, root, course_path
 
 PAN = "https://pan.sjtu.edu.cn"
 VIDEO = "https://v.sjtu.edu.cn"
@@ -485,7 +485,15 @@ def archive_folder(s, d):
     raw = (item.get("folder") or "") if layout == "tree" else (
         item.get("category") or "其他" if layout == "type" else ""
     )
-    for component in filter(None, raw.split("/")):
+    return ensure_directories(folder, raw.split("/"))
+
+
+def ensure_directories(folder, components):
+    from campus_files import valid
+
+    if folder:
+        valid(folder)
+    for component in filter(None, components):
         name = safe(component)
         target = "/".join(filter(None, (folder, name)))
         match = next((r for r in listing("pan", folder) if r["name"] == name), None)
@@ -495,6 +503,48 @@ def archive_folder(s, d):
             cloud_request("PUT", "directory", target, {"conflict_resolution_strategy": "ask"}, json={})
         folder = target
     return folder
+
+
+def course_directory(s, d):
+    if (d.get("confirm") is not True or not d.get("expectedSpace")
+            or d.get("expectedProfile") != s.root.name):
+        raise ValueError("请重新确认课程与云盘账号")
+    item = s.get(d["id"], "f")
+    key = str(item.get("cid") or item["course"])
+    if d["course"] != key:
+        raise ValueError("课程已变更，请刷新")
+    with checked_space(d["expectedSpace"]):
+        return {"folder": ensure_directories(d["folder"], course_path(s, item))}
+
+
+def archive_copy(s, folder, file_id):
+    """Recover after interrupted confirmation or loss of local archive receipts."""
+    from campus_files import source, remote
+    from io import BytesIO
+    from pathlib import PurePosixPath
+
+    f = s.get(file_id, "f")
+    name = safe(f["name"])
+    raw = s.file(file_id)
+    entries = {x["name"]: x for x in listing("pan", folder)}
+    stem, ext = PurePosixPath(name).stem, PurePosixPath(name).suffix
+    for n in range(1000):
+        candidate = name if not n else f"{stem} ({n}){ext}"
+        row = entries.get(candidate)
+        if not row:
+            return upload_stream(folder, candidate, BytesIO(raw))
+        if row["folder"] or row.get("size") not in (None, len(raw), str(len(raw))):
+            continue
+        with remote(source(row["id"])) as response:
+            offset = 0
+            for block in response.iter_content(262144):
+                if raw[offset:offset + len(block)] != block:
+                    break
+                offset += len(block)
+            else:
+                if offset == len(raw):
+                    return {"ok": True, "skipped": True}
+    raise ValueError("目录中同名版本过多，请更换目录")
 
 
 def upload(s, folder, file_id):
@@ -629,6 +679,8 @@ def handle(s, d):
             raise ValueError("请先关闭登录窗口")
         clear_session(site)
         return dict(ok=True)
+    if site == "pan" and op == "courseDirectory":
+        return course_directory(s, d)
     if site == "pan" and op in ("move", "copy"):
         import campus_files
 
@@ -661,7 +713,8 @@ def handle(s, d):
                 raise ValueError("资料或云盘账号已变更，请重新选择")
             token = _archive_session.set(session)
             try:
-                return upload(s, archive_folder(s, d), d["id"])
+                copy = archive_copy if d.get("incremental") else upload
+                return copy(s, archive_folder(s, d), d["id"])
             finally:
                 _archive_session.reset(token)
         return upload(s, d["folder"], d["id"])

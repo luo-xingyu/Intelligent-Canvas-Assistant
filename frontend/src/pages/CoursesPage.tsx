@@ -1,3 +1,4 @@
+import CourseBackup from "../features/CourseBackup";
 import { enterCourse, review, gradeCalc } from "../features/workspace";
 import { useState } from "react";
 import { Star, Ellipsis } from "lucide-react";
@@ -43,6 +44,7 @@ export default function CoursesPage({
     <>
       {!compact && (
         <div className="flow" style={{ marginBottom: 16 }}>
+          <CourseBackup />
           <Segmented
             options={["在学", "已归档", "已隐藏"]}
             value={group}

@@ -122,8 +122,11 @@ class Canvas:
         from concurrent.futures import ThreadPoolExecutor
 
         courses = list(
-            self.all("courses", enrollment_state="active", enrollment_type="student")
+            self.all("courses", enrollment_state="active", enrollment_type="student", **{"include[]": "term"})
         )
+        self.course_terms = {
+            str(c["id"]): (c.get("term") or {}).get("name", "") for c in courses
+        }
         self.course_names = {str(c["id"]): c["name"] for c in courses}
         with ThreadPoolExecutor(max_workers=3) as pool:
             for rows in pool.map(

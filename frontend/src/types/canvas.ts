@@ -23,6 +23,7 @@ export type Assignment = Resource & {
 };
 export type Material = Resource & {
   kind: "f";
+  rev?: string;
   cached?: boolean;
   folder?: string;
   category?: string;

@@ -6,6 +6,7 @@ import {
   dock,
   prepare,
 } from "../features/workspace";
+import { FileHistory, archiveLabel } from "../features/FileHistory";
 import { useTransferStore } from "../stores/useTransferStore";
 import {
   Button,
@@ -73,6 +74,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
   const [path, folderFilter] = useState(""),
     [expanded, expand] = useState(!scope),
     [active, focus] = useState(""),
+    [history, compare] = useState<Material>(),
     [selected, choose] = useState<string[]>([]),
     [stars, favorite] = useState(pref<string[]>(key + "stars", []));
   const [batch, sortBatch] = useState(false),
@@ -202,7 +204,12 @@ export default function FilesPage({ scope }: { scope?: string }) {
     />
   );
   return (
-    <div className="files sheet">
+    <div className="files sheet" onKeyDown={e=>{
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"&&!(e.target as HTMLElement).closest("input,textarea,[contenteditable=true]")){
+        e.preventDefault(); pick(rows.map(x=>x.id));
+      }
+    }}>
+      {history && <FileHistory file={history} close={()=>compare(undefined)} />}
       <div className="flow between">
         <Segmented
           data-testid="file-view"
@@ -308,7 +315,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
         <Button
           type="link"
           onClick={() =>
-            pick([...new Set([...selected, ...rows.map((x) => x.id)])])
+            pick(rows.map((x) => x.id))
           }
         >
           全选结果 · {rows.length}
@@ -371,6 +378,14 @@ export default function FilesPage({ scope }: { scope?: string }) {
             tabIndex: 0,
             "data-testid": "file-" + x.id,
             onClick: (e) => {
+              if(!(e.target as HTMLElement).closest("input,button,label,a")){
+                if(e.shiftKey&&active&&rows.some(i=>i.id===active)){
+                  const a=rows.findIndex(i=>i.id===active),b=rows.indexOf(x);
+                  pick(rows.slice(Math.min(a,b),Math.max(a,b)+1).map(i=>i.id));
+                  return;
+                }
+                if(e.ctrlKey||e.metaKey)pick(selected.includes(x.id)?selected.filter(id=>id!==x.id):[...selected,x.id]);
+              }
               focus(x.id);
               if (!(e.target as HTMLElement).closest("input,button,label"))
                 e.currentTarget.focus();
@@ -380,6 +395,10 @@ export default function FilesPage({ scope }: { scope?: string }) {
                 e.preventDefault();
                 look(x.id);
               }
+            },
+            onContextMenu: e=>{
+              e.preventDefault();
+              (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('button[title="更多"]')?.click();
             },
             onDoubleClick: () => look(x.id),
           })}
@@ -416,6 +435,8 @@ export default function FilesPage({ scope }: { scope?: string }) {
                       {x.name}
                       <small>
                         {[
+                          downloaded.includes(x.id) ? "已下载过" : x.cached ? "已缓存" : "",
+                          archiveLabel(x),
                           x.course,
                           folder(x) || x.category,
                           x.week ? "第 " + x.week + " 周" : "",
@@ -487,6 +508,11 @@ export default function FilesPage({ scope }: { scope?: string }) {
                     menu={{
                       items: [
                         {
+                          key:"preview",label:"预览",onClick:()=>look(x.id),
+                        },
+                        {key:"download",label:"下载到本机",onClick:()=>enqueue([x.id])},
+                        {key:"history",label:"查看版本变化",onClick:()=>compare(x)},
+                        {
                           key: "cloud",
                           label: "上传到交大云盘",
                           onClick: () => openCloud(x.id),
@@ -514,9 +540,9 @@ export default function FilesPage({ scope }: { scope?: string }) {
       </div>
       {!!selected.length && (
         <div className="selection flow" data-testid="file-actions">
-          <b>已选 {selected.length} 项</b>
+          <b>已选 {selected.length} 项{selected.some(id=>!rows.some(x=>x.id===id))&&"（含其他筛选结果）"}</b>
           <Button onClick={() => enqueue(selected)}>下载到本机</Button>
-          <Button onClick={() => enqueue(selected, true)}>同步到云盘</Button>
+          <Button onClick={() => enqueue(selected, true)}>写入同步目录</Button>
           <Button onClick={() => dock(selected)}>问 AI</Button>
           <Button onClick={() => study.label(selected)}>修改资料类型</Button>
           <Button type="primary" onClick={() => sortBatch(true)}>

@@ -1,3 +1,4 @@
+import CourseBackup from "../features/CourseBackup";
 import { Revision } from "../features/StudyUpdates";
 import {
   campus,
@@ -66,6 +67,7 @@ export default function CourseDetailPage() {
       <div className="sheet">
         <h1>{course}</h1>
         <div className="flow">
+          <CourseBackup course={course} />
           <Button
             type="primary"
             onClick={() =>

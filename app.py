@@ -243,9 +243,11 @@ def api(action):
                     s = obj
                     return jsonify(version=student.VERSION, **s.public())
             if action not in {"state", "storage", "calendar", "pageText", "notebook",
-                              "migrateNotes", "localHits", "parts", "read", "queue", "windowClosed",
+                              "migrateNotes", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
+        if action == "fileHistory" and s:
+            return jsonify(s.compare_file(d))
         if action == "migrateNotes" and s:
             return jsonify(student.migrate_notes(s, d))
         if action == "studyAid" and s:

@@ -123,6 +123,30 @@ class Service:
         tmp.write_text(json.dumps(self.s, ensure_ascii=False), "utf8")
         tmp.replace(self.db)
 
+    def remember_file(self, old):
+        if not old.get("rev"):
+            return
+        versions = self.s.setdefault("fileHistory", {}).setdefault(old["id"], [])
+        versions.insert(0, {k: old.get(k) for k in ("rev", "name", "size", "modified")})
+        del versions[5:]
+
+    def compare_file(self, d):
+        from difflib import unified_diff
+        f = self.get(d["id"], "f")
+        versions = self.s.get("fileHistory", {}).get(f["id"], [])
+        entry = next((x for x in versions if x["rev"] == d.get("rev")), None)
+        if not entry:
+            return {"versions": versions}
+        path = self.root / entry["rev"]
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("旧版未缓存，只能查看修改时间和大小")
+        def lines(name, raw):
+            return [line for _, text in parse(name, raw) for line in text.splitlines()][:5000]
+        before = lines(entry["name"], path.read_bytes())
+        after = lines(f["name"], self.file(f["id"]))
+        changes = unified_diff(before, after, "旧版", "当前版", lineterm="")
+        return {"diff": "\n".join(changes)[:20000] or "可提取的正文没有差异"}
+
     def sync(self, update=False, verify=False):
         if update and not self.client:
             self.s["updated"] = True
@@ -131,6 +155,7 @@ class Service:
             if self.client
             else demo(date(self.s["start"]), self.s["updated"])
         )
+        self.s["terms"] = getattr(self.client, "course_terms", {})
         self.s["courseNames"] = getattr(
             self.client,
             "course_names",
@@ -180,6 +205,8 @@ class Service:
                         verification="正文已变更",
                     )
                     (self.root / x["rev"]).write_bytes(content)
+                    self.remember_file(old)
+                    self.s.setdefault("courseUpdates", []).insert(0, dict(id=id, name=x["name"], at=now().isoformat(), summary="文件正文已更新"))
                     self.items[id] = x
                     continue
             if (
@@ -204,6 +231,8 @@ class Service:
             ):
                 old.update(x, signature=signature)
                 continue
+            if x["kind"] == "f" and old:
+                self.remember_file(old)
             x.update(signature=signature, rev=uid())
             if x["kind"] == "f":
                 if not self.client:
@@ -398,6 +427,7 @@ class Service:
                 )
                 for k, v in self.items.items()
             },
+            terms=self.s.get("terms", {}),
             courses=self.s.get("courseNames", {}),
             courseUpdates=[n for n in self.s.get("courseUpdates", []) if n["id"] in self.items],
             draftHistory=self.s.get("draftHistory", {}),

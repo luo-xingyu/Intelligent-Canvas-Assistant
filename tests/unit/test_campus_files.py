@@ -154,3 +154,27 @@ def test_expired_pan_session(monkeypatch):
         school.cloud_request("GET", "directory", "", {})
     assert "pan" not in school.sessions
     assert "已过期" in school.states["pan"]
+
+
+def test_course_directory_idempotent_and_scoped(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    item = dict(cid=3, course="课/程")
+    s = SimpleNamespace(root=tmp_path, s={"terms": {"3": "春季"}}, get=lambda *_: item)
+    dirs = {}
+    monkeypatch.setitem(school.sessions, "pan", {"spaceId": "A"})
+    monkeypatch.setattr(school, "listing", lambda _, folder: dirs.get(folder, []))
+
+    def create(method, kind, path, *args, **kwargs):
+        parent, _, name = path.rpartition("/")
+        dirs.setdefault(parent, []).append(dict(name=name, folder=True))
+
+    monkeypatch.setattr(school, "cloud_request", create)
+    args = dict(site="pan", op="courseDirectory", folder="资料", expectedSpace="A",
+                confirm=True, expectedProfile=tmp_path.name, course="3", id="f1")
+    for _ in range(2):
+        assert school.handle(s, args)["folder"] == "资料/春季/课_程"
+    assert sum(map(len, dirs.values())) == 2
+    for changed in (dict(confirm=False), dict(expectedSpace="B"), dict(folder="../别处")):
+        with pytest.raises(ValueError):
+            school.handle(s, {**args, **changed})

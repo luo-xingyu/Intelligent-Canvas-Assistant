@@ -23,6 +23,15 @@ def safe(name):
     return name
 
 
+def course_path(s, item):
+    cid = str(item.get("cid") or item["course"])
+    term = s.s.get("terms", {}).get(cid)
+    name = safe(item["course"])
+    if sum(safe(n).casefold() == name.casefold() for n in s.s.get("courseNames", {}).values()) > 1:
+        name = f"{name[:96]} ({cid})"
+    return ([safe(term)] if term else []) + [name]
+
+
 def root(s, cloud=False):
     path = s.s.get("storage", {}).get("cloud" if cloud else "local")
     if not path and cloud:
@@ -101,6 +110,15 @@ def open_folder(p):
         )
 
 
+def distinct_path(s, f, dest):
+    sibling = any(
+        x["kind"] == "f" and x["id"] < f["id"] and x["course"] == f["course"]
+        and x.get("folder") == f.get("folder") and safe(x["name"]) == dest.name
+        for x in s.items.values()
+    )
+    return dest.with_name(f"{dest.stem} ({safe(f['id'])}){dest.suffix}") if sibling else dest
+
+
 def queue(s, d):
     with guard:
         if str(s.root) not in queues:
@@ -125,12 +143,15 @@ def queue(s, d):
                 if j["status"] in new[0].split():
                     j.update(status=new[1], error="")
         elif d.get("ids"):
+            if d.get("profile", s.root.name) != s.root.name:
+                raise ValueError("当前账号已变更，请重新选择")
             cloud = bool(d.get("cloud"))
             target = root(s, cloud)
             done = delivered(s)
             for i in dict.fromkeys(d["ids"]):
                 f = s.get(i, "f")
-                folder = [safe(f["course"])] + [
+                prefix = course_path(s, f) if d.get("semester") else [safe(f["course"])]
+                folder = prefix + [
                     safe(t)
                     for t in (
                         f.get("folder") or f.get("module", "").split(" · ")[0]
@@ -140,6 +161,8 @@ def queue(s, d):
                 dest = target.joinpath(*folder, safe(f["name"]))
                 if not dest.resolve().is_relative_to(target):
                     raise PermissionError("目录不可用")
+                if d.get("semester"):
+                    dest = distinct_path(s, f, dest)
                 if any(
                     j["path"] == str(dest)
                     and j["rev"] == f["rev"]
