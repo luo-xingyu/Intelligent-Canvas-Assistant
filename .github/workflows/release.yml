@@ -162,8 +162,9 @@ jobs:
             dist/ZhiKe-Linux-x86_64.AppImage
             dist/SHA256SUMS.txt
           body: |
-            **知课 4.1.2 · 本机 Codex CLI 接入**
+            **知课 4.1.3 · 本机 Codex CLI 接入与停止修复**
 
+            - 修复 Windows 刚连上 Codex 就点击停止时，后台请求可能一直等待的问题。
             - 在「设置 → AI 模型」选择 Codex CLI，复用本机登录，无需在知课填写服务地址或 API Key。交大 API 配置单独保留。
             - 自动检测安装与登录状态，支持默认模型、可用模型列表和推理强度。测试连接会实际调用模型并显示用时。
             - 在对话中引用课件、追问和停止生成。使用 Codex 模型无需注册 MCP。

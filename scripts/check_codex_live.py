@@ -37,6 +37,19 @@ def main():
                     raise RuntimeError("Wrong application payload")
             if connections.model_settings()["API_KEY"]:
                 raise RuntimeError("Unexpected API key")
+            # Stop at the handshake boundary, before turn/start writes any prompt.
+            key = service.uid()
+            try:
+                for frame in codex_bridge.stream(
+                    dict(q="verify", key=key, consent=True), model_name=args.model, timeout=90
+                ):
+                    if frame.get("model"):
+                        codex_bridge.cancel(key)
+            except ValueError as exc:
+                if str(exc) != "已停止" or key in codex_bridge.running:
+                    raise
+            else:
+                raise RuntimeError("Cancellation failed before turn/start")
             print("ZhiKe", student.VERSION, connections.probe(connections.model_settings()), flush=True)
             # No demo sync and no Canvas write API. Index only the explicitly selected file.
             s = service.Service(Path(temp) / "verification")

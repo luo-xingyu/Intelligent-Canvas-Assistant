@@ -409,9 +409,22 @@ def stream(d, lookup=None, *, model_name=None, messages=None, timeout=210, catal
         timer = threading.Timer(timeout, expire)
         timer.start()
 
+        def check_stopped():
+            if expired.is_set():
+                raise ValueError("Codex 响应超时，请重试或降低推理强度")
+            if key in cancelled:
+                raise ValueError("已停止")
+
         def send(**frame):
-            proc.stdin.write((json.dumps(frame, ensure_ascii=False) + "\n").encode())
-            proc.stdin.flush()
+            # A consumer may stop while the generator yields model metadata.
+            check_stopped()
+            try:
+                proc.stdin.write((json.dumps(frame, ensure_ascii=False) + "\n").encode())
+                proc.stdin.flush()
+            except OSError:
+                check_stopped()
+                raise
+            check_stopped()
 
         try:
             send(
@@ -522,10 +535,7 @@ def stream(d, lookup=None, *, model_name=None, messages=None, timeout=210, catal
                         raise ValueError(model_error(params["turn"].get("error")))
                     yield dict(done=True)
                     return
-            if expired.is_set():
-                raise ValueError("Codex 响应超时，请重试或降低推理强度")
-            if key in cancelled:
-                raise ValueError("已停止")
+            check_stopped()
             raise ValueError("Codex 连接中断，请检查网络或升级 CLI 后重试")
         finally:
             timer.cancel()
