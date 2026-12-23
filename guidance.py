@@ -78,7 +78,16 @@ def stream_answer(question, refs, extend=False):
             raise ValueError("模型未返回正文")
 
 
-def events(service, question, ids, extend=False):
+def events(service, question, ids, extend=False, key=None):
+    from codex_bridge import request_key
+    token = request_key.set(key)
+    try:
+        yield from answer_events(service,question,ids,extend)
+    finally:
+        request_key.reset(token)
+
+
+def answer_events(service,question,ids,extend):
     refs = evidence(service, ids, question)
 
     def event(**values):
@@ -92,7 +101,7 @@ def events(service, question, ids, extend=False):
     except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         yield event(
-            error="模型服务限流，请稍后重试。"
+            error=str(exc) if isinstance(exc,ValueError) and str(exc).startswith("Codex") else "模型服务限流，请稍后重试。"
             if status == 429
             else "回答中断，请重试。已检索的原文仍可查看。"
         )

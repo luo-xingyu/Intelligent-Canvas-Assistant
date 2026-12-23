@@ -21,7 +21,7 @@ def model_settings():
     with _model_lock:
         return {
             k: os.getenv(k, DEFAULTS.get(k, ""))
-            for k in ("AI_PROVIDER", "API_BASE_URL", "API_KEY", "OLLAMA_URL", "MODEL")
+            for k in ("AI_PROVIDER", "API_BASE_URL", "API_KEY", "OLLAMA_URL", "MODEL", "CODEX_EFFORT")
         }
 
 
@@ -30,7 +30,7 @@ def model_label():
     provider = v["AI_PROVIDER"]
     if provider == "api" and not v["API_KEY"]:
         return "本地规则"
-    return v["MODEL"]
+    return "Codex 默认模型" if provider=="codex" and v["MODEL"]=="default" else v["MODEL"]
 
 
 DEFAULTS = {
@@ -63,6 +63,7 @@ def public():
                     k: p["config"][k]
                     for k in ("AI_PROVIDER", "MODEL", "API_BASE_URL", "OLLAMA_URL")
                 },
+                CODEX_EFFORT=p["config"].get("CODEX_EFFORT",""),
                 hasKey=bool(p["key"] or p["ref"]),
                 protected=bool(p["ref"]),
             )
@@ -123,6 +124,7 @@ def activate_model(profiles, profile, key=""):
     ref = profile["ref"] if profile else ""
     save(
         {
+            "CODEX_EFFORT": "",
             **config,
             "API_KEY_VAULT": ref,
             "API_KEY": "" if ref else key,
@@ -157,6 +159,7 @@ def prepare_model_profile(d, selected):
         k: values.get(k, DEFAULTS[k])
         for k in ("AI_PROVIDER", "MODEL", "API_BASE_URL", "OLLAMA_URL")
     }
+    config["CODEX_EFFORT"] = values.get("CODEX_EFFORT","")
     return config, key
 
 
@@ -183,10 +186,12 @@ def manage_model_profiles(d):
             )
         forget_account_secret(selected["ref"])
     elif op == "profile":
+        if selected and selected["config"]["AI_PROVIDER"] != d.get("AI_PROVIDER","api"):
+            raise ValueError("切换接入方式请新增配置，原配置不会被覆盖")
         config, key = prepare_model_profile(d, selected)
         if d.get("test"):
             return probe({**config, "API_KEY": key})
-        name = d.get("name", "").strip() or config["MODEL"]
+        name = d.get("name", "").strip() or ("Codex 默认模型" if config["AI_PROVIDER"]=="codex" and config["MODEL"]=="default" else config["MODEL"])
         if len(name) > 120 or any(ord(c) < 32 for c in name) or "${" in name:
             raise ValueError("配置名称无效")
         ref = ""
@@ -410,6 +415,8 @@ def candidate(d, *, inherit_secret=True):
             raise ValueError("请选择模型接入方式")
         if provider != "api":
             name = d.get("MODEL", "").strip()
+            if provider == "codex":
+                name = name or "default"
             if (
                 not name
                 or len(name) > 200
@@ -418,6 +425,11 @@ def candidate(d, *, inherit_secret=True):
             ):
                 raise ValueError("请填写准确的模型名")
             values = dict(AI_PROVIDER=provider, MODEL=name)
+            if provider == "codex":
+                effort = d.get("CODEX_EFFORT","")
+                if effort not in ("","none","minimal","low","medium","high","xhigh","max","ultra","persistent"):
+                    raise ValueError("请选择 Codex 支持的推理强度")
+                values["CODEX_EFFORT"] = effort
             if provider == "ollama":
                 url = d.get("OLLAMA_URL", old["OLLAMA_URL"]).strip().rstrip("/")
                 u = urlsplit(url)
@@ -478,14 +490,27 @@ def candidate(d, *, inherit_secret=True):
 
 def probe(v):
     canvas = "CANVAS_URL" in v
-    if not canvas and v.get("AI_PROVIDER") in ("ollama", "codex"):
+    if not canvas and v.get("AI_PROVIDER") == "codex":
+        import time
+        from codex_bridge import stream
+        started = time.monotonic()
+        nonce = uuid4().hex[:8]
+        actual, reply = "", ""
+        for event in stream(dict(key=uuid4().hex, q="test", consent=True, effort=v.get("CODEX_EFFORT")),
+                            model_name=v["MODEL"], messages=[{"role":"user","content":"Reply only OK-"+nonce}], timeout=90):
+            actual = event.get("model") or actual
+            reply += event.get("delta","")
+        if nonce not in reply:
+            raise ValueError("Codex 有响应，但未返回本次测试的校验码，请重试")
+        return f"Codex 连接成功 · {actual or v['MODEL']} · {time.monotonic()-started:.1f} 秒 · OK-{nonce}"
+    if not canvas and v.get("AI_PROVIDER") == "ollama":
         from intelligence import complete_messages
 
         try:
             text = complete_messages(
                 [{"role": "user", "content": "Reply only OK"}],
                 v,
-                timeout=110 if v["AI_PROVIDER"] == "ollama" else 45,
+                timeout=110,
                 max_tokens=8,
             )
         except requests.Timeout as exc:

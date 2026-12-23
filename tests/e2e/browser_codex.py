@@ -21,18 +21,21 @@ with sync_playwright() as p:
     page.goto("http://127.0.0.1:5181/#/settings?section=ai")
     page.locator('div[aria-label="模型接入方式"]').click()
     page.get_by_text("Codex CLI", exact=True).last.click()
-    page.fill("[name=MODEL]", "fixture-model")
+    page.get_by_text("已登录", exact=True).wait_for()
+    assert not page.locator("[name=API_KEY],[name=API_BASE_URL]").count()
+    assert page.input_value("[name=MODEL]") == "default"
     # The shared demo must not switch subsequent scenarios to the real CLI.
     page.route(
         "**/api/connections",
-        lambda route: route.fulfill(json={"ok": True, "model": "fixture-model"})
+        lambda route: route.fulfill(json={"ok": True, "model": "Codex 默认模型"})
         if route.request.post_data_json.get("op") == "profile"
         else route.continue_(),
     )
     with page.expect_request("**/api/connections") as saving:
         page.get_by_text("保存模型", exact=True).click()
     assert saving.value.post_data_json["AI_PROVIDER"] == "codex"
-    assert saving.value.post_data_json["MODEL"] == "fixture-model"
+    assert saving.value.post_data_json["MODEL"] == "default"
+    assert not {"API_KEY","API_BASE_URL"}.intersection(saving.value.post_data_json)
     page.click("#nav3")
     page.fill("#input", "我正在输入的问题")
     page.click("text=@ 引用")

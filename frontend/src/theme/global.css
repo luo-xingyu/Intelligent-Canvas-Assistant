@@ -1501,3 +1501,10 @@ kbd {
 .fileCitation > .ant-btn { grid-area: 1 / 2; }
 .fileCitation > :is(p, details) { grid-column: 1 / -1; }
 .fileCitation:last-child { padding-bottom: 0; }
+
+.codexModel {background:var(--bg-canvas);padding:14px 18px;border-radius:12px;margin:16px 0}
+.cliState {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cliChoices {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}
+.codexModel p {margin:8px 0}
+.codexModel small {display:block}
+@media(max-width:880px){.cliChoices{grid-template-columns:1fr;gap:0}}

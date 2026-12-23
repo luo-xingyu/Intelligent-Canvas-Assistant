@@ -1037,13 +1037,16 @@ async function ask(q, selectedRefs = []) {
   if (activeChat || !q) return;
   if (selectedRefs.length) {
     const ids = selectedRefs.slice();
+    const prior = historyRows.at(-1);
+    const followUp = prior?.refs?.length && prior.refs.every(r=>ids.includes(r.id)) && !prior.archived
+      ? prior.text.slice(0,1800) : "";
     chatDraft = "";
     inlineId = null;
     expansion = null;
     context = ids;
     historyRows.push({ text: q, mine: true });
     const task = async (request) => {
-      const r = await request("tutor", { q, ids, extend:read("extend",false) });
+      const r = await request("tutor", { q, ids, followUp, extend:read("extend",false) });
       historyRows.push({ text: r.answer, markdown: true, refs: r.refs });
     };
     const retry = () => runChat(task, retry);

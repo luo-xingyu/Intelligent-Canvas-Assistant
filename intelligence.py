@@ -25,10 +25,10 @@ def model_endpoint(config):
 
 def codex_messages(messages, config, timeout=110):
     from uuid import uuid4
-    from codex_bridge import stream
+    from codex_bridge import stream, request_key
 
     for event in stream(
-        {"key": uuid4().hex, "q": "Model task", "consent": True},
+        {"key": request_key.get() or uuid4().hex, "q": "Model task", "consent": True, "effort":config.get("CODEX_EFFORT")},
         model_name=config["MODEL"],
         messages=messages,
         timeout=timeout,

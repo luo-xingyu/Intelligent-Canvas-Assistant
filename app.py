@@ -232,6 +232,11 @@ def api(action):
     global s
     try:
         d = request.get_json(silent=True) or {}
+        chat_key = request.headers.get("X-Zhike-Task")
+        if chat_key and re.fullmatch("[a-zA-Z0-9-]{8,80}",chat_key):
+            codex_bridge.request_key.set(chat_key)
+        else:
+            codex_bridge.request_key.set(None)
         if action == "timetable":
             from timetable import schedule
             upload = request.files["file"]
@@ -455,7 +460,7 @@ def api(action):
                 for i in d["ids"]:
                     snapshot.get(i, "f")
                 return Response(
-                    events(snapshot, d["q"], d["ids"], d.get("extend") is True),
+                    events(snapshot, d["q"], d["ids"], d.get("extend") is True, codex_bridge.request_key.get()),
                     mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-store"},
                 )

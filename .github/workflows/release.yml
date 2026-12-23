@@ -133,6 +133,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS "$TEST_URL/__e2e__/demo" || { cat "$RUNNER_TEMP/demo.log"; exit 1; }
           python tests/e2e/browser_workspace_polish.py
+          python tests/e2e/browser_codex.py
 
   publish:
     runs-on: ubuntu-22.04
@@ -161,12 +162,11 @@ jobs:
             dist/ZhiKe-Linux-x86_64.AppImage
             dist/SHA256SUMS.txt
           body: |
-            **知课 4.1.1**
+            **知课 4.1.2 · 本机 Codex CLI 接入**
 
-            - 修复启动时打开传输队列报错、设置页被加载占位挤下去的问题。Ctrl+K 可直接输入，Esc 关闭搜索。
-            - 课程详情保留「期末复习」「备份课程」「课程云盘」三个入口。成绩试算移入「成绩与反馈」，选择录屏课次不再离开课程。
-            - 通知、传输队列和随课问 AI 不再重叠。学习概览合并重复的阅读记录。
-            - 同名课件引用显示路径或周次，改善模型选择、消息显示和设置切换体验。
+            - 在「设置 → AI 模型」选择 Codex CLI，复用本机登录，无需在知课填写服务地址或 API Key。交大 API 配置单独保留。
+            - 自动检测安装与登录状态，支持默认模型、可用模型列表和推理强度。测试连接会实际调用模型并显示用时。
+            - 在对话中引用课件、追问和停止生成。使用 Codex 模型无需注册 MCP。
 
             **选择你的系统下载：**
             - Windows x64：运行 Setup.exe 安装或升级。

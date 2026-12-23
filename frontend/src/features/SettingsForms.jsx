@@ -1,3 +1,4 @@
+import CodexModel from "./CodexModel";
 import { confirmAction } from "./confirmAction";
 import { useState, useEffect, useRef } from "react";
 import { Button, Input, Select, Checkbox, Alert, Spin, Divider } from "antd";
@@ -194,11 +195,11 @@ function Connection({ config: c, section, refresh }) {
           </>
         ) : (
           <>
-            <p>可保存多套配置，并在对话中切换应用当前使用的模型。</p>
+            <p>选择接入方式，或编辑已保存的模型。切换接入方式会新建配置，原配置保留。</p>
             <label>
               编辑配置
               <Select
-                aria-label="编辑模型配置"
+                aria-label="编辑模型配置" disabled={busy}
                 value={profileId}
                 onChange={(id) => {
                   selectProfile(id);
@@ -210,22 +211,26 @@ function Connection({ config: c, section, refresh }) {
               />
             </label>
             <label>
-              配置名称
-              <Input key={profileId} name="name" maxLength={120} defaultValue={profile?.name || ""} placeholder="可选，留空使用模型名" />
-            </label>
-            <label>
               接入方式
               <input type="hidden" name="AI_PROVIDER" value={provider} />
               <Select
                 aria-label="模型接入方式"
                 value={provider}
-                onChange={(value) => { setProvider(value); erase(false); status(""); }}
+                disabled={busy}
+                onChange={(value) => {
+                  if(profile && value!==profile.AI_PROVIDER) selectProfile("");
+                  setProvider(value); erase(false); status("");
+                }}
                 options={[
                   { value: "api", label: "OpenAI兼容API" },
                   { value: "ollama", label: "本机Ollama" },
                   { value: "codex", label: "Codex CLI" },
                 ]}
               />
+            </label>
+            <label>
+              配置名称
+              <Input key={profileId} name="name" maxLength={120} defaultValue={profile?.name || ""} placeholder="可选，留空使用模型名" />
             </label>
             {provider !== "codex" && <label>
               模型服务地址 · Base URL
@@ -237,7 +242,7 @@ function Connection({ config: c, section, refresh }) {
                 defaultValue={provider === "ollama" ? profile?.OLLAMA_URL || c.OLLAMA_URL : profile?.API_BASE_URL || c.API_BASE_URL}
               />
             </label>}
-            <label>
+            {provider==="codex" ? <CodexModel key={profileId} profile={profile} busy={busy} clear={status}/> : <label>
               模型名
               <Input
                 key={modelFieldsKey}
@@ -246,7 +251,7 @@ function Connection({ config: c, section, refresh }) {
                 placeholder={provider === "ollama" ? "输入已下载的模型及标签" : "输入服务支持的模型名"}
                 defaultValue={provider === (profile?.AI_PROVIDER || c.AI_PROVIDER || "api") ? profile?.MODEL || c.MODEL : ""}
               />
-            </label>
+            </label>}
           </>
         )}
         {usesKey && <label>
@@ -290,11 +295,9 @@ function Connection({ config: c, section, refresh }) {
             </a>
             ，在“已批准的集成”中新建访问令牌，复制后粘贴到上方。
           </details>
-        ) : (
+        ) : provider==="codex" ? null : (
           <p>
-            {provider === "codex"
-              ? "请先在运行后端的电脑上登录Codex CLI。选用后，AI任务的问题和相关材料会交给Codex处理。"
-              : provider === "ollama"
+            {provider === "ollama"
                 ? "请先启动本机Ollama并下载所填模型，无需API Key。"
                 : "可接入交大、OpenAI、DeepSeek等兼容服务。未配置API Key时使用本地规则。"}
             测试连接只发送一条简短消息。
@@ -547,9 +550,9 @@ function Codex({ config }) {
     v = config.mcpServers.zhike;
   return (
     <>
-      <h2>外部工具接入（MCP）</h2>
+      <h2>允许外部 AI 访问知课（MCP）</h2>
       <p>
-        此处管理外部助手对知课工具的访问。应用内使用的模型在「AI模型」中设置。
+        此处管理外部助手对知课工具的访问。只想用 Codex 回答问题？请到「AI 模型」选择 Codex CLI，无需注册 MCP。
       </p>
       <p id="cliStatus">
         {busy
