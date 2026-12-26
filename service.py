@@ -1,3 +1,4 @@
+import profile_store
 import retrieval
 import threading
 from weakref import WeakValueDictionary
@@ -109,11 +110,9 @@ class Service:
             )
         )
         self.root.mkdir(parents=True, exist_ok=True)
-        self.db = self.root / "state.json"
-        self.s = (
-            json.loads(self.db.read_text("utf8"))
-            if self.db.exists()
-            else dict(
+        self.db = self.root / "zhike.db"
+        self.s = profile_store.load(self.db,
+            dict(
                 start=now().isoformat(),
                 items={},
                 news=[],
@@ -127,9 +126,7 @@ class Service:
         self.refresh_needed = False
 
     def save(self):
-        tmp = self.db.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.s, ensure_ascii=False), "utf8")
-        tmp.replace(self.db)
+        profile_store.write(self.db, self.s)
 
     def remember_file(self, old):
         if not old.get("rev"):

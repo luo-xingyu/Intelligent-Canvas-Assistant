@@ -277,3 +277,37 @@ def test_queue_does_not_hide_old_active_transfer(demo):
     jobs.append(dict(status="传输中", key="oldest", busy=True))
     student.queues[str(demo.root)] = jobs
     assert student.queue(demo, {})[-1]["key"] == "oldest"
+
+
+def test_archive_worker_recovery_and_account_scope(demo, monkeypatch):
+    import archive_jobs as jobs
+    import school
+
+    x = demo.items["f4"]
+    course = str(x.get("cid") or x["course"])
+    r = dict(course=course, policy=jobs.key(["pan.A", course]), space="pan.A", folder="slides",
+             mode="自动", allTypes=True, layout="tree",
+             ignore=[f'{v["id"]}:{v["rev"]}' for v in demo.items.values() if v["kind"]=="f" and v is not x])
+    payload = dict(profile=demo.root.name, rule=r, confirm=True)
+    with pytest.raises(ValueError):
+        jobs.handle(demo, dict(payload, op="configure", profile="other"))
+    jobs.handle(demo, dict(payload, op="configure"))
+    monkeypatch.setattr(school, "sessions", {"pan":{"spaceId":"B"}})
+    calls = []
+    monkeypatch.setattr(school,"handle",lambda s,d: calls.append(d))
+    jobs.advance(demo, lambda: True)
+    assert not calls
+    task, = jobs.load(demo)["jobs"].values()
+    assert task["status"] == "等待登录"
+    monkeypatch.setitem(school.sessions, "pan", {"spaceId":"A"})
+    reopened = Service(demo.root)
+    jobs.advance(reopened, lambda: True)
+    for _ in range(200):
+        if reopened.root not in jobs.active:
+            break
+        time.sleep(.01)
+    assert jobs.load(reopened)["jobs"][task["key"]]["status"] == "已归档"
+    jobs.handle(reopened,dict(payload,op="clear"))
+    jobs.advance(reopened, lambda: True)
+    assert len(calls)==1 and calls[0]["expectedRev"]==x["rev"]
+    assert not jobs.load(reopened)["jobs"]

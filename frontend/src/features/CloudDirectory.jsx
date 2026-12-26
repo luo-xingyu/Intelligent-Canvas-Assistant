@@ -106,11 +106,11 @@ export default function CloudDirectory({
       .catch(() => {});
     return () => c.abort();
   }, []);
-  function link() {
+  async function link() {
     const next = { ...links };
     if (next[course] === folder) delete next[course];
     else next[course] = folder;
-    unbind(space, course);
+    await unbind(space, course);
     write(space + ".bindings", next);
     bind(next);
     report(

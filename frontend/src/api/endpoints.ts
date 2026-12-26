@@ -13,6 +13,7 @@ type Board = { skills: Record<string, Fields>; jobs: Job[] };
 type Hits = [string, string, string, number, string][];
 type Parts = [string, string][];
 type Outputs = {
+  archive: {jobs: Fields[]; done: Record<string, Fields>; count: number};
   noteHits: [string,number,string][];
   pageText: { count: number; page: number; text: string };
   studyAid: Fields;
@@ -79,6 +80,7 @@ type Outputs = {
   };
 };
 type Inputs = {
+  archive: Fields;
   noteHits: {q:string};
   pageText: { id: string; page: number };
   studyAid: Fields;

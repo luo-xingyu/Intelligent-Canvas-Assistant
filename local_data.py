@@ -49,7 +49,7 @@ def open_service(factory):
         if os.getenv("MODE") != "live" or not re.fullmatch("live-[A-Za-z0-9_.-]+-[0-9]+", profile):
             raise
         path = Path("data") / profile
-        if not (path / "state.json").is_file() or path.is_symlink():
+        if not any((path / name).is_file() for name in ("zhike.db","state.json")) or path.is_symlink():
             raise
         obj = factory(path)
         obj.offline = True

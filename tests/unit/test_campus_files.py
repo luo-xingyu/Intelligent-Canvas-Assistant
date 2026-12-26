@@ -180,12 +180,14 @@ def test_course_directory_idempotent_and_scoped(monkeypatch, tmp_path):
             school.handle(s, {**args, **changed})
 
 
-def test_archive_gap_does_not_duplicate(monkeypatch):
+def test_archive_gap_does_not_duplicate(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from contextlib import nullcontext
     import campus_files
     import school
-    s = SimpleNamespace(get=lambda *_: {"name": "课件.pdf"}, file=lambda _: b"new")
+    source = tmp_path / "slides"
+    source.write_bytes(b"new")
+    s = SimpleNamespace(get=lambda *_: {"name": "课件.pdf"}, cached_path=lambda _: source)
     monkeypatch.setattr(school, "listing", lambda *_: [{"name": "课件 (2).pdf", "folder": False, "id": "2", "size": 3}])
     monkeypatch.setattr(campus_files, "source", lambda path: path)
     monkeypatch.setattr(campus_files, "remote", lambda url: nullcontext(

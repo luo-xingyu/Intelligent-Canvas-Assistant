@@ -171,7 +171,7 @@ export default function CourseBackup({ course = "" }) {
               })
             ).folder;
           check();
-          archiveCourse(scope, row.key, folder, row.files, auto, scan);
+          await archiveCourse(scope, row.key, folder, row.files, auto, scan);
         }
       }
       set("");

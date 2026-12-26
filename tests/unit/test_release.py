@@ -86,7 +86,7 @@ def test_pan_listing(monkeypatch):
     assert rows[0]["folder"] and rows[0]["id"] == "实验/课件" and not rows[1]["folder"]
 
 
-def test_upload(monkeypatch):
+def test_upload(monkeypatch, tmp_path):
     calls = []
 
     def cloud(method, kind, path, params, **kw):
@@ -107,8 +107,10 @@ def test_upload(monkeypatch):
 
     monkeypatch.setattr(school, "cloud_request", cloud)
     monkeypatch.setattr(requests, "put", put)
+    source = tmp_path / "slides"
+    source.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
     s = SimpleNamespace(
-        get=lambda *a: {"name": "讲义.pdf"}, file=lambda i: b"x" * (4 * 1024 * 1024 + 1)
+        get=lambda *a: {"name": "讲义.pdf"}, cached_path=lambda i: source
     )
     school.upload(s, "资料", "f1")
     assert calls[0][0] == "资料/讲义.pdf" and calls[-1][0] == "done"

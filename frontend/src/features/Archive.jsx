@@ -14,7 +14,8 @@ const policyKey = "archive.policies";
 function files(course, types) {
   return Object.values(current().items).filter(
     (x) =>
-      x.kind === "f" && !x.unavailable &&
+      x.kind === "f" &&
+      !x.unavailable &&
       courseOf(x) === course &&
       (!types || types.includes(x.category || "其他")),
   );
@@ -25,62 +26,29 @@ function configure(id, value) {
   else delete rules[id];
   write(policyKey, rules);
 }
-export function unbind(space, course) {
-  const id = JSON.stringify([space, course]);
-  configure(id);
-  for (const j of useJobs.getState().jobs)
-    if (j.policy === id && ["等待", "暂停", "失败"].includes(j.status))
-      patch(j, { status: "已取消" });
-}
-function patch(job, changes) {
-  useJobs.setState((s) => ({
-    jobs: s.jobs.map((x) => (x.key === job.key ? { ...x, ...changes } : x)),
-  }));
-}
-let running = false;
-async function processJobs() {
-  if (running) return;
-  running = true;
-  try {
-    for (;;) {
-      const job = useJobs.getState().jobs.find((j) => j.status === "等待");
-      if (!job) break;
-      patch(job, { status: "上传中", error: "" });
-      try {
-        const x = current().items[job.id];
-        if (
-          current().profile !== job.profile ||
-          !x ||
-          revision(x) !== job.rev ||
-          read(job.space + ".bindings", {})[job.course] !== job.folder
-        )
-          throw Error("资料或绑定已变更，请重新选择");
-        const state = await api("school", { site: "pan", op: "status" });
-        if ("pan." + state.space !== job.space)
-          throw Error("请登录原交大云盘账号后重试");
-        await api("school", {
-          site: "pan",
-          op: "upload",
-          id: x.id,
-          folder: job.folder,
-          confirm: true,
-          layout: job.layout,
-          incremental: true,
-          expectedProfile: job.profile,
-          expectedSpace: state.space,
-          expectedRev: x.rev,
-        });
-        if (current().profile === job.profile)
-          write(job.record, { ...read(job.record, {}), [job.id]: job.rev });
-        patch(job, { status: "已归档" });
-      } catch (e) {
-        patch(job, { status: "失败", error: e.message });
-        tell(job.name + " 归档失败，请查看传输队列");
-      }
-    }
-  } finally {
-    running = false;
+let sequence = 0;
+async function send(op, params = {}) {
+  const profile = current().profile;
+  const ticket = ++sequence;
+  const response = await api("archive", { op, profile, ...params });
+  if (current()?.profile !== profile) throw Error("账号已切换");
+  if (ticket === sequence) {
+    for (const [k, v] of Object.entries(response.done))
+      write(k, { ...read(k, {}), ...v });
+    useJobs.setState({ jobs: response.jobs });
   }
+  return response.count;
+}
+export async function unbind(space, course) {
+  const policy = JSON.stringify([space, course]);
+  await send("configure", {
+    rule: { policy, space, course, folder: "" },
+    confirm: true,
+  });
+  configure(policy);
+}
+function change(job, status) {
+  void send(status, { key: job.key }).catch((e) => tell(e.message));
 }
 function pending(rule) {
   const record =
@@ -105,19 +73,16 @@ function pending(rule) {
       key: JSON.stringify([current().profile, record, revision(x)]),
     }));
 }
-function queue(rule) {
-  const jobs = useJobs.getState().jobs;
-  const next = pending(rule).filter(
-    (j) =>
-      !jobs.some(
-        (x) => x.key === j.key && !["已取消", "已归档"].includes(x.status),
-      ),
-  );
-  useJobs.setState({
-    jobs: [...jobs.filter((j) => !next.some((n) => n.key === j.key)), ...next],
+async function queue(rule, scan = false) {
+  const record =
+    "archive.done." +
+    JSON.stringify([rule.space, rule.folder, rule.layout || "flat"]);
+  return send("enqueue", {
+    rule,
+    confirm: true,
+    scan,
+    saved: read(record, {}),
   });
-  void processJobs();
-  return next.length;
 }
 export function ArchiveSettings({ space, course, folder }) {
   const policy = JSON.stringify([space, course]);
@@ -154,7 +119,8 @@ export function ArchiveSettings({ space, course, folder }) {
     )
       return;
     const next = { ...rule, ignore: files(course, rule.types).map(revision) };
-    configure(policy, next);
+    await send("configure", { rule: next, confirm: true });
+    configure(policy, { ...next, managed: true });
     set(next);
     show(false);
     tell("已保存归档设置");
@@ -212,7 +178,7 @@ export function ArchiveSettings({ space, course, folder }) {
                 ))
               )
                 return;
-              const n = queue({ ...rule, ignore: [] });
+              const n = await queue({ ...rule, ignore: [] });
               tell(n ? n + " 份资料已加入传输队列" : "请在传输队列查看或重试");
               show(false);
             }}
@@ -230,35 +196,14 @@ export function ArchiveMonitor() {
   const snapshot = useAppStore((s) => s.snapshot);
   useEffect(() => {
     if (!snapshot || snapshot.offline) return;
-    const key = "archive.pending";
-    const existing = useJobs
-      .getState()
-      .jobs.filter((j) => j.profile === snapshot.profile);
-    const restored = read(key)
-      .filter(
-        (j) =>
-          j.profile === snapshot.profile &&
-          !existing.some((x) => x.key === j.key),
-      )
-      .map((j) => ({ ...j, status: "暂停" }));
-    useJobs.setState({ jobs: [...existing, ...restored] });
-    const unsubscribe = useJobs.subscribe(({ jobs }) => {
-      if (current()?.profile !== snapshot.profile) return;
-      try {
-        write(
-          key,
-          jobs
-            .filter(
-              (j) =>
-                j.profile === snapshot.profile &&
-                !["已归档", "已取消"].includes(j.status),
-            )
-            .map(({ ignore, ...j }) => j),
-        );
-      } catch {
-        tell("无法保存归档队列，请检查本机空间");
-      }
-    });
+    const legacy = read("archive.pending", []);
+    if (legacy.length) {
+      awaitMigration().catch((e) => tell(e.message));
+    }
+    async function awaitMigration() {
+      await send("import", { jobs: legacy });
+      if (current()?.profile === snapshot.profile) write("archive.pending", []);
+    }
     let active = true;
     async function scan() {
       const rules = Object.values(read(policyKey, {})).filter(
@@ -274,9 +219,22 @@ export function ArchiveMonitor() {
         )
           continue;
         const list = pending(r);
-        if (!list.length) continue;
-        if (r.mode === "自动") queue(r);
-        else {
+
+        if (r.mode === "自动") {
+          if (!r.managed) {
+            await send("configure", {
+              rule: r,
+              confirm: true,
+              legacy: true,
+              saved: read(
+                "archive.done." +
+                  JSON.stringify([r.space, r.folder, r.layout || "flat"]),
+                {},
+              ),
+            });
+            configure(r.policy, { ...r, managed: true });
+          }
+        } else if (list.length) {
           tell(
             current().items[list[0].id].course +
               " 有 " +
@@ -291,10 +249,28 @@ export function ArchiveMonitor() {
       }
     }
     const check = () => scan().catch(() => {});
+    let poll;
+    async function refresh() {
+      try {
+        await send("list");
+      } catch (e) {
+        if (active) tell(e.message);
+      }
+      if (active)
+        poll = setTimeout(
+          refresh,
+          useJobs
+            .getState()
+            .jobs.some((j) => ["等待", "上传中"].includes(j.status))
+            ? 2000
+            : 15000,
+        );
+    }
+    void refresh();
     check();
     const timer = setInterval(check, 60000);
     return () => {
-      unsubscribe();
+      clearTimeout(poll);
       active = false;
       clearInterval(timer);
     };
@@ -312,13 +288,12 @@ export function ArchiveTasks() {
           <div>
             <Tag>{j.status}</Tag>
             {j.error}
-            {["等待", "暂停", "失败"].includes(j.status) && (
+            {["等待", "暂停", "失败", "等待登录"].includes(j.status) && (
               <>
                 <Button
                   type="link"
                   onClick={() => {
-                    patch(j, { status: j.status === "等待" ? "暂停" : "等待" });
-                    void processJobs();
+                    change(j, j.status === "等待" ? "暂停" : "等待");
                   }}
                 >
                   {j.status === "等待"
@@ -327,10 +302,7 @@ export function ArchiveTasks() {
                       ? "重试"
                       : "继续"}
                 </Button>
-                <Button
-                  type="text"
-                  onClick={() => patch(j, { status: "已取消" })}
-                >
+                <Button type="text" onClick={() => change(j, "已取消")}>
                   取消
                 </Button>
               </>
@@ -348,14 +320,12 @@ export const useActiveArchives = () =>
     (s) => s.jobs.filter((j) => ["等待", "上传中"].includes(j.status)).length,
   );
 export function clearArchives() {
-  useJobs.setState((s) => ({
-    jobs: s.jobs.filter((j) => !["已归档", "已取消"].includes(j.status)),
-  }));
+  void send("clear").catch((e) => tell(e.message));
 }
 
-export function archiveCourse(space, course, folder, items, auto, scan) {
+export async function archiveCourse(space, course, folder, items, auto, scan) {
   const key = space + ".bindings";
-  write(key, { ...read(key, {}), [course]: folder });
+
   const policy = JSON.stringify([space, course]);
   const previous = read(policyKey, {})[policy];
   const rule = {
@@ -369,8 +339,19 @@ export function archiveCourse(space, course, folder, items, auto, scan) {
     ignore: [],
     allTypes: true,
   };
-  if (auto || !previous) configure(policy, rule);
+  if (auto || !previous) {
+    await send("configure", {
+      rule,
+      confirm: true,
+      saved: read(
+        "archive.done." + JSON.stringify([space, folder, rule.layout]),
+        {},
+      ),
+    });
+    configure(policy, { ...rule, managed: true });
+  }
+  write(key, { ...read(key, {}), [course]: folder });
   if (scan)
     write("archive.done." + JSON.stringify([space, folder, rule.layout]), {});
-  return queue(rule);
+  return queue(rule, scan);
 }

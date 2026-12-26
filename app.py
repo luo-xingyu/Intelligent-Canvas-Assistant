@@ -1,4 +1,6 @@
 import local_data
+import profile_store
+import archive_jobs
 from flask import (
     Response,
     Flask,
@@ -98,6 +100,7 @@ def worker():
                     continue
                 if not getattr(s, "offline", False):
                     desktop.tick(s, command, collected=True, failed=failed)
+                    archive_jobs.advance(current, lambda obj=current: s is obj)
                     workflows.schedule(s)
                     job = next(
                         (
@@ -403,6 +406,9 @@ def api(action):
                         request.form.get("folder", ""), file.filename, file.stream
                     )
                 )
+        if action == "archive" and s:
+            with lock:
+                return jsonify(archive_jobs.handle(s, d))
         if action == "school":
             import school
 
@@ -472,7 +478,7 @@ def api(action):
                 raise ValueError("请先连接 Canvas")
             return jsonify(s.client.video_tools(str(d["cid"])))
         if action == "dashboard" and s and s.db.exists():
-            return jsonify(dashboard(json.loads(s.db.read_text("utf8"))))
+            return jsonify(dashboard(profile_store.read(s.db, dashboard=True)))
         if action == "validateSkill":
             return jsonify(plan="\n".join(workflows.validate(d["plan"])))
         if action == "generate":
@@ -491,7 +497,7 @@ def api(action):
             if s is None or not s.db.exists():
                 raise ValueError("请先同步课程")
             snapshot = copy(s)
-            snapshot.s = json.loads(snapshot.db.read_text("utf8"))
+            snapshot.s = profile_store.read(snapshot.db)
             snapshot.items = snapshot.s["items"]
             if action == "answer":
                 for i in d["ids"]:

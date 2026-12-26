@@ -1,5 +1,6 @@
 """Student workspace: scoped references, calendar, file queue and local mirrors."""
 
+import profile_store
 from pathlib import Path
 from datetime import timedelta
 import json, os, re, subprocess, threading, time
@@ -73,15 +74,11 @@ def storage(s, d):
 
 
 def delivered(s):
-    file = s.root / "transfers.json"
-    return json.loads(file.read_text("utf8")) if file.exists() else {}
+    return profile_store.transfer_state(s.db, "transfers", {})
 
 
 def restore_queue(s):
-    path = s.root / "pending-transfers.json"
-    if not path.exists():
-        return []
-    jobs = json.loads(path.read_text("utf8"))
+    jobs = profile_store.transfer_state(s.db, "pending-transfers", [])
     for job in jobs:
         job.update(busy=False, speed=0)
         if job["status"] == "传输中":
@@ -91,13 +88,7 @@ def restore_queue(s):
 
 def persist_queue(s, jobs):
     pending = [j for j in jobs if j["status"] in ("等待", "传输中", "暂停", "失败")]
-    path = s.root / "pending-transfers.json"
-    if not pending:
-        path.unlink(missing_ok=True)
-        return
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(pending), "utf8")
-    tmp.replace(path)
+    profile_store.save_transfers(s.db, "pending-transfers", pending)
 
 
 def open_folder(p):
@@ -291,11 +282,9 @@ def transfer(s, j):
                 records = delivered(s)
                 records[j["path"]] = dict(rev=j["rev"], saved=j["saved"])
                 try:
-                    tmp = s.root / "transfers.tmp"
-                    tmp.write_text(json.dumps(records), "utf8")
-                    tmp.replace(s.root / "transfers.json")
-                except OSError:
-                    pass
+                    profile_store.save_transfers(s.db, "transfers", records)
+                except profile_store.sqlite3.Error:
+                    j.update(status="失败", error="文件已保存，但记录写入失败，请检查磁盘空间后重试")
             j["busy"] = False
             queue(s, {"settled": True})
 

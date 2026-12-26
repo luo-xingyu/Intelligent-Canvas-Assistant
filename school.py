@@ -520,12 +520,12 @@ def course_directory(s, d):
 def archive_copy(s, folder, file_id):
     """Recover after interrupted confirmation or loss of local archive receipts."""
     from campus_files import source, remote
-    from io import BytesIO
     from pathlib import PurePosixPath
 
     f = s.get(file_id, "f")
     name = safe(f["name"])
-    raw = s.file(file_id)
+    path = s.cached_path(file_id)
+    length = path.stat().st_size
     entries = {x["name"]: x for x in listing("pan", folder)}
     stem, ext = PurePosixPath(name).stem, PurePosixPath(name).suffix
     free = None
@@ -537,28 +537,28 @@ def archive_copy(s, folder, file_id):
             if free is None:
                 free = candidate
             continue
-        if row["folder"] or row.get("size") not in (None, len(raw), str(len(raw))):
+        if row["folder"] or row.get("size") not in (None, length, str(length)):
             continue
-        with remote(source(row["id"])) as response:
+        with remote(source(row["id"])) as response, path.open("rb") as original:
             offset = 0
             for block in response.iter_content(262144):
-                if raw[offset:offset + len(block)] != block:
+                if original.read(len(block)) != block:
                     break
                 offset += len(block)
             else:
-                if offset == len(raw):
+                if offset == length:
                     return {"ok": True, "skipped": True}
     if free:
-        return upload_stream(folder, free, BytesIO(raw))
+        with path.open("rb") as stream:
+            return upload_stream(folder, free, stream)
     raise ValueError("目录中同名版本过多，请更换目录")
 
 
 def upload(s, folder, file_id):
     f = s.get(file_id, "f")
     name = safe(f["name"])
-    from io import BytesIO
-
-    return upload_stream(folder, name, BytesIO(s.file(file_id)))
+    with s.cached_path(file_id).open("rb") as stream:
+        return upload_stream(folder, name, stream)
 
 
 def upload_stream(folder, name, stream):
