@@ -139,6 +139,9 @@ def queue(s, d):
             cloud = bool(d.get("cloud"))
             target = root(s, cloud)
             done = delivered(s)
+            queued = {(j["path"], j["rev"]) for j in jobs
+                      if j["status"] in ("等待", "传输中", "暂停")}
+            batch = []
             for i in dict.fromkeys(d["ids"]):
                 f = s.get(i, "f")
                 prefix = course_path(s, f) if d.get("semester") else [safe(f["course"])]
@@ -154,13 +157,10 @@ def queue(s, d):
                     raise PermissionError("目录不可用")
                 if d.get("semester"):
                     dest = distinct_path(s, f, dest)
-                if any(
-                    j["path"] == str(dest)
-                    and j["rev"] == f["rev"]
-                    and j["status"] in ("等待", "传输中", "暂停")
-                    for j in jobs
-                ):
+                identity = (str(dest), f["rev"])
+                if identity in queued:
                     continue
+                queued.add(identity)
                 prior = done.get(str(dest), {})
                 if (
                     d.get("auto")
@@ -168,8 +168,7 @@ def queue(s, d):
                     and Path(prior["saved"]).is_file()
                 ):
                     continue
-                jobs.insert(
-                    0,
+                batch.append(
                     dict(
                         key=uid(),
                         id=i,
@@ -182,6 +181,7 @@ def queue(s, d):
                         total=f.get("size") or 0,
                     ),
                 )
+            jobs[:0] = reversed(batch)
         if any(j["status"] == "等待" for j in jobs) and not any(
             j.get("busy") for j in jobs
         ):

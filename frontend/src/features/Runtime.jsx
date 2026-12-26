@@ -17,6 +17,18 @@ const labels = {
 
 export function Runtime({ resume = null }) {
   const [health, show] = useState(null);
+  async function exportReport() {
+    try {
+      const data = await api("runtime", { op: "diagnostics" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      link.download = "zhike-diagnostics.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (e) {
+      report(e.message);
+    }
+  }
   async function scan() {
     action({ op: "scan" });
     show({ busy: true });
@@ -71,6 +83,9 @@ export function Runtime({ resume = null }) {
             <h3>运行环境</h3>
             <Button loading={health?.busy} onClick={scan}>
               一键检查环境与登录
+            </Button>
+            <Button onClick={exportReport} title="仅含系统、版本和组件状态，不含账号、密钥或课程资料">
+              导出诊断信息
             </Button>
           </div>
           {health?.error && <Alert message={health.error} />}

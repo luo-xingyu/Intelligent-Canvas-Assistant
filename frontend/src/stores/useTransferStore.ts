@@ -15,9 +15,9 @@ export async function refresh(
   const request = ++seq;
   if (!useAppStore.getState().ready) return;
   try {
-    const rows = await api("queue", { op, key });
-    if (request !== seq) return;
     const profile = useAppStore.getState().snapshot?.profile;
+    const rows = await api("queue", { op, key, profile });
+    if (request !== seq || profile !== useAppStore.getState().snapshot?.profile) return;
     const saved = rows
       .filter((r) => !r.cloud && ["已下载", "已跳过"].includes(r.status))
       .map((r) => r.id);

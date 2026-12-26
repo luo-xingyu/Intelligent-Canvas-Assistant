@@ -2,9 +2,6 @@ import unicodedata, os
 from io import BytesIO
 from pathlib import Path
 import zipfile
-import pymupdf as pdf
-from docx import Document
-from pptx import Presentation
 from functools import lru_cache
 
 
@@ -23,6 +20,8 @@ def ocr_image(raw):
 def pages(name, raw):
     ext = Path(name).suffix.lower()
     if ext == ".pdf":
+        import pymupdf as pdf
+
         with pdf.open(stream=raw, filetype="pdf") as doc:
             for p in doc:
                 t = p.get_text(sort=True).strip()
@@ -40,6 +39,8 @@ def pages(name, raw):
         rows, _ = reader()(raw)
         yield "图片", "\n".join(row[1] for row in rows or [])
     elif ext == ".docx":
+        from docx import Document
+
         d = Document(BytesIO(raw))
         head = ""
         for i, p in enumerate(d.paragraphs, 1):
@@ -60,6 +61,8 @@ def pages(name, raw):
                 "\n".join(" ".join(c.text for c in row.cells) for row in t.rows),
             )
     elif ext == ".pptx":
+        from pptx import Presentation
+
         for i, s in enumerate(Presentation(BytesIO(raw)).slides, 1):
             text = [x.text for x in s.shapes if x.has_text_frame]
             if os.getenv("OCR_IMAGES") == "true":
@@ -89,6 +92,8 @@ def parse(name, raw):
 
 
 def render(t):
+    import pymupdf as pdf
+
     d = pdf.open()
     for i, line in enumerate(
         [s[j : j + 36] for s in t.splitlines() for j in range(0, max(1, len(s)), 36)]
@@ -100,6 +105,8 @@ def render(t):
 
 
 def bundle(items, folder, mode, summary=""):
+    import pymupdf as pdf
+
     buf = BytesIO()
     out = pdf.open()
     toc = []

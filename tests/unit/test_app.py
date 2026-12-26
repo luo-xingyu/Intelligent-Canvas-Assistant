@@ -986,7 +986,7 @@ def test_campus_transfer_and_video_range(s, monkeypatch):
     assert response.data == s.file("f4")
     assert response.headers["Cache-Control"] == "no-store"
     s.items["f4"]["name"] = "测试.webm"
-    monkeypatch.setattr(s, "file", lambda key: b"0123456789")
+    s.cached_path("f4").write_bytes(b"0123456789")
     video = client.get("/file/f4", headers={"Range": "bytes=3-6"})
     assert (video.status_code, video.mimetype, video.data) == (206, "video/webm", b"3456")
 

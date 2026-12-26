@@ -289,6 +289,12 @@ def inspect(key, explicit=False):
             return "Windows 浏览器已通过试开" if explicit else "Windows 浏览器可用"
         return probe_browser(visible=explicit)
     if key == "ocr":
+        if not explicit:
+            from importlib.util import find_spec
+
+            if find_spec("rapidocr_onnxruntime") is None:
+                raise ValueError("OCR 组件缺失")
+            return "RapidOCR · 首次识别时加载"
         from documents import reader
 
         reader()
@@ -367,8 +373,28 @@ def work(key, op):
             )
 
 
+def diagnostics():
+    """Construct a support report from an allowlist, never from logs or the environment."""
+    import sqlite3
+    import sys
+    from student import VERSION
+
+    with lock:
+        components = {
+            k: jobs.get(k, {}).get("state", "unchecked")
+            for k in NAMES if k != "libraries"
+        }
+    return dict(version=VERSION, system=platform.system(), architecture=platform.machine(),
+                python=platform.python_version(), sqlite=sqlite3.sqlite_version,
+                packaged=bool(getattr(sys, "frozen", False) or os.getenv("APPIMAGE")
+                              or (Path(__file__).parent / "runtime/python.exe").exists()),
+                components=components)
+
+
 def handle(d):
     op = d.get("op", "status")
+    if op == "diagnostics":
+        return diagnostics()
     key = d.get("key")
     if key == "libraries":
         key = "browser"

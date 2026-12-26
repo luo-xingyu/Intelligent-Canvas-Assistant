@@ -125,6 +125,7 @@ type Inputs = {
 
   sync: { verify?: boolean; update?: boolean; profile?:string };
   queue: {
+    profile?: string;
     op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear";
     key?: string;
     ids?: string[];

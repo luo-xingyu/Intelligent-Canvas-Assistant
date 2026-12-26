@@ -393,6 +393,11 @@ class Service:
 
     def index(self, ids):
         files = [self.get(i, "f") for i in ids]
+        if self.parse_files(files):
+            self.save()
+        return files
+
+    def parse_files(self, files):
         changed = False
         for f in files:
             if "parts" in f:
@@ -412,14 +417,15 @@ class Service:
                 }:
                     f["error"] = "仅支持下载原件"
                     continue
-                f["parts"] = parse(f["name"], self.file(f["id"]))
+                path = self.cached_path(f["id"])
+                if path != self.root / f["rev"]:
+                    raise ValueError("文件版本已更改")
+                f["parts"] = parse(f["name"], path.read_bytes())
                 f.pop("error", None)
                 f["indexed"] = True
             except Exception as exc:
                 f["error"] = "读取或解析失败：" + type(exc).__name__
-        if changed:
-            self.save()
-        return files
+        return changed
 
     def public(self):
         return dict(

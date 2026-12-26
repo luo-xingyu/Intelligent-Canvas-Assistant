@@ -76,6 +76,28 @@ def refresh_courses(obj, profile=None):
                 obj.client.course_terms = obj.s["terms"]
 
 
+def index_courses(obj, ids):
+    """Extract outside the writer lock and merge only unchanged revisions."""
+    with lock:
+        files = [dict(obj.get(i, "f")) for i in dict.fromkeys(ids)]
+    changed = obj.parse_files(files)
+    with lock:
+        if obj is not s or any(obj.get(f["id"], "f")["rev"] != f["rev"] for f in files):
+            raise ValueError("账号或资料已更换，请重新选择")
+        if changed:
+            for result in files:
+                target = obj.items[result["id"]]
+                if "parts" in target:
+                    continue
+                for key in ("parts", "indexed", "error"):
+                    if key in result:
+                        target[key] = result[key]
+                    else:
+                        target.pop(key, None)
+            obj.save()
+        return [obj.items[f["id"]].copy() for f in files]
+
+
 def worker():
     global s
     while True:
@@ -184,7 +206,7 @@ def reading_page(id, number):
     obj = s
     if not obj or not obj.get(id, "f")["name"].lower().endswith(".pdf"):
         abort(404)
-    with pymupdf.open(stream=obj.file(id), filetype="pdf") as doc:
+    with pymupdf.open(obj.cached_path(id), filetype="pdf") as doc:
         page = doc[min(max(number, 1), len(doc)) - 1]
         scale = min(2.5, 2200 / max(page.rect.width, page.rect.height, 1))
         image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
@@ -194,14 +216,16 @@ def reading_page(id, number):
 
 @app.get("/file/<id>")
 def file(id):
-    if s is None or id not in s.items:
+    obj = s
+    if obj is None or id not in obj.items:
         abort(404)
-    f = s.get(id, "f")
-    with lock:
-        try:
-            raw = s.file(id)
-        except (requests.RequestException, OSError, ValueError):
-            abort(502, "文件读取失败，请同步后重试")
+    f = obj.get(id, "f")
+    try:
+        path = obj.cached_path(id)
+    except (requests.RequestException, OSError, ValueError):
+        abort(502, "文件读取失败，请同步后重试")
+    if obj is not s or path != obj.root / f["rev"]:
+        abort(409)
     mime = {
         ".mp3": "audio/mpeg",
         ".ogg": "audio/ogg",
@@ -219,9 +243,9 @@ def file(id):
         ".webp": "image/webp",
         ".gif": "image/gif",
     }.get(Path(f["name"]).suffix.lower(), "application/octet-stream")
-    return send_file(
-        BytesIO(raw), download_name=f["name"], mimetype=mime, conditional=True
-    )
+    response = send_file(path.resolve(), download_name=f["name"], mimetype=mime, conditional=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/zip/<token>")
@@ -316,7 +340,7 @@ def api(action):
             obj = s
             if obj.root.name != d.get("profile") or obj.get(d["id"], "f")["rev"] != d.get("rev"):
                 raise ValueError("资料已更新，请刷新后重试")
-            return jsonify(size=len(obj.file(d["id"])))
+            return jsonify(size=obj.cached_path(d["id"]).stat().st_size)
         if action == "cache" and s:
             with lock:
                 return jsonify(local_data.cache(s, d))
@@ -340,6 +364,15 @@ def api(action):
                 if obj is not s:
                     raise ValueError("账号已更换，请刷新后重试")
                 return jsonify(version=student.VERSION, **obj.public())
+        if action in ("index", "search") and s:
+            obj = s
+            files = index_courses(obj, d["ids"])
+            if action == "search":
+                return jsonify(search(files, d["q"], root=obj.root))
+            with lock:
+                if s is not obj:
+                    raise ValueError("账号已更换，请刷新后重试")
+                return jsonify(version=student.VERSION, **obj.public())
         if action == "fileHistory" and s:
             return jsonify(s.compare_file(d))
         if action == "migrateNotes" and s:
@@ -357,7 +390,7 @@ def api(action):
             f = obj.get(d["id"], "f")
             if not f["name"].lower().endswith(".pdf"):
                 raise ValueError("请选择 PDF")
-            with pymupdf.open(stream=obj.file(f["id"]), filetype="pdf") as doc:
+            with pymupdf.open(obj.cached_path(f["id"]), filetype="pdf") as doc:
                 page = min(max(int(d["page"]), 1), len(doc))
                 sheet = doc[page - 1]
                 lines = []
@@ -435,6 +468,8 @@ def api(action):
             if obj is None:
                 return jsonify(error="课程数据尚未就绪，请稍后重试"), 503
             if action == "queue":
+                if obj is not s or d.get("profile", obj.root.name) != obj.root.name:
+                    raise ValueError("账号已更换，请刷新后重试")
                 return jsonify(student.queue(obj, d))
             if action == "calendar":
                 return jsonify(student.calendar(obj))
@@ -453,12 +488,18 @@ def api(action):
             if action == "storage":
                 with lock:
                     return jsonify(student.storage(obj, d))
+            if d.get("ids"):
+                index_courses(obj, [i for i in dict.fromkeys(d["ids"])
+                                    if obj.items.get(i, {}).get("kind") == "f"][:12])
             return jsonify(student.tutor(obj, d, lock))
         if action == "connections":
             if not d:
                 with lock:
                     return jsonify(connections.public())
             if d.get("section") == "ai" and d.get("op"):
+                if d.get("op") == "profile" and d.get("test"):
+                    return jsonify(ok=True, model=connections.model_label(),
+                                   message=connections.manage_model_profiles(d))
                 with lock:
                     message = connections.manage_model_profiles(d)
                     return jsonify(ok=True, model=connections.model_label(), message=message)
@@ -528,7 +569,7 @@ def api(action):
                 key = d["key"]
                 if re.fullmatch(r"f[0-9]+(?:-[0-9]+)?", key):
                     name = s.get(key, "f")["name"]
-                    content = BytesIO(s.file(key))
+                    content = s.cached_path(key).resolve()
                 elif (
                     re.fullmatch(r"[a-f0-9]{24}", key)
                     and s.s["pending"].get(key, {}).get("result", {}).get("zip") == key
@@ -598,7 +639,7 @@ def api(action):
                 f = s.get(d["id"], "f")
                 ext = Path(f["name"]).suffix.lower()
                 if ext == ".zip":
-                    with zipfile.ZipFile(BytesIO(s.file(d["id"]))) as z:
+                    with zipfile.ZipFile(s.cached_path(d["id"])) as z:
                         return jsonify([["压缩包目录", "\n".join(z.namelist()[:500])]])
                 if ext in (".docx", ".pptx"):
                     from documents import pages
@@ -624,7 +665,8 @@ def api(action):
                     ".html",
                     ".css",
                 ):
-                    raw = s.file(d["id"])[:512000]
+                    with s.cached_path(d["id"]).open("rb") as source:
+                        raw = source.read(512000)
                     return jsonify(
                         [["文本预览 · 最多 500 KB", raw.decode("utf-8-sig", "replace")]]
                     )

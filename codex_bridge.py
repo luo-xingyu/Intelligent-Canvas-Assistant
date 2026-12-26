@@ -15,8 +15,6 @@ import tempfile
 import threading
 import time
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 
 edit_lock = threading.Lock()
 running = {}
@@ -151,6 +149,9 @@ def status():
 
 
 async def handshake():
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
     params = StdioServerParameters(**server(), env=environment())
     async with stdio_client(params) as (rx, tx):
         async with ClientSession(rx, tx) as session:

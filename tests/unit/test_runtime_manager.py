@@ -72,3 +72,11 @@ def test_local_vector_index_reuses_embeddings(tmp_path, monkeypatch):
     for _ in range(2):
         assert retrieval.dense(tmp_path, ["a", "b"], ["match", "other"], "query") == [0]
     assert calls.count("match") == 1
+
+
+def test_report_contains_only_component_states(monkeypatch):
+    monkeypatch.setenv("CANVAS_TOKEN", "not-for-report")
+    runtime.jobs["browser"] = dict(state="error", text="/private/path")
+    report = runtime.handle({"op":"diagnostics"})
+    assert report["components"]["browser"] == "error"
+    assert "not-for-report" not in str(report) and "/private/path" not in str(report)
