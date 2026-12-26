@@ -199,7 +199,18 @@ def queue(s, d):
             threading.Thread(target=transfer, args=(s, job), daemon=True).start()
         if d.get("ids") or d.get("op") or d.get("settled"):
             persist_queue(s, jobs)
-        return [dict(j) for j in jobs[:500]]
+        return [dict(j) for j in jobs]
+
+
+def same_content(source, target, checkpoint):
+    if source.stat().st_size != target.stat().st_size:
+        return False
+    with source.open("rb") as left, target.open("rb") as right:
+        while chunk := left.read(512 * 1024):
+            checkpoint(left.tell())
+            if chunk != right.read(len(chunk)):
+                return False
+        return not right.read(1)
 
 
 def transfer(s, j):
@@ -227,18 +238,20 @@ def transfer(s, j):
                     previous = (count, now)
                 j["bytes"] = count
 
-        raw = s.file(j["id"], progress=checkpoint)
+        source = s.cached_path(j["id"], progress=checkpoint)
+        if source != s.root / j["rev"]:
+            raise ValueError("资料版本已变化")
         checkpoint(0)
-        j["total"] = len(raw)
+        j["total"] = source.stat().st_size
         prior = delivered(s).get(str(p), {})
         known = Path(prior.get("saved", p))
         if (
             known.resolve().parent == p.parent
             and known.is_file()
-            and known.read_bytes() == raw
+            and same_content(source, known, checkpoint)
         ):
             with guard:
-                checkpoint(len(raw))
+                checkpoint(j["total"])
                 j.update(status="已跳过", saved=str(known))
             return
         for n in range(1000):
@@ -248,11 +261,14 @@ def transfer(s, j):
             except FileExistsError:
                 continue
             try:
-                with out:
-                    for k in range(0, len(raw), 1024 * 512):
-                        checkpoint(k + out.write(raw[k : k + 1024 * 512]))
+                with out, source.open("rb") as src:
+                    while chunk := src.read(512 * 1024):
+                        out.write(chunk)
+                        checkpoint(out.tell())
+                    if out.tell() != j["total"]:
+                        raise OSError("缓存文件长度变化")
                 with guard:
-                    checkpoint(len(raw))
+                    checkpoint(j["total"])
                     j.update(
                         status="已写入同步目录" if j["cloud"] else "已下载",
                         saved=str(file),

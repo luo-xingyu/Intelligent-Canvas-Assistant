@@ -451,6 +451,9 @@ class Service:
         return x
 
     def file(self, id, progress=None):
+        return self.cached_path(id, progress).read_bytes()
+
+    def cached_path(self, id, progress=None):
         f = self.get(id, "f")
         path = self.root / f["rev"]
         if not path.exists() and getattr(self,"offline",False):
@@ -460,12 +463,12 @@ class Service:
                 part = path.with_name(path.name + ".part")
                 self.client.resume(f, part, progress)
                 part.replace(path)
-                return path.read_bytes()
+                return path
             raw = self.client.download(f)
             tmp = path.with_suffix("." + uid() + ".tmp")
             tmp.write_bytes(raw)
             tmp.replace(path)
-        return path.read_bytes()
+        return path
 
     def prepare(self, op, ids, params):
         if op == "rules" and not params.get("rules"):

@@ -93,9 +93,10 @@ def test_stop_active_transfer(tmp_path, demo, monkeypatch, op):
         started.set()
         assert release.wait(5)
         progress(20)
-        return b"x" * 20
+        (demo.root / demo.items[i]["rev"]).write_bytes(b"x" * 20)
+        return demo.root / demo.items[i]["rev"]
 
-    monkeypatch.setattr(demo, "file", download)
+    monkeypatch.setattr(demo, "cached_path", download)
     job = student.queue(demo, dict(ids=["f4"]))[0]
     assert started.wait(5)
     student.queue(demo, dict(op=op, key=job["key"]))
@@ -270,3 +271,9 @@ def test_lecture_alignment(demo, monkeypatch):
     x.update(name="slides.pdf", parts=[("第 3 页", "simple linear regression estimation")])
     rows = student.align(demo, dict(ids=["f0"], cues=[[67, "simple linear regression estimation"]]))["rows"]
     assert rows[0]["time"] == 60 and rows[0]["page"] == 3 and rows[0]["rev"] == x["rev"]
+
+def test_queue_does_not_hide_old_active_transfer(demo):
+    jobs = [dict(status="已下载", key=str(i)) for i in range(500)]
+    jobs.append(dict(status="传输中", key="oldest", busy=True))
+    student.queues[str(demo.root)] = jobs
+    assert student.queue(demo, {})[-1]["key"] == "oldest"
