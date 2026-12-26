@@ -70,3 +70,11 @@ Linux x86-64：在 Ubuntu 22.04 安装 uv、binutils 和 squashfs-tools。
 
 GitHub Actions 手动运行仅构建、验收并生成 SHA256SUMS.txt。
 推送与 VERSION 一致的 vX.Y.Z 标签才会发布两个安装包和校验清单。
+
+## 5.0 数据迁移与窗口验证
+
+用 `python scripts/check_profile_upgrade.py "/path/to/account/state.json"` 演练升级。脚本只读取指定文件，在临时目录里迁移，核对所有字段、资料顺序和原文件，再输出条目数和计时。它不会启动账号同步或后台任务。正式升级前需退出旧程序并备份完整数据目录；如需回退，先保留新版目录，再用旧版和升级前的备份恢复，不要让两个版本共享写入目录。
+
+`profile_store.py` 是账号数据库的读写入口。课程状态和传输队列分开保存。云盘归档由 `archive_jobs.py` 调度，需同时匹配 Canvas 账号、云盘空间和文件版本。迁移的未完成上传默认暂停。自动化测试使用隔离空间；真实云盘测试须得到用户同意后再创建测试目录。
+
+`native/tauri` 是独立验证窗口，不进入安装包。使用 Rust 工具链和本机 WebView 开发依赖，执行 `cargo build --manifest-path native/tauri/Cargo.toml`，再运行 `python tests/e2e/tauri_window.py`。测试自行启动隔离的 5181 服务，打开生产前端并点击课程列表。CI 配置见 `.github/workflows/desktop-preview.yml`。此检查不覆盖学校登录、系统托盘或个人账号数据迁移。
