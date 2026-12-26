@@ -1,3 +1,4 @@
+import { connectionsQuery } from "../../api/queries";
 import { Select } from "antd";
 import { useEffect, useState } from "react";
 import { api } from "../../api/endpoints";
@@ -19,7 +20,7 @@ export default function ModelPicker({ busy = false }: { busy?: boolean }) {
     let request = 0;
     function refresh() {
       const current = ++request;
-      api("connections", {}, controller.signal).then((result) => {
+      connectionsQuery.read().then((result) => {
         if (controller.signal.aborted || request !== current) return;
         setProfiles((result.modelProfiles || []) as Profile[]);
         setActive((result.activeModelProfile || "") as string);

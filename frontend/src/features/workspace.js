@@ -2,20 +2,15 @@ import { confirmAction } from "./confirmAction";
 import renderMathInElement from "katex/contrib/auto-render";
 import { create } from "zustand";
 import { api } from "../api/endpoints";
-import { closePreview } from "../stores/usePreview";
+import { day, downloadCalendar } from "./calendarExport";
+import { explain } from "./receipt";
+import { modal, closeBox, useDialog } from "../stores/useDialog";
 export function openCloud(id) {
   modal("upload", id);
 }
 let workspace;
 
-export const useDialog = create(() => ({ kind: "", args: null }));
-export function modal(kind, args) {
-  useDialog.setState({ kind, args });
-}
-export function closeBox() {
-  modal("");
-  closePreview();
-}
+export {useDialog, modal, closeBox};
 export const useMessages = create(() => ({
   revision: 0,
   rows: [],
@@ -279,47 +274,6 @@ async function execute(b) {
   show(tab);
   modal("receipt", { r, op, title: ops[op] });
 }
-function explain(value) {
-  const labels = {
-    category: "资料类型",
-    week: "周次",
-    time: "北京时间",
-    syncCanvas: "写入 Canvas 个人待办",
-    syncedCanvas: "已同步 Canvas",
-    place: "地点",
-    action: "行动",
-    name: "名称",
-    size: "大小（字节）",
-    version: "文件版本",
-    folder: "目标目录",
-    topic: "主题",
-    rules: "要求",
-    submitted_at: "提交时间",
-    workflow_state: "平台状态",
-    id: "标识",
-  };
-  return Object.entries(value)
-    .filter(
-      ([k, v]) =>
-        !["at", "remote", "rev", "zip", "source", "url", "failedIds"].includes(
-          k,
-        ) && v !== "",
-    )
-    .map(
-      ([k, v]) =>
-        (labels[k] || k) +
-        "：" +
-        (typeof v === "boolean"
-          ? v
-            ? "是"
-            : "否"
-          : Array.isArray(v)
-            ? "\n" +
-              v.map((x) => (Array.isArray(x) ? x.join(" · ") : x)).join("\n")
-            : v),
-    )
-    .join("\n");
-}
 const read = (k, def = []) =>
     JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ?? def,
   write = (k, v) => {
@@ -337,14 +291,6 @@ function courses() {
       ...Object.values(items).map((x) => x.course),
     ]),
   ].filter(Boolean);
-}
-function day(d) {
-  let x = new Date(d);
-  return [
-    x.getFullYear(),
-    String(x.getMonth() + 1).padStart(2, "0"),
-    String(x.getDate()).padStart(2, "0"),
-  ].join("-");
 }
 function jump(i) {
   closeBox();
@@ -391,30 +337,7 @@ function removeEvent(id) {
   show(8);
 }
 function exportCal() {
-  let stamp = (t) =>
-    new Date(t).toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  let text = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//ZhiKe//Student//ZH",
-    ...agenda().flatMap((x, i) => [
-      "BEGIN:VEVENT",
-      "UID:" + stamp(x.due) + "-" + i + "@zhike",
-      "DTSTAMP:" + stamp(Date.now()),
-      "DTSTART:" + stamp(x.due),
-      "SUMMARY:" +
-        String(x.name)
-          .replace(/[\\;,]/g, "\\$&")
-          .replace(/[\r\n]+/g, "\\n"),
-      "END:VEVENT",
-    ]),
-    "END:VCALENDAR",
-  ].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/calendar" }));
-  a.download = "知课.ics";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  downloadCalendar(agenda());
 }
 async function checkRelease(manual = false) {
   try {

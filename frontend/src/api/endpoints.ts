@@ -123,7 +123,7 @@ type Inputs = {
     selection: string;
   };
 
-  sync: { verify?: boolean; update?: boolean };
+  sync: { verify?: boolean; update?: boolean; profile?:string };
   queue: {
     op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear";
     key?: string;

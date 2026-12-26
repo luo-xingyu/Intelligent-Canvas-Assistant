@@ -15,13 +15,7 @@ import {
   modal,
 } from "./workspace";
 
-let pendingConnections;
-function loadConnections() {
-  if (!pendingConnections) {
-    pendingConnections = api("connections", {}).finally(() => { pendingConnections = undefined; });
-  }
-  return pendingConnections;
-}
+import { connectionsQuery } from "../api/queries";
 export function ServiceForm({ section }) {
   const [result, set] = useState(),
     [version, reload] = useState(0);
@@ -39,7 +33,7 @@ export function ServiceForm({ section }) {
     fail("");
     set(null);
     const timer = setTimeout(() => {
-      const result = path === "connections" ? loadConnections() : api(path, {}, req.signal);
+      const result = path === "connections" ? connectionsQuery.read() : api(path, {}, req.signal);
       result.then(value => { if (!req.signal.aborted) set(value); })
         .catch(e => { if (!req.signal.aborted) fail(e.message); });
     }, path === "connections" ? 90 : 0);

@@ -3,7 +3,8 @@
 import json
 from connections import model_settings
 import requests
-from intelligence import ai, search, codex_messages, model_request
+from intelligence import ai, search
+from ai_gateway import stream_messages
 
 
 def evidence(service, ids, question):
@@ -50,32 +51,7 @@ def stream_answer(question, refs, extend=False):
             ),
         ],
     )
-    if config["AI_PROVIDER"] == "codex":
-        yield from codex_messages(payload["messages"], config)
-        return
-    with model_request(
-        config,
-        json=payload,
-        stream=True,
-        timeout=(10, 90),
-    ) as response:
-        response.raise_for_status()
-        written = False
-        for line in response.iter_lines(chunk_size=128):
-            if not line.startswith(b"data:"):
-                continue
-            value = line[5:].strip()
-            if value == b"[DONE]":
-                break
-            choices = json.loads(value).get("choices", [])
-            if not choices:
-                continue
-            text = choices[0].get("delta", {}).get("content")
-            if isinstance(text, str) and text:
-                written = True
-                yield text
-        if not written:
-            raise ValueError("模型未返回正文")
+    yield from stream_messages(payload["messages"], config)
 
 
 def events(service, question, ids, extend=False, key=None):
