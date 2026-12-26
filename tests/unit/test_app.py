@@ -1133,3 +1133,42 @@ def test_workspace_not_ready(monkeypatch, action):
     result = post(action)
     assert result.status_code == 503
     assert "尚未就绪" in result.json["error"]
+
+
+def test_refresh_rejects_account_switch_before_commit(s, monkeypatch):
+    from types import SimpleNamespace
+
+    def switched():
+        monkeypatch.setattr(app, "s", None)
+        return []
+
+    s.client = SimpleNamespace(resources=switched)
+    original = list(s.items)
+    with pytest.raises(ValueError, match="账号已更换"):
+        app.refresh_courses(s)
+    assert list(s.items) == original
+
+
+def test_concurrent_readers_share_download(s):
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from threading import Event
+
+    calls = []
+    ready, release = Event(), Event()
+
+    def fetch(item):
+        calls.append(item["id"])
+        ready.set()
+        assert release.wait(5)
+        return b"same"
+
+    s.client = SimpleNamespace(download=fetch)
+    (s.root / s.items["f4"]["rev"]).unlink()
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(s.file, "f4")
+        assert ready.wait(5)
+        second = pool.submit(s.file, "f4")
+        release.set()
+        assert first.result() == second.result() == b"same"
+    assert calls == ["f4"]

@@ -56,6 +56,24 @@ def clock_worker():
         time.sleep(3)
 
 
+def refresh_courses(obj, profile=None):
+    """Collect remotely without the writer lock. Commit only to the originating session."""
+    with obj.sync_guard:
+        with lock:
+            if obj is not s or (profile is not None and profile != obj.root.name):
+                raise ValueError("账号已更换，请刷新后重试")
+            previous = obj.s.get("synced")
+            source = copy(obj.client)
+        rows = list(source.resources())
+        with lock:
+            if obj is not s:
+                raise ValueError("账号已更换，请刷新后重试")
+            if previous == obj.s.get("synced"):
+                obj.apply_resources(rows, source)
+                obj.client.course_names = obj.s["courseNames"]
+                obj.client.course_terms = obj.s["terms"]
+
+
 def worker():
     global s
     while True:
@@ -66,8 +84,20 @@ def worker():
                     obj = local_data.open_service(Service)
                     obj.s.pop("nextSync", None)
                     s = obj
+                current = s
+                collect = not getattr(current, "offline", False) and desktop.sync_due(current)
+            failed = False
+            if collect:
+                try:
+                    refresh_courses(current)
+                except Exception as exc:
+                    failed = True
+                    app.logger.warning("后台同步失败: %s", type(exc).__name__)
+            with lock:
+                if current is not s:
+                    continue
                 if not getattr(s, "offline", False):
-                    desktop.tick(s, command)
+                    desktop.tick(s, command, collected=True, failed=failed)
                     workflows.schedule(s)
                     job = next(
                         (
@@ -300,6 +330,13 @@ def api(action):
                               "migrateNotes", "noteHits", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
+        if action == "sync" and s and s.client and not d.get("verify"):
+            obj = s
+            refresh_courses(obj, d.get("profile"))
+            with lock:
+                if obj is not s:
+                    raise ValueError("账号已更换，请刷新后重试")
+                return jsonify(version=student.VERSION, **obj.public())
         if action == "fileHistory" and s:
             return jsonify(s.compare_file(d))
         if action == "migrateNotes" and s:

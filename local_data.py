@@ -38,7 +38,11 @@ def cache(s, d):
 def open_service(factory):
     try:
         obj = factory()
-        obj.sync()
+        if obj.client and obj.items and obj.s.get("synced"):
+            obj.client.course_names = obj.s.get("courseNames", {})
+            obj.refresh_needed = True
+        else:
+            obj.sync()
         return obj
     except (requests.ConnectionError, requests.Timeout):
         profile = os.getenv("OFFLINE_PROFILE", "")

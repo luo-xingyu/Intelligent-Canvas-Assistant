@@ -1,4 +1,6 @@
 import retrieval
+import threading
+from weakref import WeakValueDictionary
 import json, os, secrets, re, requests
 from pathlib import Path
 from datetime import timedelta
@@ -86,6 +88,10 @@ def demo(start, updated):
         )
 
 
+_cache_guard = threading.Lock()
+_cache_locks = WeakValueDictionary()
+
+
 class Service:
     def __init__(self, path=None, client=None):
         self.client = client or (Canvas() if os.getenv("MODE") == "live" else None)
@@ -117,6 +123,8 @@ class Service:
             )
         )
         self.items = self.s["items"]
+        self.sync_guard = threading.Lock()
+        self.refresh_needed = False
 
     def save(self):
         tmp = self.db.with_suffix(".tmp")
@@ -155,9 +163,12 @@ class Service:
             if self.client
             else demo(date(self.s["start"]), self.s["updated"])
         )
-        self.s["terms"] = getattr(self.client, "course_terms", {})
+        self.apply_resources(rows, self.client, verify)
+
+    def apply_resources(self, rows, source, verify=False):
+        self.s["terms"] = getattr(source, "course_terms", {})
         self.s["courseNames"] = getattr(
-            self.client,
+            source,
             "course_names",
             {str(x["cid"]): x["course"] for x in rows if x.get("cid")},
         )
@@ -326,6 +337,7 @@ class Service:
             self.items[id] = x
         self.s["news"].sort(key=lambda n: date(n["at"]), reverse=True)
         self.s["synced"] = now().isoformat()
+        self.refresh_needed = False
         if self.s.get("mirror") or self.s.get("cloudMirror"):
             from student import mirror
 
@@ -434,6 +446,7 @@ class Service:
             news=[n for n in self.s["news"] if n["id"] in self.items],
             todos=self.s["todos"],
             synced=self.s.get("synced"),
+            refreshNeeded=self.refresh_needed,
             desktop=self.s.get("desktop"),
             profile=self.root.name,
             accountName=self.account_name,
@@ -456,6 +469,16 @@ class Service:
     def cached_path(self, id, progress=None):
         f = self.get(id, "f")
         path = self.root / f["rev"]
+        if path.exists():
+            return path
+        with _cache_guard:
+            gate = _cache_locks.setdefault(path.resolve(), threading.Lock())
+        with gate:
+            if self.get(id, "f")["rev"] != f["rev"]:
+                raise ValueError("资料已更新，请刷新后重试")
+            return self._populate_cache(f, path, progress)
+
+    def _populate_cache(self, f, path, progress):
         if not path.exists() and getattr(self,"offline",False):
             raise ValueError("这份资料未缓存，请联网后打开")
         if not path.exists() and self.client:

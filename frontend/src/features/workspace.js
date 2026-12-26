@@ -160,7 +160,7 @@ async function sync(update = false, init = false, auto = false) {
   const previous = data;
   if (!auto) tell("正在读取课程…");
   try {
-    data = await api(init ? "state" : "sync", { update });
+    data = await api(init ? "state" : "sync", { update, profile: previous.profile });
   } finally {
     syncing = false;
     workspace.syncing(false);
@@ -1205,7 +1205,13 @@ export function initialize(host) {
   Object.assign(window, { tell, campus, setDirectory });
   tab = workspace.initial;
   sync(false, true)
-    .then(() => workspace.ready(data))
+    .then(() => {
+      workspace.ready(data);
+      if (data.refreshNeeded)
+        void sync(false, false, true).catch(() =>
+          tell("同步失败，正在显示上次保存的课程，请稍后重试"),
+        );
+    })
     .catch((e) => {
       workspace.failed();
       tell(e.message);

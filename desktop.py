@@ -255,7 +255,15 @@ def remind_todos(s, callback, lock):
             s.save()
 
 
-def tick(s, callback):
+def sync_due(s):
+    pref = s.s.get("desktop", DEFAULT)
+    return bool(pref["enabled"] and s.client and
+                (not s.s.get("nextSync") or date(s.s["nextSync"]) <= now()) and
+                (not s.s.get("synced") or
+                 now() - date(s.s["synced"]) >= timedelta(minutes=pref["minutes"])))
+
+
+def tick(s, callback, *, collected=False, failed=False):
     pref = s.s.get("desktop", DEFAULT)
     if not pref["enabled"]:
         return
@@ -264,7 +272,9 @@ def tick(s, callback):
     s.s["nextSync"] = (now() + timedelta(minutes=pref["minutes"])).isoformat()
     try:
         start_tray(callback)
-        if s.client and (
+        if failed:
+            raise RuntimeError("后台同步失败")
+        if not collected and s.client and (
             not s.s.get("synced")
             or now() - date(s.s["synced"]) >= timedelta(minutes=pref["minutes"])
         ):
