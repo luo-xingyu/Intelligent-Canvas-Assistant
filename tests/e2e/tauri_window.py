@@ -1,5 +1,6 @@
 """Run the candidate shell against the real production bundle, with isolated demo state."""
 import os
+from contextlib import chdir
 from pathlib import Path
 import subprocess
 import sys
@@ -10,8 +11,7 @@ import time
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 os.environ.update(MODE="demo", CANVAS_TOKEN="", API_KEY="", ALLOW_SUBMIT="false")
-with tempfile.TemporaryDirectory() as temp:
-    os.chdir(temp)
+with tempfile.TemporaryDirectory() as temp, chdir(temp):
     import app
     from werkzeug.serving import make_server
 
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as temp:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     exe = "zhike-window.exe" if os.name == "nt" else "zhike-window"
     start = time.monotonic()
-    with subprocess.Popen([root / "native/tauri/target/debug" / exe, "--smoke"]) as child:
+    with subprocess.Popen([root / "native/tauri/target/debug" / exe, "--smoke"], cwd=root) as child:
         try:
             while not rendered.wait(.1):
                 if child.poll() is not None or time.monotonic() - start > 60:
