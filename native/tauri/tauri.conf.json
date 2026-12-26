@@ -1,0 +1,6 @@
+{
+  "productName": "ZhiKe Preview",
+  "identifier": "cn.zhike.preview",
+  "app": { "windows": [] },
+  "bundle": { "active": false }
+}

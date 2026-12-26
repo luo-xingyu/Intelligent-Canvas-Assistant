@@ -1,0 +1,37 @@
+name: Desktop shell compatibility
+on:
+  push:
+    branches: [zhike-5]
+    paths: ['native/tauri/**', 'tests/e2e/tauri_window.py', '.github/workflows/desktop-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shell:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth
+      - run: python -m pip install -r requirements.txt
+      - run: python scripts/build_frontend.py
+      - run: cargo build --manifest-path native/tauri/Cargo.toml
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python tests/e2e/tauri_window.py
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      - if: runner.os == 'Windows'
+        run: python tests/e2e/tauri_window.py
