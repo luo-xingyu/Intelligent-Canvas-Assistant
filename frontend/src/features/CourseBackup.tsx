@@ -1,3 +1,5 @@
+import type { Material } from "../types/canvas";
+import type { SchoolRow } from "../api/endpoints";
 import { useRef, useState, useEffect } from "react";
 import {
   Dropdown,
@@ -18,10 +20,10 @@ export default function CourseBackup({ course = "" }) {
   const data = useAppStore((s) => s.snapshot);
   const [target, set] = useState(""),
     [term, choose] = useState(""),
-    [ids, pick] = useState([]),
+    [ids, pick] = useState<string[]>([]),
     [space, connect] = useState(""),
     [parent, move] = useState(""),
-    [dirs, list] = useState([]),
+    [dirs, list] = useState<SchoolRow[]>([]),
     [busy, run] = useState(false),
     [error, fail] = useState(""),
     [auto, enable] = useState(false),
@@ -29,18 +31,21 @@ export default function CourseBackup({ course = "" }) {
   const stop = useRef(false);
   const [status, report] = useState("");
   const offline = target === "离线资料包";
-  const groups = new Map();
-  for (const x of Object.values(data.items)) {
+  const groups = new Map<
+    string,
+    { name: string; key: string; term: string; files: Material[] }
+  >();
+  for (const x of Object.values(data?.items ?? {})) {
     if (x.kind !== "f" || (course && x.course !== course)) continue;
     const key = String(x.cid || x.course);
     if (!groups.has(key))
       groups.set(key, {
         key,
         name: x.course,
-        term: data.terms?.[key] || "未提供学期",
+        term: data?.terms?.[key] || "未提供学期",
         files: [],
       });
-    groups.get(key).files.push(x);
+    groups.get(key)?.files.push(x);
   }
   const rows = [...groups.values()],
     terms = [...new Set(rows.map((r) => r.term))];
@@ -53,8 +58,10 @@ export default function CourseBackup({ course = "" }) {
     files = chosen.flatMap((r) => r.files);
   const cloud = target === "交大云盘",
     scope = "pan." + space;
-  const bindings = space ? read(scope + ".bindings", {}) : {};
-  function start(dest) {
+  const bindings: Record<string, string> = space
+    ? read<Record<string, string>>(scope + ".bindings", {})
+    : {};
+  function start(dest: string) {
     const t = terms.length === 1 ? terms[0] : "";
     choose(t);
     pick(rows.filter((r) => !t || t === r.term).map((r) => r.key));
@@ -93,10 +100,11 @@ export default function CourseBackup({ course = "" }) {
     return () => c.abort();
   }, [space, parent, cloud]);
   async function submit() {
+    if (!data) return;
     run(true);
     fail("");
     const check = () => {
-      if (useAppStore.getState().snapshot.profile !== data.profile)
+      if (useAppStore.getState().snapshot?.profile !== data.profile)
         throw Error("账号已切换，请重新选择");
     };
     try {
@@ -124,7 +132,8 @@ export default function CourseBackup({ course = "" }) {
               rev: x.rev,
             });
             ready.push(x.id);
-          } catch (e) {
+          } catch (cause) {
+            const e = cause instanceof Error ? cause : Error(String(cause));
             failed.push(x.name + "：" + e.message);
           }
         }
@@ -181,7 +190,8 @@ export default function CourseBackup({ course = "" }) {
           ? "已检查归档记录，未保存的资料将依次上传"
           : "已加入下载队列，相同内容会自动跳过",
       );
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       report("");
       fail(e.message);
     } finally {

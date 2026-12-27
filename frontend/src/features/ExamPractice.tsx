@@ -1,17 +1,31 @@
+import type { Card } from "./Cards";
+import type { Material } from "../types/canvas";
+import type { Plan } from "../stores/useCalendarStore";
+import type { Dayjs } from "dayjs";
 import { useState, useEffect } from "react";
 import { Button, Input, InputNumber, DatePicker, Alert, Progress } from "antd";
 import { read, study, tell } from "./workspace";
 import { gradeCard } from "./repetition";
 
-export function ReviewPlan({ course, files, done, close }) {
-  const [until, pick] = useState();
+export function ReviewPlan({
+  course,
+  files,
+  done,
+  close,
+}: {
+  course: string;
+  files: Material[];
+  done: string[];
+  close: () => void;
+}) {
+  const [until, pick] = useState<Dayjs | null>(null);
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const days = until
     ? Math.round((until.startOf("day").valueOf() - start.getTime()) / 86400000)
     : 0;
-  const pending = files.filter((x) => !done.includes(x.rev));
-  const wrong = read("cards." + course).filter((x) => x.wrong);
+  const pending = files.filter((x) => !done.includes(x.rev ?? ""));
+  const wrong = read<Card[]>("cards." + course).filter((x) => x.wrong);
   const sources = new Set(wrong.map((c) => c.source?.file));
   const ordered = pending.sort(
     (a, b) => Number(sources.has(b.id)) - Number(sources.has(a.id)),
@@ -20,7 +34,7 @@ export function ReviewPlan({ course, files, done, close }) {
     const n = Math.min(days, ordered.length),
       now = Date.now(),
       events = [];
-    const existing = read("events");
+    const existing = read<Plan[]>("events");
     for (let i = 0; i < n; i++) {
       const day = new Date(start);
       day.setDate(day.getDate() + i);
@@ -80,13 +94,19 @@ export function ReviewPlan({ course, files, done, close }) {
     </details>
   );
 }
-export function ExamPractice({ deck, save }) {
+export function ExamPractice({
+  deck,
+  save,
+}: {
+  deck: Card[];
+  save: (rows: Card[]) => void;
+}) {
   const [minutes, duration] = useState(15),
     [end, setEnd] = useState(0),
     [now, tick] = useState(Date.now),
-    [paper, start] = useState([]),
-    [answers, set] = useState({}),
-    [marked, mark] = useState({});
+    [paper, start] = useState<Card[]>([]),
+    [answers, set] = useState<Record<string, string>>({}),
+    [marked, mark] = useState<Record<string, boolean>>({});
   const left = Math.max(0, Math.ceil((end - now) / 1000));
   useEffect(() => {
     if (!end) return;
@@ -126,7 +146,7 @@ export function ExamPractice({ deck, save }) {
             min={1}
             max={180}
             value={minutes}
-            onChange={duration}
+            onChange={(v) => duration(v ?? 1)}
             suffix="分钟"
           />
           <Button

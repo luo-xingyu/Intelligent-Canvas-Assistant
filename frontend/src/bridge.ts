@@ -49,6 +49,9 @@ export function route(path: string) {
   return n < 0 ? 6 : n;
 }
 export function start(navigate: (path: string) => void) {
+  initialize(createHost(navigate));
+}
+export function createHost(navigate: (path: string) => void) {
   const saved = (k: string, v: unknown) => {
     if (k === "events") useCalendarStore.setState({ events: v as Plan[] });
     if (k === "sessions" && Array.isArray(v))
@@ -117,5 +120,6 @@ export function start(navigate: (path: string) => void) {
       void refresh();
     },
   };
-  initialize(workspace);
+
+  return workspace;
 }

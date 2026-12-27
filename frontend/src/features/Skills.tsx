@@ -1,3 +1,4 @@
+import type { Outputs, Inputs, Skill } from "../api/endpoints";
 import { confirmAction } from "./confirmAction";
 import { useState, useEffect } from "react";
 import { Button, Input, Select, Checkbox, Spin, Upload } from "antd";
@@ -12,7 +13,7 @@ import {
   fmt,
   useDialog,
 } from "./workspace";
-const toolNames = {
+const toolNames: Record<string, string> = {
   同步: "同步课程",
   作业: "查找作业",
   要求: "提取作业要求",
@@ -24,33 +25,34 @@ const toolNames = {
   合并: "合并资料",
   摘要: "生成摘要",
 };
-const parents = {
+const parents: Record<string, string> = {
   要求: "作业",
   待办: "公告",
   下载: "资料",
   合并: "资料",
   摘要: "资料",
 };
-const choices = {
+const choices: Record<string, string[]> = {
   作业: ["未交", "未来三天未交", "本周未交", "下周未交", "已提交", "全部"],
   公告: ["最新", "最新会议", "最新考试", "全部"],
   评分: ["最新", "全部"],
   资料: ["课件", "讲义", "试题", "实验资料", "阅读材料", "作业附件"],
 };
 export function Skills() {
-  const [board, set] = useState(),
+  const [board, set] = useState<Outputs["dashboard"]>(),
     [version, refresh] = useState(0),
     kind = useDialog((s) => s.kind);
   useEffect(() => {
     const c = new AbortController();
-    let timer;
+    let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
         const r = await api("dashboard", {}, c.signal);
         set(r);
         if (r.jobs.some((j) => ["等待", "运行中"].includes(j.status)))
           timer = setTimeout(load, 1200);
-      } catch (e) {
+      } catch (cause) {
+        const e = cause instanceof Error ? cause : Error(String(cause));
         if (!c.signal.aborted) tell(e.message);
       }
     }
@@ -60,7 +62,7 @@ export function Skills() {
       clearTimeout(timer);
     };
   }, [version, kind]);
-  async function run(path, body) {
+  async function run<A extends "job" | "run">(path: A, body: Inputs[A]) {
     await api(path, body);
     refresh((v) => v + 1);
   }
@@ -96,7 +98,9 @@ export function Skills() {
                       minutes: 0,
                     },
                   });
-                } catch (e) {
+                } catch (cause) {
+                  const e =
+                    cause instanceof Error ? cause : Error(String(cause));
                   tell(e.message);
                 }
               })();
@@ -110,7 +114,7 @@ export function Skills() {
       </div>
       <div className="skillCards">
         {Object.entries(board.skills).map(([name, v]) => {
-          function edit(copy) {
+          function edit(copy = false) {
             modal("skill", {
               value: { ...v, name: copy ? name + " 副本" : name },
               existing: !copy,
@@ -212,8 +216,10 @@ export function Skills() {
                 另存为技能
               </Button>
             )}
-            {j.status === "待确认" && (
-              <Button onClick={() => study.review(j.token)}>核对并确认</Button>
+            {j.status === "待确认" && j.token && (
+              <Button onClick={() => j.token && study.review(j.token)}>
+                核对并确认
+              </Button>
             )}
             {j.status === "失败" && (
               <Button onClick={() => run("job", { id: j.id, op: "retry" })}>
@@ -240,7 +246,13 @@ function parse(plan = "") {
       return [tool, args.join(" ")];
     });
 }
-export function SkillEditor({ value, existing = false }) {
+export function SkillEditor({
+  value,
+  existing = false,
+}: {
+  value?: Partial<Skill>;
+  existing?: boolean;
+}) {
   const [steps, set] = useState(parse(value?.plan)),
     [goal, type] = useState(""),
     [name, rename] = useState(value?.name || ""),
@@ -250,7 +262,7 @@ export function SkillEditor({ value, existing = false }) {
     [result, status] = useState(""),
     [job, track] = useState("");
   const tail = steps.at(-1)?.[0],
-    locked = ["待办", "下载", "合并", "摘要"].includes(tail),
+    locked = ["待办", "下载", "合并", "摘要"].includes(tail ?? ""),
     plan = steps.map((x) => x.join(" ").trim()).join("\n");
   const [choice, chooseTool] = useState("");
   const available = Object.keys(toolNames).filter(
@@ -259,7 +271,7 @@ export function SkillEditor({ value, existing = false }) {
   const tool = available.includes(choice) ? choice : available[0];
   useEffect(() => {
     if (!job) return;
-    let timer;
+    let timer: ReturnType<typeof setTimeout>;
     const c = new AbortController();
     async function poll() {
       try {
@@ -274,7 +286,8 @@ export function SkillEditor({ value, existing = false }) {
         );
         if (["等待", "运行中"].includes(j.status))
           timer = setTimeout(poll, 1000);
-      } catch (e) {
+      } catch (cause) {
+        const e = cause instanceof Error ? cause : Error(String(cause));
         if (!c.signal.aborted) status(e.message);
       }
     }
@@ -301,7 +314,7 @@ export function SkillEditor({ value, existing = false }) {
       wait(false);
     }
   }
-  async function save(mode) {
+  async function save(mode = "") {
     if (
       mode === "delete" &&
       !(await confirmAction("删除这个技能？已创建的任务会保留。"))

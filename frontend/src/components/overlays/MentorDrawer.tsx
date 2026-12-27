@@ -13,19 +13,24 @@ const change = useMentorStore.setState;
 export default function MentorDrawer() {
   const switching = useChatStore((s) => s.modelSwitching);
   const data = useAppStore((s) => s.snapshot),
-    open=useAppStore(s=>s.drawer==="mentor"), { ids, draft, selection } = useMentorStore();
+    open = useAppStore((s) => s.drawer === "mentor"),
+    { ids, draft, selection } = useMentorStore();
   const [plan, schedule] = useState(false),
     [busy, wait] = useState(false);
   const [result, answer] = useState<{
     answer: string;
-    refs: { id?:string; name: string; location: string; text: string }[];
+    refs: { id?: string; name: string; location: string; text: string }[];
   }>();
   const controller = useRef<AbortController>();
-  useEffect(()=>{
-    if (!open) { controller.current?.abort();answer(undefined);schedule(false); }
-  },[open]);
+  useEffect(() => {
+    if (!open) {
+      controller.current?.abort();
+      answer(undefined);
+      schedule(false);
+    }
+  }, [open]);
   function close() {
-    useAppStore.setState({drawer:undefined});
+    useAppStore.setState({ drawer: undefined });
   }
   if (!data) return null;
   async function send() {
@@ -47,11 +52,7 @@ export default function MentorDrawer() {
     wait(true);
     answer(undefined);
     try {
-      const r = await api(
-        "tutor",
-        { q, ids, selection },
-        active.signal,
-      );
+      const r = await api("tutor", { q, ids, selection }, active.signal);
       answer(r);
       study.history({ q, ids, answer: r.answer });
     } catch (e) {
@@ -88,7 +89,7 @@ export default function MentorDrawer() {
           value={ids}
           onChange={(ids) => {
             change({ ids });
-                  }}
+          }}
           options={Object.values(data.items).map((x) => ({
             value: x.id,
             label: x.name + " · " + x.course,
@@ -111,7 +112,7 @@ export default function MentorDrawer() {
             change({
               selection: (await f.slice(0, 20000).text()).slice(0, 4500),
             });
-                  }}
+          }}
         >
           <Button
             onClick={() => document.getElementById("mentor-file")?.click()}
@@ -132,7 +133,7 @@ export default function MentorDrawer() {
                 change({
                   selection: (await f.slice(0, 20000).text()).slice(0, 4500),
                 });
-                          }
+              }
             }}
           />
         </div>
@@ -186,7 +187,17 @@ export default function MentorDrawer() {
                   {r.name} · {r.location}
                 </summary>
                 {r.text}
-                {r.id&&r.location!=="选中文字或字幕"&&<Button type="link" onClick={()=>{close();excerpt(r.id,r.location,r.text)}}>定位原文</Button>}
+                {r.id && r.location !== "选中文字或字幕" && (
+                  <Button
+                    type="link"
+                    onClick={() => {
+                      close();
+                      if (r.id) void excerpt(r.id, r.location ?? "", r.text);
+                    }}
+                  >
+                    定位原文
+                  </Button>
+                )}
               </details>
             ))}
           </>

@@ -1,38 +1,55 @@
+import type { Grade, Rules } from "./gradeMath";
+type Group = {
+  id?: number | string;
+  name: string;
+  weight?: number | null;
+  rules?: Rules;
+};
+type GradeEntry = Grade & { id: string; group?: number | string };
+type PlanRow = { name: string; credit: number | null; gpa: number | null };
 import { useState } from "react";
 import { Button, InputNumber, Input, Alert, Checkbox } from "antd";
 import { forecast, groupScore } from "./gradeMath";
 import { read, write } from "./workspace";
-export default function GradeRules({ official, grades, course }) {
-  const [edited, edit] = useState({});
-  const [plan, set] = useState(() =>
+export default function GradeRules({
+  official,
+  grades,
+  course,
+}: {
+  official?: { weighted: boolean; groups: Group[] };
+  grades: GradeEntry[];
+  course: string;
+}) {
+  const [edited, edit] = useState<Record<string, Partial<GradeEntry>>>({});
+  const [plan, set] = useState<PlanRow[]>(() =>
     read("gpa.plan", [{ name: course, credit: null, gpa: null }]),
   );
   const [goal, target] = useState(() => read("gpa.goal", 3.5));
-  function save(next) {
+  function save(next: PlanRow[]) {
     write("gpa.plan", next);
     set(next);
   }
-  function change(i, k, v) {
+  function change<K extends keyof PlanRow>(i: number, k: K, v: PlanRow[K]) {
     save(plan.map((r, j) => (i === j ? { ...r, [k]: v } : r)));
   }
   const groups = (
     official?.groups?.length ? official.groups : [{ name: "全部成绩" }]
-  ).map((g) => {
+  ).map((g: Group) => {
     const rows = grades
       .filter((x) => !g.id || String(x.group) === String(g.id))
       .map((x) => ({ ...x, ...edited[x.id] }));
     return { ...g, rows, ...groupScore(rows, g.rules) };
   });
-  const sum = (k) => groups.reduce((n, g) => n + g[k], 0);
+  const sum = (k: "score" | "possible") => groups.reduce((n, g) => n + g[k], 0);
   const used = groups.filter((g) => g.percent != null);
   const weights = used.reduce((n, g) => n + (g.weight || 0), 0);
   const pct = official?.weighted
-    ? used.reduce((n, g) => n + g.percent * g.weight, 0) / weights
+    ? used.reduce((n, g) => n + (g.percent ?? 0) * (g.weight ?? 0), 0) / weights
     : (100 * sum("score")) / sum("possible");
   const { credits, points, average } = forecast(plan);
   const left = plan
-    .filter((r) => r.credit > 0 && r.gpa == null)
-    .reduce((n, r) => n + r.credit, 0);
+    .filter((r) => (r.credit ?? 0) > 0 && r.gpa == null)
+    .reduce((n, r) => n + (r.credit ?? 0), 0);
   const need = left
     ? Math.max(0, (goal * (credits + left) - points) / left)
     : null;

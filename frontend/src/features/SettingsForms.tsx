@@ -1,3 +1,4 @@
+import type { Outputs } from "../api/endpoints";
 import CodexModel from "./CodexModel";
 import { confirmAction } from "./confirmAction";
 import { useState, useEffect, useRef } from "react";
@@ -16,11 +17,14 @@ import {
 } from "./workspace";
 
 import { connectionsQuery } from "../api/queries";
-export function ServiceForm({ section }) {
-  const [result, set] = useState(),
+export function ServiceForm({ section }: { section: string }) {
+  const [result, set] = useState<React.ReactNode>(null),
     [version, reload] = useState(0);
   const [error, fail] = useState("");
-  const paths = {
+  const paths: Record<
+    string,
+    "connections" | "storage" | "dashboard" | "agentConfig"
+  > = {
     canvas: "connections",
     ai: "connections",
     storage: "storage",
@@ -32,20 +36,47 @@ export function ServiceForm({ section }) {
     const req = new AbortController();
     fail("");
     set(null);
-    const timer = setTimeout(() => {
-      const result = path === "connections" ? connectionsQuery.read() : api(path, {}, req.signal);
-      result.then(value => { if (!req.signal.aborted) set(value); })
-        .catch(e => { if (!req.signal.aborted) fail(e.message); });
-    }, path === "connections" ? 90 : 0);
-    return () => { clearTimeout(timer); req.abort(); };
-  }, [path, version]);
-  const Form = {
-    canvas: Connection,
-    ai: Connection,
-    storage: Storage,
-    sync: Sync,
-    codex: Codex,
-  }[section];
+    const timer = setTimeout(
+      () => {
+        const refresh = () => reload(version + 1);
+        const result =
+          path === "connections"
+            ? connectionsQuery
+                .read()
+                .then((config) => (
+                  <Connection
+                    key={section}
+                    section={section}
+                    config={config}
+                    refresh={refresh}
+                  />
+                ))
+            : path === "storage"
+              ? api(path, {}, req.signal).then((config) => (
+                  <Storage config={config} />
+                ))
+              : path === "dashboard"
+                ? api(path, {}, req.signal).then((config) => (
+                    <Sync config={config} refresh={refresh} />
+                  ))
+                : api("agentConfig", {}, req.signal).then((config) => (
+                    <Codex config={config} />
+                  ));
+        result
+          .then((value) => {
+            if (!req.signal.aborted) set(value);
+          })
+          .catch((e) => {
+            if (!req.signal.aborted) fail(e.message);
+          });
+      },
+      path === "connections" ? 90 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      req.abort();
+    };
+  }, [path, section, version]);
   return (
     <div
       className="serviceForm"
@@ -59,25 +90,28 @@ export function ServiceForm({ section }) {
           action={<Button onClick={() => reload(version + 1)}>重试</Button>}
         />
       ) : result ? (
-        <Form
-          key={section}
-          config={result}
-          section={section}
-          refresh={() => reload(version + 1)}
-        />
+        result
       ) : (
         <Spin />
       )}
     </div>
   );
 }
-function Connection({ config: c, section, refresh }) {
+function Connection({
+  config: c,
+  section,
+  refresh,
+}: {
+  config: Outputs["connections"];
+  section: string;
+  refresh: () => void;
+}) {
   const canvas = section === "canvas";
   const [provider, setProvider] = useState(c.AI_PROVIDER || "api"),
     [clear, erase] = useState(false),
     [busy, wait] = useState(false),
     [message, status] = useState("");
-  const ref = useRef();
+  const ref = useRef<HTMLFormElement>(null);
   const [account, selectAccount] = useState(c.activeCanvasAccount || "");
   const [profileId, selectProfile] = useState(c.activeModelProfile || "");
   const profiles = c.modelProfiles || [];
@@ -85,26 +119,36 @@ function Connection({ config: c, section, refresh }) {
   const modelFieldsKey = `${profileId}:${provider}`;
   const savedAccounts = c.canvasAccounts || [];
   const usesKey = canvas || provider === "api";
-  async function manage(op) {
+  async function manage(op: string) {
     const selected = savedAccounts.find((row) => row.id === account);
-    if (op === "delete" && (!selected || !(await confirmAction(
-      `删除本机保存的账号「${selected.name}」？${account === c.activeCanvasAccount ? "删除当前账号后将返回演示课程。" : ""}`,
-    )))) return;
+    if (
+      op === "delete" &&
+      (!selected ||
+        !(await confirmAction(
+          `删除本机保存的账号「${selected.name}」？${account === c.activeCanvasAccount ? "删除当前账号后将返回演示课程。" : ""}`,
+        )))
+    )
+      return;
     wait(true);
     status(op === "switch" ? "正在验证账号…" : "正在更新账号…");
     try {
       await api("connections", { section, op, id: account });
-      if (op !== "delete" || account === c.activeCanvasAccount) location.reload();
-      else { tell("已删除保存的账号"); refresh(); }
-    } catch (e) {
+      if (op !== "delete" || account === c.activeCanvasAccount)
+        location.reload();
+      else {
+        tell("已删除保存的账号");
+        refresh();
+      }
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       status(e.message);
     } finally {
       wait(false);
     }
   }
-  async function send(test) {
+  async function send(test = false) {
     const form = ref.current;
-    if (!form.reportValidity()) return;
+    if (!form?.reportValidity()) return;
     const body = Object.fromEntries(new FormData(form));
     if (canvas) Object.assign(body, { MODE: "live", op: "add" });
     else Object.assign(body, { op: "profile", id: profileId });
@@ -121,21 +165,28 @@ function Connection({ config: c, section, refresh }) {
         closeBox();
         refresh();
       }
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       status(e.message);
     } finally {
       wait(false);
     }
   }
   async function deleteProfile() {
-    if (!profile || !(await confirmAction(`删除模型配置「${profile.name}」？`))) return;
+    if (!profile || !(await confirmAction(`删除模型配置「${profile.name}」？`)))
+      return;
     wait(true);
     try {
-      const r = await api("connections", { section: "ai", op: "delete", id: profile.id });
+      const r = await api("connections", {
+        section: "ai",
+        op: "delete",
+        id: profile.id,
+      });
       setModel(r.model);
       window.dispatchEvent(new Event("model-profiles-changed"));
       refresh();
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       status(e.message);
     } finally {
       wait(false);
@@ -163,7 +214,9 @@ function Connection({ config: c, section, refresh }) {
                 aria-label="已保存账号"
                 value={account || undefined}
                 onChange={selectAccount}
-                placeholder={savedAccounts.length ? "请选择账号" : "暂无已保存账号"}
+                placeholder={
+                  savedAccounts.length ? "请选择账号" : "暂无已保存账号"
+                }
                 options={savedAccounts.map(({ id, name }) => ({
                   value: id,
                   label: name,
@@ -171,9 +224,25 @@ function Connection({ config: c, section, refresh }) {
               />
             </label>
             <div className="flow">
-              <Button disabled={!account || busy || account === c.activeCanvasAccount} onClick={() => manage("switch")}>切换到此账号</Button>
-              <Button danger disabled={!account || busy} onClick={() => manage("delete")}>删除账号</Button>
-              <Button disabled={busy || c.MODE === "demo"} onClick={() => manage("demo")}>使用演示课程</Button>
+              <Button
+                disabled={!account || busy || account === c.activeCanvasAccount}
+                onClick={() => manage("switch")}
+              >
+                切换到此账号
+              </Button>
+              <Button
+                danger
+                disabled={!account || busy}
+                onClick={() => manage("delete")}
+              >
+                删除账号
+              </Button>
+              <Button
+                disabled={busy || c.MODE === "demo"}
+                onClick={() => manage("demo")}
+              >
+                使用演示课程
+              </Button>
             </div>
             <Divider />
             <h3>添加账号或更新令牌</h3>
@@ -189,19 +258,32 @@ function Connection({ config: c, section, refresh }) {
           </>
         ) : (
           <>
-            <p>选择接入方式，或编辑已保存的模型。切换接入方式会新建配置，原配置保留。</p>
+            <p>
+              选择接入方式，或编辑已保存的模型。切换接入方式会新建配置，原配置保留。
+            </p>
             <label>
               编辑配置
               <Select
-                aria-label="编辑模型配置" disabled={busy}
+                aria-label="编辑模型配置"
+                disabled={busy}
                 value={profileId}
                 onChange={(id) => {
                   selectProfile(id);
-                  setProvider(profiles.find((row) => row.id === id)?.AI_PROVIDER || c.AI_PROVIDER || "api");
+                  setProvider(
+                    profiles.find((row) => row.id === id)?.AI_PROVIDER ||
+                      c.AI_PROVIDER ||
+                      "api",
+                  );
                   erase(false);
                   status("");
                 }}
-                options={[{ value: "", label: "新增配置" }, ...profiles.map((row) => ({ value: row.id, label: row.name }))]}
+                options={[
+                  { value: "", label: "新增配置" },
+                  ...profiles.map((row) => ({
+                    value: row.id,
+                    label: row.name,
+                  })),
+                ]}
               />
             </label>
             <label>
@@ -212,8 +294,11 @@ function Connection({ config: c, section, refresh }) {
                 value={provider}
                 disabled={busy}
                 onChange={(value) => {
-                  if(profile && value!==profile.AI_PROVIDER) selectProfile("");
-                  setProvider(value); erase(false); status("");
+                  if (profile && value !== profile.AI_PROVIDER)
+                    selectProfile("");
+                  setProvider(value);
+                  erase(false);
+                  status("");
                 }}
                 options={[
                   { value: "api", label: "OpenAI兼容API" },
@@ -224,50 +309,90 @@ function Connection({ config: c, section, refresh }) {
             </label>
             <label>
               配置名称
-              <Input key={profileId} name="name" maxLength={120} defaultValue={profile?.name || ""} placeholder="可选，留空使用模型名" />
+              <Input
+                key={profileId}
+                name="name"
+                maxLength={120}
+                defaultValue={profile?.name || ""}
+                placeholder="可选，留空使用模型名"
+              />
             </label>
-            {provider !== "codex" && <label>
-              模型服务地址 · Base URL
-              <Input
-                key={modelFieldsKey}
-                type="url"
-                required
-                name={provider === "ollama" ? "OLLAMA_URL" : "API_BASE_URL"}
-                defaultValue={provider === "ollama" ? profile?.OLLAMA_URL || c.OLLAMA_URL : profile?.API_BASE_URL || c.API_BASE_URL}
+            {provider !== "codex" && (
+              <label>
+                模型服务地址 · Base URL
+                <Input
+                  key={modelFieldsKey}
+                  type="url"
+                  required
+                  name={provider === "ollama" ? "OLLAMA_URL" : "API_BASE_URL"}
+                  defaultValue={
+                    provider === "ollama"
+                      ? profile?.OLLAMA_URL || c.OLLAMA_URL
+                      : profile?.API_BASE_URL || c.API_BASE_URL
+                  }
+                />
+              </label>
+            )}
+            {provider === "codex" ? (
+              <CodexModel
+                key={profileId}
+                profile={profile}
+                busy={busy}
+                clear={status}
               />
-            </label>}
-            {provider==="codex" ? <CodexModel key={profileId} profile={profile} busy={busy} clear={status}/> : <label>
-              模型名
-              <Input
-                key={modelFieldsKey}
-                required
-                name="MODEL"
-                placeholder={provider === "ollama" ? "输入已下载的模型及标签" : "输入服务支持的模型名"}
-                defaultValue={provider === (profile?.AI_PROVIDER || c.AI_PROVIDER || "api") ? profile?.MODEL || c.MODEL : ""}
-              />
-            </label>}
+            ) : (
+              <label>
+                模型名
+                <Input
+                  key={modelFieldsKey}
+                  required
+                  name="MODEL"
+                  placeholder={
+                    provider === "ollama"
+                      ? "输入已下载的模型及标签"
+                      : "输入服务支持的模型名"
+                  }
+                  defaultValue={
+                    provider ===
+                    (profile?.AI_PROVIDER || c.AI_PROVIDER || "api")
+                      ? profile?.MODEL || c.MODEL
+                      : ""
+                  }
+                />
+              </label>
+            )}
           </>
         )}
-        {usesKey && <label>
-          {canvas ? "Canvas 令牌" : `API Key · ${profile?.hasKey ? "已保存" : "未配置"}`}
-          <Input.Password
-            key={modelFieldsKey}
-            name={canvas ? "CANVAS_TOKEN" : "API_KEY"}
-            autoComplete="new-password"
-            disabled={clear}
-            required={canvas}
-            placeholder={!canvas && profile?.hasKey ? "留空保留此配置的密钥" : "粘贴到这里"}
-          />
-        </label>}
-        {usesKey && (c.vaultAvailable || (canvas ? c.protectedCanvas : profile?.protected)) && (
-          <Checkbox
-            key={modelFieldsKey}
-            name="protected"
-            defaultChecked={canvas ? c.protectedCanvas : profile?.protected}
-          >
-            使用系统凭据库保存{canvas ? "令牌" : "密钥"}
-          </Checkbox>
+        {usesKey && (
+          <label>
+            {canvas
+              ? "Canvas 令牌"
+              : `API Key · ${profile?.hasKey ? "已保存" : "未配置"}`}
+            <Input.Password
+              key={modelFieldsKey}
+              name={canvas ? "CANVAS_TOKEN" : "API_KEY"}
+              autoComplete="new-password"
+              disabled={clear}
+              required={canvas}
+              placeholder={
+                !canvas && profile?.hasKey
+                  ? "留空保留此配置的密钥"
+                  : "粘贴到这里"
+              }
+            />
+          </label>
         )}
+        {usesKey &&
+          (c.vaultAvailable ||
+            (canvas ? c.protectedCanvas : profile?.protected)) && (
+            <Checkbox
+              key={modelFieldsKey}
+              name="protected"
+              defaultChecked={canvas ? c.protectedCanvas : profile?.protected}
+            >
+              使用系统凭据库保存{canvas ? "令牌" : "密钥"}
+            </Checkbox>
+          )}
         {!canvas && usesKey && profile?.hasKey && (
           <Checkbox
             name="clear"
@@ -289,11 +414,11 @@ function Connection({ config: c, section, refresh }) {
             </a>
             ，在“已批准的集成”中新建访问令牌，复制后粘贴到上方。
           </details>
-        ) : provider==="codex" ? null : (
+        ) : provider === "codex" ? null : (
           <p>
             {provider === "ollama"
-                ? "请先启动本机Ollama并下载所填模型，无需API Key。"
-                : "可接入交大、OpenAI、DeepSeek等兼容服务。未配置API Key时使用本地规则。"}
+              ? "请先启动本机Ollama并下载所填模型，无需API Key。"
+              : "可接入交大、OpenAI、DeepSeek等兼容服务。未配置API Key时使用本地规则。"}
             测试连接只发送一条简短消息。
           </p>
         )}
@@ -301,7 +426,11 @@ function Connection({ config: c, section, refresh }) {
           {message}
         </div>
         <div className="flow">
-          {!canvas && profile && <Button danger disabled={busy} onClick={deleteProfile}>删除配置</Button>}
+          {!canvas && profile && (
+            <Button danger disabled={busy} onClick={deleteProfile}>
+              删除配置
+            </Button>
+          )}
           <Button id="probe" disabled={busy} onClick={() => send(true)}>
             测试连接
           </Button>
@@ -313,7 +442,7 @@ function Connection({ config: c, section, refresh }) {
     </form>
   );
 }
-function Storage({ config: s }) {
+function Storage({ config: s }: { config: Outputs["storage"] }) {
   return (
     <form
       id="storeForm"
@@ -325,7 +454,7 @@ function Storage({ config: s }) {
       }}
     >
       <h2>下载与存储</h2>
-      {["local", "cloud"].map((key, i) => (
+      {(["local", "cloud"] as const).map((key, i) => (
         <section key={key}>
           <label>
             {i ? "交大云盘客户端同步目录" : "本地下载目录"}
@@ -367,13 +496,19 @@ function Storage({ config: s }) {
     </form>
   );
 }
-function Sync({ config: b, refresh }) {
+function Sync({
+  config: b,
+  refresh,
+}: {
+  config: Outputs["dashboard"];
+  refresh: () => void;
+}) {
   const d = b.desktop,
     p = reminders();
   const [hours, changeHours] = useState(p.threshold),
     [minutes, cadence] = useState(d.enabled ? d.minutes : p.minutes);
-  const [quiet,quietHours]=useState(d.quiet||null);
-  const [busy,wait]=useState(false);
+  const [quiet, quietHours] = useState(d.quiet || null);
+  const [busy, wait] = useState(false);
   const [resident, keep] = useState(d.enabled),
     [login, auto] = useState(d.login),
     [notify, enable] = useState(!desktopMode && p.notify && !d.enabled);
@@ -393,7 +528,17 @@ function Sync({ config: b, refresh }) {
       </label>
       <label>
         自动同步
-        <Select popupMatchSelectWidth={false} id="cadence" aria-label="自动同步" value={minutes} onChange={cadence} options={[0,5,15,30,60].map(value=>({value,label:value ? "每 "+value+" 分钟":"关闭"}))} />
+        <Select
+          popupMatchSelectWidth={false}
+          id="cadence"
+          aria-label="自动同步"
+          value={minutes}
+          onChange={cadence}
+          options={[0, 5, 15, 30, 60].map((value) => ({
+            value,
+            label: value ? "每 " + value + " 分钟" : "关闭",
+          }))}
+        />
       </label>
       {desktopMode ? (
         <input type="checkbox" hidden id="desktop" />
@@ -440,16 +585,70 @@ function Sync({ config: b, refresh }) {
       >
         登录系统时自动启动
       </Checkbox>
-      {resident&&<div className="flow">
-      <Checkbox checked={!!quiet} onChange={e=>quietHours(e.target.checked?[23,7]:null)}>免打扰</Checkbox>
-      {quiet&&quiet.map((v,i)=><Select key={i} aria-label={i?"结束时间":"开始时间"} value={v} options={Array.from({length:24},(_,value)=>({value,label:value+":00"}))} onChange={v=>quietHours(quiet.map((x,j)=>i===j?v:x))}/>)}
-      </div>}
+      {resident && (
+        <div className="flow">
+          <Checkbox
+            checked={!!quiet}
+            onChange={(e) => quietHours(e.target.checked ? [23, 7] : null)}
+          >
+            免打扰
+          </Checkbox>
+          {quiet &&
+            quiet.map((v, i) => (
+              <Select
+                key={i}
+                aria-label={i ? "结束时间" : "开始时间"}
+                value={v}
+                options={Array.from({ length: 24 }, (_, value) => ({
+                  value,
+                  label: value + ":00",
+                }))}
+                onChange={(v) =>
+                  quietHours(quiet.map((x, j) => (i === j ? v : x)))
+                }
+              />
+            ))}
+        </div>
+      )}
       <div className="flow">
-       <Button loading={busy} onClick={async()=>{wait(true);try{await api("testNotice",{});tell("已发送，请查看系统通知")}catch(e){tell(e.message)}finally{wait(false);refresh()}}}>发送测试通知</Button>
-       {b.nextReminder&&<small>下次待办提醒：{new Date(b.nextReminder).toLocaleString()}</small>}
-       {d.enabled&&b.nextSync&&Date.parse(b.nextSync)>Date.now()&&<small>下次同步：{new Date(b.nextSync).toLocaleString("zh-CN")}</small>}
+        <Button
+          loading={busy}
+          onClick={async () => {
+            wait(true);
+            try {
+              await api("testNotice", {});
+              tell("已发送，请查看系统通知");
+            } catch (e) {
+              tell(e instanceof Error ? e.message : "发送通知失败");
+            } finally {
+              wait(false);
+              refresh();
+            }
+          }}
+        >
+          发送测试通知
+        </Button>
+        {b.nextReminder && (
+          <small>
+            下次待办提醒：{new Date(b.nextReminder).toLocaleString()}
+          </small>
+        )}
+        {d.enabled && b.nextSync && Date.parse(b.nextSync) > Date.now() && (
+          <small>
+            下次同步：{new Date(b.nextSync).toLocaleString("zh-CN")}
+          </small>
+        )}
       </div>
-      <details><summary>通知记录 · {b.notices?.length||0}</summary>{b.notices?.map((x,i)=><p key={i}>{new Date(x.at).toLocaleString()} · {x.status}<br/>{x.message}</p>)}</details>
+      <details>
+        <summary>通知记录 · {b.notices?.length || 0}</summary>
+        {b.notices?.map((x, i) => (
+          <p key={i}>
+            {new Date(x.at).toLocaleString()} · {x.status}
+            <br />
+            {x.message}
+          </p>
+        ))}
+      </details>
       <p>
         {b.error}
         {Date.parse(b.snooze) > Date.now() &&
@@ -466,7 +665,8 @@ function Sync({ config: b, refresh }) {
                 minutes,
                 resident,
                 login,
-                enabled: notify, quiet,
+                enabled: notify,
+                quiet,
               })
             )
               refresh();
@@ -503,11 +703,11 @@ function Sync({ config: b, refresh }) {
     </>
   );
 }
-function Codex({ config }) {
-  const [info, set] = useState({}),
+function Codex({ config }: { config: Outputs["agentConfig"] }) {
+  const [info, set] = useState<Outputs["codex"]>({}),
     [busy, wait] = useState(""),
     [msg, status] = useState("");
-  async function run(op) {
+  async function run(op: string) {
     const edit = ["add", "remove"].includes(op);
     if (
       edit &&
@@ -528,10 +728,13 @@ function Codex({ config }) {
       });
       if (op === "test")
         status(
-          "连接正常，已发现 " + r.tools.length + " 项工具并读取技能列表。",
+          "连接正常，已发现 " +
+            (r.tools?.length ?? 0) +
+            " 项工具并读取技能列表。",
         );
       else set(r);
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       status(e.message);
     } finally {
       wait("");
@@ -546,7 +749,8 @@ function Codex({ config }) {
     <>
       <h2>允许外部 AI 访问知课（MCP）</h2>
       <p>
-        此处管理外部助手对知课工具的访问。只想用 Codex 回答问题？请到「AI 模型」选择 Codex CLI，无需注册 MCP。
+        此处管理外部助手对知课工具的访问。只想用 Codex 回答问题？请到「AI
+        模型」选择 Codex CLI，无需注册 MCP。
       </p>
       <p id="cliStatus">
         {busy

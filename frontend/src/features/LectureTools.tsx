@@ -40,7 +40,17 @@ export default function LectureTools({
         op: "transcript",
         id: lesson.id,
       });
-      set(r.rows as Cue[]);
+      set(
+        r.rows.map((row) => {
+          if (
+            !Array.isArray(row) ||
+            typeof row[0] !== "number" ||
+            typeof row[1] !== "string"
+          )
+            throw Error("字幕格式错误");
+          return [row[0], row[1]];
+        }),
+      );
     } catch (e) {
       fail(e instanceof Error ? e.message : "读取字幕失败");
     } finally {

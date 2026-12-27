@@ -1,8 +1,9 @@
+import type { Outputs } from "../api/endpoints";
 import { useEffect, useState } from "react";
 import { Alert, Button, Select, Tag, Spin } from "antd";
 import { api } from "../api/endpoints";
 
-const effortLabels = {
+const effortLabels: Record<string, string> = {
   none: "关闭",
   minimal: "最少",
   low: "低",
@@ -14,8 +15,16 @@ const effortLabels = {
   persistent: "持续",
 };
 
-export default function CodexModel({ profile, busy, clear }) {
-  const [info, setInfo] = useState(null);
+export default function CodexModel({
+  profile,
+  busy,
+  clear,
+}: {
+  profile?: { MODEL?: string; CODEX_EFFORT?: string };
+  busy: boolean;
+  clear: (value: string) => void;
+}) {
+  const [info, setInfo] = useState<Outputs["codex"] | null>(null);
   const [revision, reload] = useState(0);
   const [model, choose] = useState(profile?.MODEL || "default");
   const [effort, change] = useState(profile?.CODEX_EFFORT || "");
@@ -39,9 +48,9 @@ export default function CodexModel({ profile, busy, clear }) {
 
   useEffect(() => {
     if (!action) return;
-    let timer;
+    let timer: ReturnType<typeof setTimeout>;
     const c = new AbortController();
-    async function poll(first) {
+    async function poll(first: boolean) {
       try {
         if (action === "login") {
           if (first)
@@ -67,10 +76,11 @@ export default function CodexModel({ profile, busy, clear }) {
             return;
           }
           if (job.state === "error") throw Error(job.text);
-          report(job.text);
+          report(job.text ?? "");
         }
         if (!c.signal.aborted) timer = setTimeout(() => poll(false), 1800);
-      } catch (e) {
+      } catch (cause) {
+        const e = cause instanceof Error ? cause : Error(String(cause));
         if (!c.signal.aborted) {
           report(e.message);
           run("");

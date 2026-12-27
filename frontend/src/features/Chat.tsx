@@ -1,3 +1,6 @@
+import type { MessageRow } from "./workspace";
+import type { Outputs } from "../api/endpoints";
+import type { TextAreaRef } from "antd/es/input/TextArea";
 import { Due, date } from "../pages/shared";
 import { resourceLabel } from "./resourceLabel";
 import { useEffect, useRef, useState, lazy, Suspense } from "react";
@@ -21,7 +24,7 @@ import {
   select,
 } from "./workspace";
 const Markdown = lazy(() => import("../components/common/RichContent"));
-function Answer({ text, refs }) {
+function Answer({ text, refs }: { text: string; refs?: MessageRow["refs"] }) {
   return (
     <Suspense fallback={text}>
       <Markdown
@@ -34,9 +37,9 @@ function Answer({ text, refs }) {
     </Suspense>
   );
 }
-function Requirement({ id }) {
+function Requirement({ id }: { id: string }) {
   const a = items[id];
-  if (!a) return null;
+  if (!a || a.kind !== "a") return null;
   return (
     <>
       <strong>{a.name}</strong>
@@ -66,7 +69,7 @@ function Requirement({ id }) {
     </>
   );
 }
-function Message({ row: r }) {
+function Message({ row: r }: { row: MessageRow }) {
   return (
     <div
       className={
@@ -151,9 +154,17 @@ function Message({ row: r }) {
     </div>
   );
 }
-function Draft({ id, result, busy }) {
+function Draft({
+  id,
+  result,
+  busy,
+}: {
+  id: string;
+  result?: Outputs["check"] | null;
+  busy: boolean;
+}) {
   const a = items[id];
-  if (!a) return null;
+  if (!a || a.kind !== "a") return null;
   return (
     <div className="review-card">
       <small>
@@ -177,7 +188,7 @@ function Draft({ id, result, busy }) {
         type="file"
         disabled={busy}
         onChange={(e) => {
-          checkHere(e.target.files[0]);
+          checkHere(e.target.files?.[0]);
           e.target.value = "";
         }}
       />
@@ -221,12 +232,15 @@ export function Chat() {
       retryChat,
       expansion,
     } = useMessages(),
-    log = useRef(),
-    input = useRef();
+    log = useRef<HTMLDivElement>(null),
+    input = useRef<TextAreaRef>(null);
   useEffect(() => {
     const el = log.current;
+    if (!el) return;
     el.scrollTop = el.scrollHeight;
-    const question = Array.from(el.querySelectorAll(".mine")).at(-1);
+    const question = Array.from(el.querySelectorAll<HTMLElement>(".mine")).at(
+      -1,
+    );
     if (question) {
       const offset =
         question.getBoundingClientRect().top - el.getBoundingClientRect().top;
@@ -238,7 +252,7 @@ export function Chat() {
     if (!active) input.current?.focus({ preventScroll: true });
   }, [!!active]);
   const [extend, changeMode] = useState(() => read("extend", false));
-  const [refs, pick] = useState([]),
+  const [refs, pick] = useState<string[]>([]),
     [choosing, choose] = useState(false);
   useEffect(() => {
     if (!rows.length) pick([]);
@@ -289,7 +303,7 @@ export function Chat() {
         )}
         {!active && expansion && (
           <Button onClick={expandSearch}>
-            检索其余 {expansion.remaining.length} 份资料
+            检索其余 {expansion.remaining?.length} 份资料
           </Button>
         )}
       </div>

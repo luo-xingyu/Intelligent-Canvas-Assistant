@@ -1,3 +1,6 @@
+import type { SchoolRow } from "../api/endpoints";
+import type { Lesson } from "./Chapters";
+type History = Lesson & { angle: number; time: number; duration: number };
 import { SecondAngle } from "./Chapters";
 import LectureTools from "./LectureTools";
 import { useState, useEffect, useRef } from "react";
@@ -8,10 +11,10 @@ import { read, write, modal } from "./workspace";
 import { Reader, Media, Photo } from "../components/common/QuickLookModal";
 import FileTypeIcon from "../components/common/FileTypeIcon";
 
-function useOverlayEscape(open, close) {
+function useOverlayEscape(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
-    function escape(event) {
+    function escape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -21,13 +24,16 @@ function useOverlayEscape(open, close) {
     return () => window.removeEventListener("keydown", escape, true);
   }, [open, close]);
 }
-export const pan = (op, data = {}, signal) =>
-  api("school", { site: "pan", op, ...data }, signal);
+export const pan = (
+  op: string,
+  data: Record<string, unknown> = {},
+  signal?: AbortSignal,
+) => api("school", { site: "pan", op, ...data }, signal);
 const photo = /\.(png|jpe?g|webp|gif)$/i,
   movie = /\.(mp4|webm|mov|m4v|ogv)$/i;
-export function Thumb({ row }) {
-  const [url, set] = useState(),
-    ref = useRef(null);
+export function Thumb({ row }: { row: SchoolRow }) {
+  const [url, set] = useState<string | null>(null),
+    ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!photo.test(row.name) && !movie.test(row.name)) return;
     const c = new AbortController();
@@ -38,7 +44,7 @@ export function Thumb({ row }) {
         .then((r) => set(r.url))
         .catch(() => {});
     });
-    obs.observe(ref.current);
+    if (ref.current) obs.observe(ref.current);
     return () => {
       obs.disconnect();
       c.abort();
@@ -62,9 +68,19 @@ export function Thumb({ row }) {
   );
 }
 
-export function CloudPreview({ row, close, download, space }) {
+export function CloudPreview({
+  row,
+  close,
+  download,
+  space,
+}: {
+  row: SchoolRow;
+  close: () => void;
+  download: (files: SchoolRow[]) => void;
+  space: string;
+}) {
   useOverlayEscape(true, close);
-  const [url, set] = useState(),
+  const [url, set] = useState<string | null>(null),
     [error, fail] = useState("");
   const inline =
     photo.test(row.name) ||
@@ -85,7 +101,7 @@ export function CloudPreview({ row, close, download, space }) {
       open
       centered
       width="86vw"
-      zIndex={startAt == null ? 1100 : 1140}
+      zIndex={1100}
       title={row.name}
       onCancel={close}
       footer={<Button onClick={() => download([row])}>下载原件</Button>}
@@ -108,14 +124,22 @@ export function CloudPreview({ row, close, download, space }) {
     </Modal>
   );
 }
-export const timeText = (t) =>
+export const timeText = (t: number) =>
   [Math.floor(t / 3600), Math.floor((t % 3600) / 60), Math.floor(t % 60)]
     .map((x) => String(x).padStart(2, "0"))
     .join(":");
-export const historyList = () => read("lecture.history", []);
-export function PlayLesson({ lesson, onProgress, startAt }) {
+export const historyList = () => read<History[]>("lecture.history", []);
+export function PlayLesson({
+  lesson,
+  onProgress,
+  startAt,
+}: {
+  lesson: Lesson;
+  onProgress?: () => void;
+  startAt?: number;
+}) {
   const [open, show] = useState(false),
-    [urls, set] = useState([]),
+    [urls, set] = useState<string[]>([]),
     [error, fail] = useState(""),
     [angle, pick] = useState(0),
     [dual, pair] = useState(false);
@@ -125,9 +149,9 @@ export function PlayLesson({ lesson, onProgress, startAt }) {
   });
   const past = historyList().find((x) => x.id === lesson.id);
   const position = useRef(past?.time || 0);
-  const player = useRef(null);
+  const player = useRef<HTMLVideoElement>(null);
   const [second, tick] = useState(0);
-  function save(v) {
+  function save(v: HTMLVideoElement) {
     if (!Number.isFinite(v.duration) || (v.currentTime < 1 && !v.ended)) return;
     position.current = v.ended ? 0 : v.currentTime;
     const record = {
@@ -156,9 +180,10 @@ export function PlayLesson({ lesson, onProgress, startAt }) {
         op: "watch",
         id: lesson.id,
       });
-      pick(past?.angle < r.urls.length ? past.angle : 0);
+      pick(past && past.angle < r.urls.length ? past.angle : 0);
       set(r.urls);
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     }
   }

@@ -1,3 +1,12 @@
+import type { Outputs, SchoolRow } from "../api/endpoints";
+import type { Snapshot } from "../types/canvas";
+type SchoolProps = {
+  site: "pan" | "video";
+  upload?: string;
+  courseName?: string;
+  courseId?: string;
+  target?: { space: string; folder: string; id: string };
+};
 import { resourceLabel } from "./resourceLabel";
 import { confirmAction } from "./confirmAction";
 import { PlayLesson, historyList, timeText } from "./CampusPreview";
@@ -22,7 +31,7 @@ import {
   videoCourse,
   all,
 } from "./workspace";
-export function UploadChoice({ id }) {
+export function UploadChoice({ id }: { id: string }) {
   return (
     <>
       <h2>上传到交大云盘</h2>
@@ -54,8 +63,8 @@ export function UploadChoice({ id }) {
     </>
   );
 }
-function Recording({ cid, name }) {
-  const [tools, set] = useState(),
+function Recording({ cid, name }: { cid: string; name: string }) {
+  const [tools, set] = useState<Outputs["videoTools"]>(),
     [busy, wait] = useState(false);
   return (
     <div className="line row">
@@ -94,7 +103,13 @@ function Recording({ cid, name }) {
     </div>
   );
 }
-export function CampusContent({ video, data }) {
+export function CampusContent({
+  video,
+  data,
+}: {
+  video: boolean;
+  data: Snapshot;
+}) {
   const [history, reload] = useState(historyList);
   const dialog = useDialog((s) => s.kind);
   useEffect(() => {
@@ -227,33 +242,40 @@ export function CampusContent({ video, data }) {
     </div>
   );
 }
-export function School({ site, upload, courseName, courseId, target }) {
+export function School({
+  site,
+  upload,
+  courseName,
+  courseId,
+  target,
+}: SchoolProps) {
   const video = site === "video";
   const file =
-    items[upload] ||
-    (courseName &&
-      (Object.values(items).find(
-        (x) => x.kind === "f" && x.course === courseName,
-      ) || { cid: courseId, course: courseName }));
+    (upload ? items[upload] : undefined) ||
+    (courseName
+      ? Object.values(items).find(
+          (x) => x.kind === "f" && x.course === courseName,
+        ) || { cid: courseId, course: courseName }
+      : undefined);
   const courseKey = file?.course ? String(file.cid || file.course) : undefined;
   const initial = useRef(true);
   const [space, scope] = useState("");
   const [folder, change] = useState(""),
     [label, title] = useState(""),
-    [rows, set] = useState(),
+    [rows, set] = useState<SchoolRow[]>(),
     [note, msg] = useState(""),
     [login, retry] = useState(false),
     [repair, fix] = useState(false),
-    [ids, check] = useState([]),
+    [ids, check] = useState<string[]>([]),
     [types, pick] = useState(["字幕", "课件"]),
     [busy, wait] = useState(false),
     [op, start] = useState({ name: "status" });
-  const call = (op, extra = {}, signal) =>
+  const call = (op: string, extra = {}, signal?: AbortSignal) =>
     api("school", { site, op, folder, ...extra }, signal);
   useEffect(() => {
     const c = new AbortController();
-    let timer;
-    async function load(action) {
+    let timer: ReturnType<typeof setTimeout>;
+    async function load(action: string) {
       try {
         const r = await call(action, {}, c.signal);
         if (r.status === "正在打开登录窗口" || r.status === "正在登录") {
@@ -284,7 +306,8 @@ export function School({ site, upload, courseName, courseId, target }) {
             initial.current = false;
             const bound =
               target?.folder ??
-              (courseKey && read(key + ".bindings", {})[courseKey]);
+              (courseKey &&
+                read<Record<string, string>>(key + ".bindings", {})[courseKey]);
             if (bound) {
               go(bound);
               return;
@@ -304,7 +327,9 @@ export function School({ site, upload, courseName, courseId, target }) {
           );
         if (video && courseName && initial.current && !folder) {
           initial.current = false;
-          const matches = result.rows.filter(x => x.folder && x.name.trim() === courseName.trim());
+          const matches = result.rows.filter(
+            (x) => x.folder && x.name.trim() === courseName.trim(),
+          );
           if (matches.length === 1) {
             go(matches[0].id, matches[0].name);
             return;
@@ -312,14 +337,15 @@ export function School({ site, upload, courseName, courseId, target }) {
         }
         set(result.rows);
         msg("");
-      } catch (e) {
+      } catch (cause) {
+        const e = cause instanceof Error ? cause : Error(String(cause));
         if (!c.signal.aborted) {
           msg(e.message);
           retry(true);
         }
       }
     }
-    set(null);
+    set(undefined);
     check([]);
     retry(false);
     fix(false);
@@ -330,7 +356,7 @@ export function School({ site, upload, courseName, courseId, target }) {
       clearTimeout(timer);
     };
   }, [site, folder, op]);
-  function go(path, name = "") {
+  function go(path: string, name = "") {
     change(path);
     title(name);
     start({ name: "status" });
@@ -362,7 +388,8 @@ export function School({ site, upload, courseName, courseId, target }) {
         modal("school", { site });
         start({ name: "status" });
       }
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       tell(e.message);
     } finally {
       wait(false);
@@ -383,7 +410,8 @@ export function School({ site, upload, courseName, courseId, target }) {
           try {
             await call("logout");
             go("");
-          } catch (e) {
+          } catch (cause) {
+            const e = cause instanceof Error ? cause : Error(String(cause));
             tell(e.message);
           }
         }}

@@ -20,7 +20,9 @@ export function useSourceSearch(
     const q = query.toLowerCase();
     const timer = setTimeout(async () => {
       const hits: Hit[] = [];
-      for (const lesson of read<{id:string;name:string}[]>("lecture.history")) {
+      for (const lesson of read<{ id: string; name: string }[]>(
+        "lecture.history",
+      )) {
         for (const field of ["notes", "subs", "chapters"]) {
           const entries: [number, string][] = read(
             "lecture." + lesson.id + "." + field,
@@ -102,7 +104,9 @@ export function useSourceSearch(
         );
         if (!status.space) throw Error("请先连接交大云盘");
         const space = "pan." + status.space;
-        const folders = new Set(Object.values(read(space + ".bindings")));
+        const folders = new Set(
+          Object.values(read<Record<string, string>>(space + ".bindings", {})),
+        );
         let failed = 0;
         for (const folder of folders) {
           if (c.signal.aborted) return;

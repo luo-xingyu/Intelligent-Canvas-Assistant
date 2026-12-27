@@ -1,6 +1,8 @@
 // Lazy import: the speech model is fetched only after the student's confirmation.
-let pipeline;
-export async function recognize(file, report) {
+let pipeline:
+  | import("@huggingface/transformers").AutomaticSpeechRecognitionPipeline
+  | undefined;
+export async function recognize(file: File, report: (message: string) => void) {
   const context = new AudioContext({ sampleRate: 16000 });
   let audio;
   try {
@@ -10,8 +12,8 @@ export async function recognize(file, report) {
   }
   const { pipeline: load, env } = await import("@huggingface/transformers");
   env.allowLocalModels = false;
-  env.backends.onnx.wasm.numThreads = 1;
-  pipeline ??= await load(
+  if (env.backends.onnx.wasm) env.backends.onnx.wasm.numThreads = 1;
+  pipeline ??= await load<"automatic-speech-recognition">(
     "automatic-speech-recognition",
     "onnx-community/whisper-tiny",
     {
@@ -24,7 +26,7 @@ export async function recognize(file, report) {
     },
   );
   const raw = audio.getChannelData(0),
-    rows = [];
+    rows: [number, string][] = [];
   for (let i = 0; i < raw.length; i += 16000 * 25) {
     report("正在转写 " + Math.floor((i / raw.length) * 100) + "%");
     const r = await pipeline(raw.slice(i, i + 16000 * 25), {
@@ -34,7 +36,7 @@ export async function recognize(file, report) {
       no_repeat_ngram_size: 4,
       max_new_tokens: 100,
     });
-    for (const cue of r.chunks)
+    for (const cue of (Array.isArray(r) ? r[0] : r).chunks ?? [])
       if (cue.text.trim())
         rows.push([i / 16000 + (cue.timestamp[0] || 0), cue.text.trim()]);
   }

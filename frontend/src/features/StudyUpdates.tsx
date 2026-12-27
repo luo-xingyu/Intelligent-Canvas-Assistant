@@ -1,3 +1,4 @@
+import type { Snapshot, Item, Assignment, Draft } from "../types/canvas";
 import { ReviewPlan } from "./ExamPractice";
 import Cards from "./Cards";
 import {
@@ -15,7 +16,7 @@ import { review, read, write, jump, dock, previewFile } from "./workspace";
 import { pin } from "./StudyTabs";
 import { PlayLesson, historyList } from "./CampusPreview";
 import { api } from "../api/endpoints";
-export function TodayUpdates({ data }) {
+export function TodayUpdates({ data }: { data: Snapshot }) {
   const [hidden, hide] = useState(() => read("handledUpdates"));
   const fresh = (data.courseUpdates || []).filter(
     (x) => !hidden.includes(x.at),
@@ -61,8 +62,8 @@ export function TodayUpdates({ data }) {
     </section>
   );
 }
-export function WorkContext({ a, data }) {
-  const [receipt, report] = useState(null);
+export function WorkContext({ a, data }: { a: Assignment; data: Snapshot }) {
+  const [receipt, report] = useState<{ id: string; text: string } | null>(null);
   const [checking, check] = useState(false);
   const drafts = data.draftHistory?.[a.id] || [];
   const changes = data.courseUpdates?.find((n) => n.id === a.id);
@@ -118,7 +119,8 @@ export function WorkContext({ a, data }) {
                       (r.late ? "（迟交）" : "")
                     : "Canvas 未返回提交时间，请核对原页面",
                 });
-              } catch (e) {
+              } catch (cause) {
+                const e = cause instanceof Error ? cause : Error(String(cause));
                 report({ id: a.id, text: e.message });
               } finally {
                 check(false);
@@ -164,10 +166,10 @@ export function WorkContext({ a, data }) {
           ))}
         </details>
       )}
-      {(a.attempts != null || a.allowed > 0) && (
+      {(a.attempts != null || (a.allowed ?? 0) > 0) && (
         <small>
           已提交 {a.attempts ?? 0} 次
-          {a.allowed > 0 ? " / 共 " + a.allowed + " 次" : ""}
+          {(a.allowed ?? 0) > 0 ? " / 共 " + a.allowed + " 次" : ""}
         </small>
       )}
       {a.submittedFiles?.map((f) => (
@@ -199,7 +201,15 @@ export function WorkContext({ a, data }) {
     </>
   );
 }
-export function Drafts({ a, data, latest }) {
+export function Drafts({
+  a,
+  data,
+  latest,
+}: {
+  a: Assignment;
+  data: Snapshot;
+  latest?: Draft | null;
+}) {
   const versions = [...(data.draftHistory?.[a.id] || [])];
   if (
     latest?.id === a.id &&
@@ -229,14 +239,14 @@ export function Drafts({ a, data, latest }) {
     </details>
   ) : null;
 }
-export function Revision({ course, rows }) {
+export function Revision({ course, rows }: { course: string; rows: Item[] }) {
   const [open, show] = useState(false);
   const key = "review.progress." + course;
-  const [done, set] = useState(() => read(key));
+  const [done, set] = useState(() => read<string[]>(key));
   const [filter, choose] = useState("全部");
   const files = rows.filter((x) => x.kind === "f");
   const selected = files.filter(
-    (x) => filter === "全部" || !done.includes(x.rev),
+    (x) => filter === "全部" || !done.includes(x.rev || x.id),
   );
   const notices = rows.filter(
     (x) =>
@@ -248,7 +258,8 @@ export function Revision({ course, rows }) {
       "# " + course + " · 复习清单",
       "",
       ...files.map(
-        (x) => "- [" + (done.includes(x.rev) ? "x" : " ") + "] " + x.name,
+        (x) =>
+          "- [" + (done.includes(x.rev || x.id) ? "x" : " ") + "] " + x.name,
       ),
       "",
       "## 考试相关公告",
@@ -312,8 +323,8 @@ export function Revision({ course, rows }) {
               }))}
             />
             <span>
-              已复习 {files.filter((x) => done.includes(x.rev)).length} /{" "}
-              {files.length}
+              已复习 {files.filter((x) => done.includes(x.rev || x.id)).length}{" "}
+              / {files.length}
             </span>
             <Button onClick={download}>导出 Markdown</Button>
           </div>
@@ -322,11 +333,11 @@ export function Revision({ course, rows }) {
               <div className="resource" key={x.id}>
                 <Checkbox
                   aria-label={"已复习 " + x.name}
-                  checked={done.includes(x.rev)}
+                  checked={done.includes(x.rev || x.id)}
                   onChange={(e) => {
                     const next = e.target.checked
-                      ? [...done, x.rev]
-                      : done.filter((k) => k !== x.rev);
+                      ? [...done, x.rev || x.id]
+                      : done.filter((k) => k !== (x.rev || x.id));
                     write(key, next);
                     set(next);
                   }}

@@ -1,9 +1,26 @@
 export type Course = { id: string; name: string };
+export type Draft = {
+  id: string;
+  version: string;
+  name: string;
+  at?: string;
+  rev?: string;
+};
 type Resource = {
+  time?: string;
+  place?: string;
+  action?: string;
+  cid?: string | number;
+  rev?: string;
   id: string;
   name: string;
   course: string;
   body?: string;
+  pending?: boolean;
+  error?: string;
+  indexed?: boolean;
+  due?: string;
+  rules?: [string, string, string][];
   url?: string;
   rich?: string;
   posted?: string;
@@ -11,6 +28,10 @@ type Resource = {
 };
 export type Assignment = Resource & {
   kind: "a";
+  rubric?: { name: string; detail: string; points: number }[];
+  attempts?: number;
+  allowed?: number;
+  submittedFiles?: { id: string; name: string }[];
   submitted: boolean | string;
   attachments: string[];
   rules?: [string, string, string][];
@@ -25,6 +46,7 @@ export type Material = Resource & {
   kind: "f";
   rev?: string;
   cached?: boolean;
+  verification?: string;
   cid?: string | number;
   unavailable?: boolean;
   folder?: string;
@@ -35,16 +57,49 @@ export type Material = Resource & {
   size?: number;
 };
 export type Announcement = Resource & { kind: "n" };
-export type Grade = Resource & { kind: "g"; score?: number };
+export type Grade = Resource & {
+  kind: "g";
+  possible: number;
+  remote: string | number;
+  late?: boolean;
+  feedback?: string;
+  score: number | null;
+};
 export type Item = Assignment | Material | Announcement | Grade;
-export type Todo = { id: string; name: string; at?: string; time?: string };
+export type Todo = {
+  source: string;
+  syncedCanvas?: boolean;
+  place?: string;
+  action?: string;
+  remote?: string | number;
+  id: string;
+  name: string;
+  course?: string;
+  at?: string;
+  time?: string;
+};
 export type Snapshot = {
-  refreshNeeded?:boolean;
-  courseUpdates?: {id:string;at:string;summary:string}[];
+  draftHistory?: Record<string, Draft[]>;
+  refreshNeeded?: boolean;
+  courseUpdates?: {
+    name: string;
+    id: string;
+    at: string;
+    before?: string;
+    summary: string;
+  }[];
   items: Record<string, Item>;
+  terms?: Record<string, string>;
   courses: Record<string, string>;
   canSubmit: boolean;
-  news: { id: string; at: string; name: string }[];
+  news: {
+    changes?: Record<string, [string, string]>;
+    before?: string;
+    body?: string;
+    id: string;
+    at: string;
+    name: string;
+  }[];
   rag?: boolean;
   offline?: boolean;
   live: boolean;
@@ -53,7 +108,13 @@ export type Snapshot = {
   profile: string;
   accountName?: string;
   synced: string;
-  desktop?: { enabled: boolean };
+  desktop?: {
+    enabled: boolean;
+    hours?: number;
+    minutes?: number;
+    login?: boolean;
+    quiet?: number[];
+  };
   todos: Record<string, Todo>;
 };
 export type Transfer = {

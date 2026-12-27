@@ -1,4 +1,4 @@
-type Grade = {
+export type Grade = {
   name: string;
   remote: string | number;
   possible: number;
@@ -7,12 +7,12 @@ type Grade = {
   omit?: boolean;
 };
 type Scored = Grade & { score: number };
-type Rules = {
+export type Rules = {
   drop_lowest?: number;
   drop_highest?: number;
   never_drop?: (string | number)[];
 };
-type Plan = { credit: number; gpa: number | null };
+type Plan = { credit: number | null; gpa: number | null };
 export function groupScore(grades: Grade[], rules: Rules = {}) {
   const keep = grades.filter(
     (g): g is Scored =>
@@ -49,7 +49,8 @@ export function groupScore(grades: Grade[], rules: Rules = {}) {
 }
 export function forecast(rows: Plan[]) {
   const active = rows.filter(
-    (r): r is Plan & { gpa: number } => r.credit > 0 && Number.isFinite(r.gpa),
+    (r): r is { credit: number; gpa: number } =>
+      (r.credit ?? 0) > 0 && Number.isFinite(r.gpa),
   );
   const credits = active.reduce((s, r) => s + r.credit, 0);
   const points = active.reduce((s, r) => s + r.credit * r.gpa, 0);

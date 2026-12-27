@@ -1,3 +1,20 @@
+import type { Material } from "../types/canvas";
+export type CardSource = {
+  file?: string;
+  lesson?: string;
+  loc?: number | string;
+  name: string;
+  text: string;
+};
+export type Card = {
+  id: string;
+  q: string;
+  a: string;
+  wrong?: boolean;
+  due?: number;
+  reviews?: number;
+  source?: CardSource;
+};
 import { ExamPractice } from "./ExamPractice";
 import { gradeCard, anki } from "./repetition";
 import { useState, useEffect } from "react";
@@ -5,26 +22,33 @@ import { Button, Alert, Select, Input, Popconfirm, Segmented } from "antd";
 import { historyList, PlayLesson } from "./CampusPreview";
 import { read, write, previewFile } from "./workspace";
 import { api } from "../api/endpoints";
-export default function Cards({ course, files, close }) {
+export default function Cards({
+  course,
+  files,
+  close,
+}: {
+  course: string;
+  files: Material[];
+  close: () => void;
+}) {
   const key = "cards." + course;
-  const [deck, set] = useState(() => read(key)),
+  const [deck, set] = useState(() => read<Card[]>(key)),
     [mode, filter] = useState("全部"),
     [open, flip] = useState(false),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
-    [ids, pick] = useState([]),
-    [videos, choose] = useState([]),
+    [ids, pick] = useState<string[]>([]),
+    [videos, choose] = useState<string[]>([]),
     [q, question] = useState(""),
     [a, answer] = useState(""),
-    [at, seek] = useState(null);
+    [at, seek] = useState<CardSource | null>(null);
   const lessons = historyList()
     .map((x) => {
       const k = "lecture." + x.id;
       const notes = read(k + ".notes");
-      const chapters = read(k + ".chapters").map(([t, title, text]) => [
-        t,
-        title + " " + text,
-      ]);
+      const chapters = read<[number, string, string][]>(k + ".chapters").map(
+        ([t, title, text]) => [t, title + " " + text],
+      );
       const subs = read(k + ".subs");
       const stride = Math.ceil(subs.length / 5) || 1;
       return {
@@ -56,12 +80,12 @@ export default function Cards({ course, files, close }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const card = visible[0];
-  function save(rows) {
+  function save(rows: Card[]) {
     write(key, rows);
     set(rows);
     flip(false);
   }
-  function add(rows) {
+  function add(rows: Omit<Card, "id">[]) {
     save([...rows.map((x) => ({ ...x, id: crypto.randomUUID() })), ...deck]);
     filter("全部");
   }
@@ -74,14 +98,15 @@ export default function Cards({ course, files, close }) {
         ids,
         lessons: lessons.filter((x) => videos.includes(x.id)),
       });
-      add(r.cards);
-    } catch (e) {
+      add(r.cards as Card[]);
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     } finally {
       wait(false);
     }
   }
-  function rate(wrong) {
+  function rate(wrong: boolean) {
     save([...deck.filter((x) => x.id !== card.id), gradeCard(card, wrong)]);
   }
   return (
@@ -183,6 +208,7 @@ export default function Cards({ course, files, close }) {
                         {card.source.file ? (
                           <Button
                             onClick={() => {
+                              if (!card.source?.file) return;
                               close();
                               previewFile(
                                 card.source.file,
@@ -196,7 +222,7 @@ export default function Cards({ course, files, close }) {
                             查看原文
                           </Button>
                         ) : (
-                          <Button onClick={() => seek(card.source)}>
+                          <Button onClick={() => seek(card.source ?? null)}>
                             回看录屏
                           </Button>
                         )}
@@ -225,8 +251,8 @@ export default function Cards({ course, files, close }) {
         {at && (
           <PlayLesson
             key={at.lesson + ":" + at.loc}
-            lesson={{ name: at.name, id: at.lesson }}
-            startAt={at.loc}
+            lesson={{ name: at.name, id: at.lesson ?? "" }}
+            startAt={Number(at.loc)}
             onProgress={() => seek(null)}
           />
         )}

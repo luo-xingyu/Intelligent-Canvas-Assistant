@@ -1,3 +1,5 @@
+import type { ReadingProps } from "./PageLayer";
+import type { Outputs } from "../api/endpoints";
 import { PageClips } from "./LectureLinks";
 import { layer, AnnotationList } from "./PageLayer";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
@@ -6,25 +8,35 @@ import { api } from "../api/endpoints";
 import { useAppStore } from "../stores/useAppStore";
 import { read, write, tell, previewFile } from "./workspace";
 const Rich = lazy(() => import("../components/common/RichContent"));
-export default function ReadingPane({ file, page, turn, selection, clear }) {
+export default function ReadingPane({
+  file,
+  page,
+  turn,
+  selection,
+  clear,
+}: ReadingProps) {
   const [tab, mode] = useState("问答"),
     [q, type] = useState(""),
-    [answer, result] = useState(),
+    [answer, result] = useState<
+      Outputs["tutor"] & { prompt: string; page: number }
+    >(),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [draft, changeDraft] = useState(() => read(file.id + ".noteDraft", "")),
-    [book, set] = useState(),
-    [excerpt, show] = useState(),
+    [book, set] = useState<Outputs["notebook"]>(),
+    [excerpt, show] = useState<Outputs["pageText"]>(),
     [saving, save] = useState(false);
-  function edit(value) {
+  function edit(value: string) {
     changeDraft(value);
     write(file.id + ".noteDraft", value);
   }
   const pdf = /\.pdf$/i.test(file.name);
   const [scope, choose] = useState(pdf ? "本页" : "这份资料");
   const data = useAppStore((s) => s.snapshot);
-  const ctrl = useRef();
-  const [marks, bookmark] = useState(() => read(file.id + ".bookmarks"));
+  const ctrl = useRef<AbortController>();
+  const [marks, bookmark] = useState(() =>
+    read<number[]>(file.id + ".bookmarks"),
+  );
   useEffect(() => () => ctrl.current?.abort(), []);
   useEffect(() => {
     if (tab !== "笔记") return;
@@ -39,7 +51,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
   useEffect(() => {
     if (!pdf) return;
     const c = new AbortController();
-    show(null);
+    show(undefined);
     api("pageText", { id: file.id, page }, c.signal)
       .then((r) => {
         show(r);
@@ -57,7 +69,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
       });
     return () => c.abort();
   }, [file.id, page, pdf]);
-  async function append(text, sourcePage = page) {
+  async function append(text: string, sourcePage = page) {
     if (!text.trim()) return;
     save(true);
     fail("");
@@ -73,13 +85,14 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
       if (text === draft && read(file.id + ".noteDraft", "") === draft)
         edit("");
       tell("已追加到 Markdown 笔记");
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     } finally {
       save(false);
     }
   }
-  async function ask(prompt) {
+  async function ask(prompt: string) {
     if (busy) {
       ctrl.current?.abort();
       return;
@@ -93,7 +106,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
         : [
             file.id,
             ...(scope === "本课"
-              ? Object.values(data.items)
+              ? Object.values(data?.items ?? {})
                   .filter(
                     (x) =>
                       x.course === file.course &&
@@ -106,7 +119,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
           ];
     wait(true);
     fail("");
-    result(null);
+    result(undefined);
     const c = new AbortController();
     ctrl.current = c;
     try {
@@ -121,7 +134,8 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
         c.signal,
       );
       result({ ...r, prompt, page });
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       if (!c.signal.aborted) fail(e.message);
     } finally {
       wait(false);
@@ -368,7 +382,7 @@ export default function ReadingPane({ file, page, turn, selection, clear }) {
                   ? [...marks, page]
                   : marks.filter((x) => x !== page),
               );
-              bookmark(read(file.id + ".bookmarks"));
+              bookmark(read<number[]>(file.id + ".bookmarks"));
             }}
           >
             收藏第 {page} 页

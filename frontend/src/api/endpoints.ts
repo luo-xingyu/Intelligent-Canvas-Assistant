@@ -6,46 +6,176 @@ type Token = { token: string };
 type Fields = Record<string, unknown>;
 type Search = { q: string; ids: string[]; staged?: boolean };
 type Pending = Token & {
-  preview: { op: string; objects: string[]; params: Fields };
+  preview: {
+    op: string;
+    previous?: { time: string; place: string; action: string };
+    objects: string[];
+    params: Fields;
+  };
 };
-type Job = Id & { status: string; token?: string };
-type Board = { skills: Record<string, Fields>; jobs: Job[] };
+export type Skill = {
+  name: string;
+  plan: string;
+  enabled: boolean;
+  builtin?: boolean;
+  minutes: number;
+  next?: string;
+};
+export type SchoolRow = {
+  name: string;
+  id: string;
+  folder: boolean;
+  size?: number | null;
+  time?: string;
+  title?: string;
+};
+type Job = Id & {
+  status: string;
+  token?: string;
+  name: string;
+  lines: string[];
+  log: { step: string; text: string; at: string }[];
+  at: string;
+  error?: string;
+};
+type ModelFields = {
+  MODEL: string;
+  AI_PROVIDER: string;
+  OLLAMA_URL: string;
+  API_BASE_URL: string;
+  CODEX_EFFORT?: string;
+};
+type ConnectionSettings = ModelFields & {
+  activeModelProfile: string;
+  activeCanvasAccount: string;
+  canvasAccounts: { id: string; name: string }[];
+  modelProfiles: (ModelFields &
+    Id & { name: string; protected?: boolean; hasKey?: boolean })[];
+  MODE: string;
+  CANVAS_URL: string;
+  hasToken: boolean;
+  vaultAvailable: boolean;
+  protectedCanvas: boolean;
+  message: string;
+  model: string;
+};
+type Board = {
+  desktop: {
+    enabled: boolean;
+    minutes: number;
+    login: boolean;
+    quiet?: number[];
+  };
+  nextReminder?: string;
+  nextSync?: string;
+  snooze: string;
+  error?: string;
+  notices?: { at: string; status: string; message: string }[];
+  skills: Record<string, Skill>;
+  jobs: Job[];
+};
 type Hits = [string, string, string, number, string][];
 type Parts = [string, string][];
 export type RuntimeJob = {
-  state?: string; text?: string; enabled?: boolean; managed?: boolean;
-  percent?: number; system?: boolean;
+  state?: string;
+  text?: string;
+  enabled?: boolean;
+  managed?: boolean;
+  percent?: number;
+  system?: boolean;
 };
-export type Health = {canvas?: string; pan?: string; video?: string; busy?: boolean; error?: string};
+export type Health = {
+  canvas?: string;
+  pan?: string;
+  video?: string;
+  busy?: boolean;
+  error?: string;
+};
 export type ScheduleEntry = { name: string; course: string; due: string };
-export type FileVersion = {rev:string;name:string;size?:number|null;modified?:string|null};
-export type ArchiveJob = {key:string;name:string;folder:string;status:string;error?:string};
-type Outputs = {
-  fileHistory: {versions:FileVersion[]}|{diff:string};
+export type FileVersion = {
+  rev: string;
+  name: string;
+  size?: number | null;
+  modified?: string | null;
+};
+export type ArchiveJob = {
+  key: string;
+  name: string;
+  folder: string;
+  status: string;
+  error?: string;
+};
+export type Outputs = {
+  testNotice: Fields;
+  cache: {
+    offline: boolean;
+    groups: Record<string, { count: number; size: number }>;
+    free: number;
+  };
+  progressCloud: { bundle: unknown };
+  fileHistory: { versions: FileVersion[] } | { diff: string };
+  validateSkill: { plan: string };
+  prefetch: { size: number };
+  offlineExport: { count: number; path: string };
   timetable: ScheduleEntry[];
   accountHealth: Health;
-  archive: {jobs: ArchiveJob[]; done: Record<string, Fields>; count: number};
-  noteHits: [string,number,string][];
-  pageText: { count: number; page: number; text: string };
+  archive: { jobs: ArchiveJob[]; done: Record<string, Fields>; count: number };
+  noteHits: [string, number, string][];
+  notebook: { text: string };
+  align: { rows: { id: string; page: number; rev: string; time: number }[] };
+  receipt: { at?: string; late?: boolean };
+  pageText: {
+    lines?: [string, number, number, number, number][];
+    count: number;
+    page: number;
+    text: string;
+  };
   studyAid: Fields;
   migrateNotes: Fields;
   cloudFile: Response;
   filePreview: Parts;
   parts: Parts;
   read: { parts?: Parts; files?: string[] };
-  storage: { local: string; cloud: string };
+  storage: {
+    default: string;
+    mirror: boolean;
+    cloudMirror: boolean;
+    vault: string;
+    local: string;
+    cloud: string;
+  };
   calendar: { due: string; name: string; course: string }[];
   gradeGroups: {
     weighted: boolean;
     groups: { name: string; weight: number | null; rules: Fields }[];
   };
   videoTools: { tool: string; label: string }[];
-  school: Fields;
-  runtime: {jobs: Record<string, RuntimeJob>};
-  agentConfig: { mcpServers: Fields };
-  codex: Fields;
+  school: Fields & {
+    used: number | null;
+    total: number | null;
+    space?: string;
+    status: string;
+    repair?: boolean;
+    urls: string[];
+    url: string;
+    path: string;
+    folder: string;
+    rows: SchoolRow[];
+  };
+  runtime: { jobs: Record<string, RuntimeJob> };
+  agentConfig: { mcpServers: { zhike: { command: string; args: string[] } } };
+  codex: Fields & {
+    registration?: string;
+    tools?: string[];
+    installed?: boolean;
+    loggedIn?: boolean;
+    system?: string;
+    version?: string;
+    warning?: string;
+    models?: { id: string; name?: string; efforts?: string[] }[];
+  };
   dashboard: Board;
-  generate: Fields;
+  generate: Skill;
   skill: Board;
   run: Job;
   job: Job;
@@ -56,8 +186,8 @@ type Outputs = {
     newer: boolean;
     currentVersion: string;
   };
-  connections: Fields;
-  settings: Fields;
+  connections: ConnectionSettings;
+  settings: NonNullable<Snapshot["desktop"]>;
   exit: { ok: boolean };
   snooze: { ok: boolean };
   windowClosed: { background: boolean };
@@ -73,7 +203,18 @@ type Outputs = {
   localHits: [string, string, string][];
   search: Hits;
   rank: Hits;
-  chat: { op: string; ids: string[]; message?: string; scope?: string[] };
+  chat: {
+    op: string;
+    ids: string[];
+    message?: string;
+    scope?: string[];
+    next?: string;
+    draft?: Partial<Skill>;
+    name?: string;
+    steps?: string[];
+    query?: string;
+    remaining?: string[];
+  };
   prepare: Pending;
   preview: Pending;
   retry: Pending;
@@ -87,15 +228,24 @@ type Outputs = {
   mathText: { html: string };
   tutor: {
     answer: string;
-    refs: { name: string; location: string; text: string }[];
+    refs: { id: string; name: string; location: string; text: string }[];
   };
 };
-type Inputs = {
-  fileHistory: Id & {rev?:string};
+export type Inputs = {
+  testNotice: Fields;
+  cache: Fields;
+  progressCloud: Fields;
+  fileHistory: Id & { rev?: string };
+  validateSkill: { plan: string };
+  prefetch: Fields;
+  offlineExport: Fields;
   timetable: FormData;
   accountHealth: Fields;
   archive: Fields;
-  noteHits: {q:string};
+  noteHits: { q: string };
+  notebook: Id & Fields;
+  align: { ids: string[]; cues: [number, string][] };
+  receipt: Id;
   pageText: { id: string; page: number };
   studyAid: Fields;
   migrateNotes: Fields;
@@ -118,7 +268,16 @@ type Inputs = {
   gradeGroups: { cid: string };
   videoTools: { cid: string };
   cloudFile: { key: string };
-  codex: Fields;
+  codex: Fields & {
+    registration?: string;
+    tools?: string[];
+    installed?: boolean;
+    loggedIn?: boolean;
+    system?: string;
+    version?: string;
+    warning?: string;
+    models?: { id: string; name?: string; efforts?: string[] }[];
+  };
   agentConfig: Fields;
   dashboard: Fields;
   generate: { q: string };
@@ -134,15 +293,18 @@ type Inputs = {
   tutor: {
     q: string;
     ids: string[];
-    selection: string;
+    selection?: string;
+    extend?: boolean;
+    followUp?: string;
   };
 
-  sync: { verify?: boolean; update?: boolean; profile?:string };
+  sync: { verify?: boolean; update?: boolean; profile?: string };
   queue: {
     profile?: string;
     op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear";
     key?: string;
     ids?: string[];
+    semester?: boolean;
     cloud?: boolean;
   };
   check: FormData;

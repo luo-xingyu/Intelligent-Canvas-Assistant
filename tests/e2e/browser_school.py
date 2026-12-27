@@ -12,7 +12,9 @@ with sync_playwright() as p:
     def api(route):
         d = route.request.post_data_json
         seen.append(d)
-        if d["op"] == "list":
+        if d["op"] == "media":
+            route.fulfill(json={"url": "about:blank#cloud-pdf"})
+        elif d["op"] == "list":
             folder = d.get("folder")
             name = "软件工程 · 第 3 讲" if d["site"] == "video" else "课程资料"
             rows = [dict(id="12", name=name, folder=not folder)]
@@ -63,6 +65,14 @@ with sync_playwright() as p:
     assert page.get_by_text("0 B", exact=True).is_visible()
     page.get_by_placeholder("搜索当前目录").fill("PDF")
     assert page.locator(".cloudName").count() == 1
+    page.locator(".cloudOpen").click()
+    frame = page.locator('iframe[title="云盘 PDF 预览"]')
+    frame.wait_for()
+    assert frame.get_attribute("src") == "about:blank#cloud-pdf"
+    assert any(d.get("path") == "实验报告.pdf" and d["op"] == "media" for d in seen)
+    page.keyboard.press("Escape")
+    frame.wait_for(state="hidden")
+    page.locator(".cloudBrowser").wait_for()
     page.get_by_label("路径 实验报告.pdf").click()
     page.get_by_text("/实验报告.pdf").wait_for()
     page.get_by_placeholder("搜索当前目录").fill("不存在")

@@ -1,10 +1,32 @@
+import type { Item } from "../types/canvas";
+type Mark = {
+  id: number;
+  text: string;
+  note: string;
+  page: number;
+  rects: number[][];
+};
+type Layer = {
+  id?: string;
+  page?: number;
+  lines: [string, number, number, number, number][];
+  rects: number[][];
+  marks: Mark[];
+};
+export type ReadingProps = {
+  file: Item;
+  page: number;
+  turn: (p: number) => void;
+  selection: string;
+  clear: () => void;
+};
 import { create } from "zustand";
 import { Button, Input, Popconfirm } from "antd";
 import { useState, useLayoutEffect, useRef } from "react";
 import { write } from "./workspace";
-export const layer = create(() => ({ lines: [], rects: [], marks: [] }));
-const pct = (n) => 100 * n + "%";
-function box([x, y, w, h]) {
+export const layer = create<Layer>(() => ({ lines: [], rects: [], marks: [] }));
+const pct = (n: number) => 100 * n + "%";
+function box([x, y, w, h]: number[]): React.CSSProperties {
   return {
     position: "absolute",
     left: pct(x),
@@ -13,20 +35,32 @@ function box([x, y, w, h]) {
     height: pct(h),
   };
 }
-export function PageLayer({ id, page, children }) {
+export function PageLayer({
+  id,
+  page,
+  children,
+}: {
+  id: string;
+  page: number;
+  children: React.ReactNode;
+}) {
   const { lines, marks, id: active, page: p } = layer();
-  const ref = useRef();
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const fit = () =>
       ref.current?.querySelectorAll("span").forEach((el) => {
         el.style.fontSize = el.offsetHeight + "px";
         el.style.transform =
           "scaleX(" +
-          el.offsetWidth / Math.max(el.firstChild.offsetWidth, 1) +
+          el.offsetWidth /
+            Math.max(
+              (el.firstElementChild as HTMLElement)?.offsetWidth || 1,
+              1,
+            ) +
           ")";
       });
     const observer = new ResizeObserver(fit);
-    observer.observe(ref.current);
+    if (ref.current) observer.observe(ref.current);
     fit();
     return () => observer.disconnect();
   }, [lines]);
@@ -34,7 +68,8 @@ export function PageLayer({ id, page, children }) {
     const s = window.getSelection(),
       el = ref.current;
     if (
-      !s.rangeCount ||
+      !el ||
+      !s?.rangeCount ||
       !el.contains(s.anchorNode) ||
       !el.contains(s.focusNode)
     )
@@ -98,10 +133,17 @@ export function PageLayer({ id, page, children }) {
     </div>
   );
 }
-export function AnnotationList({ file, turn, page, selection, clear, append }) {
+export function AnnotationList({
+  file,
+  turn,
+  page,
+  selection,
+  clear,
+  append,
+}: ReadingProps & { append: (text: string, page: number) => void }) {
   const { marks, rects, id } = layer(),
     [note, set] = useState("");
-  function update(next) {
+  function update(next: Mark[]) {
     write(file.id + ".highlights", next);
     layer.setState({ marks: next, rects: [] });
     clear();
@@ -131,7 +173,10 @@ export function AnnotationList({ file, turn, page, selection, clear, append }) {
           </Button>
         </>
       ) : (
-        <small>在 PDF 正文上拖选文字即可批注。若无法选中，请展开「本页文字」摘录到笔记。</small>
+        <small>
+          在 PDF
+          正文上拖选文字即可批注。若无法选中，请展开「本页文字」摘录到笔记。
+        </small>
       )}
       {marks.map((m) => (
         <section key={m.id}>

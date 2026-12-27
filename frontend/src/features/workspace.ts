@@ -1,3 +1,59 @@
+import type { Snapshot, Item } from "../types/canvas";
+import type { Plan } from "../stores/useCalendarStore";
+import type { Inputs, Outputs } from "../api/endpoints";
+import type { createHost } from "../bridge";
+type RequestTask = <A extends keyof Outputs>(
+  action: A,
+  body: Inputs[A],
+) => Promise<Outputs[A]>;
+type Action = Outputs["chat"];
+type Running = {
+  controller: AbortController;
+  phase: string;
+  seconds?: number;
+  partial?: string;
+};
+type Saved = { mine: boolean; text: string };
+type Session = { title: string; at: number; raw: string };
+export type MessageRow = {
+  mine?: boolean;
+  text: string;
+  message?: string;
+  archived?: boolean;
+  error?: boolean;
+  markdown?: boolean;
+  ids?: string[];
+  hits?: Outputs["rank"];
+  requirement?: string;
+  refs?: Outputs["tutor"]["refs"];
+};
+type Messages = {
+  revision: number;
+  rows: MessageRow[];
+  draft: string;
+  active: Running | null;
+  inlineId?: string | null;
+  checked?: Outputs["check"] | null;
+  retryChat?: (() => void) | null;
+  expansion?: Action | null;
+  context?: string[];
+};
+type NoticePrefs = {
+  enabled: boolean;
+  hours: number;
+  resident: boolean;
+  login: boolean;
+  minutes: number;
+  quiet: number[] | null;
+};
+declare global {
+  interface Window {
+    showDirectoryPicker?: (opts: {
+      mode: string;
+      id?: string;
+    }) => Promise<FileSystemDirectoryHandle>;
+  }
+}
 import { confirmAction } from "./confirmAction";
 import renderMathInElement from "katex/contrib/auto-render";
 import { create } from "zustand";
@@ -5,19 +61,19 @@ import { api } from "../api/endpoints";
 import { day, downloadCalendar } from "./calendarExport";
 import { explain } from "./receipt";
 import { modal, closeBox, useDialog } from "../stores/useDialog";
-export function openCloud(id) {
+export function openCloud(id: string) {
   modal("upload", id);
 }
-let workspace;
+let workspace: ReturnType<typeof createHost>;
 
-export {useDialog, modal, closeBox};
-export const useMessages = create(() => ({
+export { useDialog, modal, closeBox };
+export const useMessages = create<Messages>(() => ({
   revision: 0,
   rows: [],
   draft: "",
   active: null,
 }));
-export function editMessage(draft) {
+export function editMessage(draft: string) {
   chatDraft = draft;
   useMessages.setState({ draft });
 }
@@ -34,11 +90,11 @@ function redrawChat() {
     context,
   });
 }
-function progress(phase) {
-  activeChat.phase = phase;
+function progress(phase: string) {
+  if (activeChat) activeChat.phase = phase;
   redrawChat();
 }
-function editSkill(value) {
+function editSkill(value: Action["draft"]) {
   modal("skill", { value });
 }
 function taskCenter() {
@@ -48,7 +104,7 @@ function sessions() {
   modal("sessions");
 }
 function rules() {
-  modal("rules", selected);
+  if (selected) modal("rules", selected);
 }
 function connections(section = "canvas") {
   modal("settings", typeof section === "string" ? section : "canvas");
@@ -63,7 +119,7 @@ function syncSettings() {
 function privacy() {
   modal("privacy");
 }
-function gradeCalc(i) {
+function gradeCalc(i: number) {
   modal("grades", i);
 }
 function addEvent() {
@@ -72,12 +128,13 @@ function addEvent() {
 function editLabels() {
   modal("labels", chosen);
 }
-function deleteTodo(id) {
+function deleteTodo(id: string) {
   return data.todos[id].remote
     ? modal("delete", id)
     : prepare("delete", [id], {});
 }
-export function setModel(name) {
+export function setModel(name: string) {
+  if (!data) return;
   data.model = name;
   show(tab);
 }
@@ -92,19 +149,25 @@ export async function verifyFiles() {
   show(2);
   modal(
     "verification",
-    all("f").filter((f) => f.verification),
+    all("f").filter((f) => f.kind === "f" && f.verification),
   );
 }
-export async function excerpt(id, loc, piece, direct=false) {
-  if(!items[id]) return tell("原资料已不可用");
-  if(items[id].kind!=="f")return jump(id);
-  if(direct&&/\.pdf$/i.test(items[id].name)&&/第\s*\d+\s*页/.test(loc))return previewFile(id,Number(loc.match(/\d+/)[0]));
+export async function excerpt(
+  id: string,
+  loc: string,
+  piece?: string,
+  direct = false,
+) {
+  if (!items[id]) return tell("原资料已不可用");
+  if (items[id].kind !== "f") return jump(id);
+  if (direct && /\.pdf$/i.test(items[id].name) && /第\s*\d+\s*页/.test(loc))
+    return previewFile(id, Number(loc.match(/\d+/)?.[0]));
   const parts = await api("parts", { id });
   const i = parts.findIndex(([l, t]) => l === loc && (!piece || piece === t));
   if (i < 0) return tell("原文已更新，请重新检索");
   modal("excerpt", { id, loc, rows: parts.slice(Math.max(0, i - 1), i + 3) });
 }
-const ops = {
+const ops: Record<string, string> = {
   label: "设置本地分类",
   todo: "保存待办",
   delete: "删除待办",
@@ -114,20 +177,20 @@ const ops = {
   merge: "合并资料",
   summary: "生成摘要",
 };
-let data = {},
-  items = {},
+let data: Snapshot,
+  items: Record<string, Item> = {},
   tab = 6,
-  selected,
-  draft,
-  checked,
-  chosen = [],
-  context = [],
-  historyRows = [],
+  selected: string | undefined,
+  draft: Outputs["check"]["draft"] | null = null,
+  checked: Outputs["check"] | null = null,
+  chosen: string[] = [],
+  context: string[] = [],
+  historyRows: MessageRow[] = [],
   next = "",
-  timer,
+  timer: ReturnType<typeof setTimeout>,
   threshold = Number(localStorage.hours || 48);
 export const useNotice = create(() => ({ text: "" }));
-function tell(msg) {
+function tell(msg: string) {
   clearTimeout(timer);
   useNotice.setState({ text: msg });
   timer = setTimeout(() => useNotice.setState({ text: "" }), 3800);
@@ -137,7 +200,7 @@ window.onunhandledrejection = (e) => {
   let msg = e.reason.message || "连接失败";
   tell(msg);
 };
-const fmt = (t) =>
+const fmt = (t?: string | number | null) =>
   t
     ? new Date(t).toLocaleString("zh-CN", {
         month: "short",
@@ -146,7 +209,10 @@ const fmt = (t) =>
         minute: "2-digit",
       })
     : "未设置";
-const all = (k) => Object.values(items).filter((x) => x.kind == k);
+const all = <K extends Item["kind"]>(k: K) =>
+  Object.values(items).filter(
+    (x): x is Extract<Item, { kind: K }> => x.kind === k,
+  );
 let syncing = false;
 async function sync(update = false, init = false, auto = false) {
   if (syncing) return;
@@ -155,7 +221,10 @@ async function sync(update = false, init = false, auto = false) {
   const previous = data;
   if (!auto) tell("正在读取课程…");
   try {
-    data = await api(init ? "state" : "sync", { update, profile: previous.profile });
+    data = await api(init ? "state" : "sync", {
+      update,
+      profile: previous?.profile,
+    });
   } finally {
     syncing = false;
     workspace.syncing(false);
@@ -186,24 +255,25 @@ async function sync(update = false, init = false, auto = false) {
   )
     show(tab);
 }
-function show(i) {
+function show(i: number) {
   tab = i;
 
   workspace.page(i, data, courses(), course, selected);
   redrawChat();
 }
-function select(id) {
+function select(id: string) {
   selected = id;
   show(0);
 }
-async function analyze(id) {
+async function analyze(id: string) {
   items[id] = await api("analyze", { id });
   return items[id];
 }
 function submitDraft() {
+  if (!draft) return;
   return prepare("submit", [draft.id], { version: draft.version });
 }
-async function todo(id) {
+async function todo(id: string) {
   let x = items[id],
     old = data.todos[id];
   if (x.pending && !old) {
@@ -217,19 +287,24 @@ async function todo(id) {
 
   modal("todo", { x, old });
 }
-async function previewFile(id, page = 1) {
+async function previewFile(id: string, page = 1) {
   return workspace.preview(
     all("f").map((x) => x.id),
     id,
     page,
   );
 }
-let pending;
-async function prepare(op, ids, params) {
+let pending: Outputs["prepare"] | null = null;
+async function prepare(
+  op: string,
+  ids: string[],
+  params: Record<string, unknown> = {},
+) {
   pending = await api("prepare", { op, ids, params });
   displayPreview();
 }
 function displayPreview() {
+  if (!pending) return;
   let p = pending.preview;
   const op = p.op;
   const blocked = op === "submit" && !data.canSubmit;
@@ -253,15 +328,17 @@ async function cancel() {
   closeBox();
   if (p) await api("cancel", { token: p.token });
 }
-async function execute(b) {
+async function execute(b: { disabled: boolean }) {
+  if (!pending) return;
+  const operation = pending;
   b.disabled = true;
   let r;
   try {
-    r = await api("confirm", pending);
+    r = await api("confirm", operation);
   } finally {
     b.disabled = false;
   }
-  const op = pending.preview.op;
+  const op = operation.preview.op;
   pending = null;
   if (["submit", "rules"].includes(op)) {
     draft = null;
@@ -279,15 +356,17 @@ async function execute(b) {
  * @param {T} [def]
  * @returns {T}
  */
-const read = (k, def) =>
-    JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ?? def ?? [],
-  write = (k, v) => {
+const read = <T = unknown[]>(k: string, def?: T): T =>
+    JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ??
+    def ??
+    [],
+  write = (k: string, v: unknown) => {
     localStorage.setItem(historyKey + "." + k, JSON.stringify(v));
     workspace.saved(k, v);
   };
 let course = "",
   dateFocus = new Date(),
-  events = [],
+  events: Outputs["calendar"] = [],
   calCourse = "";
 function courses() {
   return [
@@ -297,7 +376,7 @@ function courses() {
     ]),
   ].filter(Boolean);
 }
-function jump(i) {
+function jump(i: string) {
   closeBox();
   const x = items[i];
   if (x.kind === "a") select(i);
@@ -309,13 +388,13 @@ function jump(i) {
   else if (x.kind === "n") workspace.article(i);
   else workspace.article(i);
 }
-function enterCourse(i) {
+function enterCourse(i: number) {
   course = courses()[i];
 
   show(7);
 }
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && data.items) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && data?.items) {
     e.preventDefault();
     workspace.search();
   }
@@ -325,19 +404,22 @@ function agenda() {
     ...all("a"),
     ...Object.values(data.todos).map((t) => ({ ...t, due: t.at || t.time })),
     ...events,
-    ...read("events"),
+    ...read<Plan[]>("events"),
   ]
-    .filter((x) => x.due && (!calCourse || x.course === calCourse))
+    .filter(
+      (x): x is typeof x & { due: string } =>
+        !!x.due && (!calCourse || x.course === calCourse),
+    )
     .sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
 }
-function openPlan(id) {
-  const x = read("events").find((x) => x.local === id);
-  dock(x.refs, x.name);
+function openPlan(id: number) {
+  const x = read<Plan[]>("events").find((x) => x.local === id);
+  if (x) dock(x.refs, x.name);
 }
-function removeEvent(id) {
+function removeEvent(id: number) {
   write(
     "events",
-    read("events").filter((x) => x.local !== id),
+    read<Plan[]>("events").filter((x) => x.local !== id),
   );
   show(8);
 }
@@ -350,12 +432,13 @@ async function checkRelease(manual = false) {
     const r = await api("release");
     localStorage.lastUpdate = Date.now();
     if (r.newer || manual) return workspace.update(r);
-  } catch (e) {
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     if (manual) tell(e.message || "无法检查更新，请稍后重试");
   }
 }
 
-function typeset(el) {
+function typeset(el: HTMLElement) {
   renderMathInElement(el, {
     throwOnError: false,
     trust: false,
@@ -368,7 +451,12 @@ function typeset(el) {
   });
 }
 /** @param {string[] | null} ids */
-function dock(ids = null, q = "", selection = "", provider = "default") {
+function dock(
+  ids: string[] | null = null,
+  q = "",
+  selection = "",
+  provider = "default",
+) {
   if (!ids)
     ids =
       tab === 0 && selected
@@ -387,9 +475,9 @@ function dock(ids = null, q = "", selection = "", provider = "default") {
   return workspace.mentor(referenceIds, q, selectedExcerpt, provider);
 }
 /** @param {number} [i] */
-function newSession(i) {
+function newSession(i?: number) {
   if (activeChat) return;
-  const list = read("sessions"),
+  const list = read<Session[]>("sessions"),
     picked = i == null ? null : list.splice(i, 1)[0],
     old = localStorage.getItem(historyKey);
   if (old && savedRows.length)
@@ -406,8 +494,8 @@ function newSession(i) {
   closeBox();
   show(3);
 }
-function renameSession(i, value) {
-  const list = read("sessions"),
+function renameSession(i: number, value: string) {
+  const list = read<Session[]>("sessions"),
     v = value.trim();
   if (v) {
     list[i].title = v;
@@ -415,15 +503,15 @@ function renameSession(i, value) {
     if (useDialog.getState().kind === "sessions") sessions();
   }
 }
-function removeSession(i) {
-  let list = read("sessions");
+function removeSession(i: number) {
+  let list = read<Session[]>("sessions");
   list.splice(i, 1);
   write("sessions", list);
   if (useDialog.getState().kind === "sessions") sessions();
 }
-function review(c) {
+function review(c?: string) {
   if (!c) return modal("review");
-  const ids = ["n", "g", "a", "f"].flatMap((k) =>
+  const ids = (["n", "g", "a", "f"] as const).flatMap((k) =>
     all(k)
       .filter(
         (x) =>
@@ -438,11 +526,12 @@ function review(c) {
     "结合公告、作业反馈和课件整理复习提纲，给出可核对的引用、练习题和未来七天计划。不要猜测考试范围。",
   );
 }
-async function saveDirectory(token, progress) {
+async function saveDirectory(token: string, progress: (text: string) => void) {
   let root;
   try {
-    root = await window.showDirectoryPicker({ mode: "readwrite" });
-  } catch (e) {
+    root = await window.showDirectoryPicker!({ mode: "readwrite" });
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     if (e.name !== "AbortError") tell("目录授权失败，可以改用 ZIP。");
     return;
   }
@@ -457,7 +546,8 @@ async function saveDirectory(token, progress) {
         let exists = true;
         try {
           await root.getFileHandle(name);
-        } catch (e) {
+        } catch (cause) {
+          const e = cause instanceof Error ? cause : new Error(String(cause));
           if (e.name === "NotFoundError") exists = false;
           else throw e;
         }
@@ -468,6 +558,7 @@ async function saveDirectory(token, progress) {
         const res = await fetch("/export/" + token + "/" + i);
         if (!res.ok) throw Error();
         const handle = await root.getFileHandle(name, { create: true });
+        if (!res.body) throw Error("文件内容为空");
         await res.body.pipeTo(await handle.createWritable());
         count++;
       } catch {
@@ -476,11 +567,20 @@ async function saveDirectory(token, progress) {
     }
     progress("已保存 " + count + " 项至 " + root.name);
     if (failed.length) tell(failed.join("；"));
-  } catch (e) {
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     tell(e.message);
   }
 }
-async function saveSettings({ enabled, hours, resident, login, minutes, quiet }) {
+async function saveSettings({
+  enabled,
+  hours,
+  resident,
+  login,
+  minutes,
+  quiet,
+}: NoticePrefs) {
+  if (!data) throw Error("课程信息还在加载，请稍后再保存提醒设置。");
   hours = Math.max(1, Math.min(8760, hours));
   if (
     enabled &&
@@ -493,7 +593,8 @@ async function saveSettings({ enabled, hours, resident, login, minutes, quiet })
   if (resident && !minutes) throw Error("请选择后台同步间隔");
   if (resident || data.desktop?.enabled)
     data.desktop = await api("settings", {
-      enabled: resident, quiet,
+      enabled: resident,
+      quiet,
       login,
       minutes: minutes || 15,
       hours: hours,
@@ -539,7 +640,7 @@ function scheduleSync() {
       }
     }, preferences.minutes * 60000);
 }
-function notifyUpdates(previous) {
+function notifyUpdates(previous: Snapshot) {
   if (
     data.desktop?.enabled ||
     desktopMode ||
@@ -571,6 +672,7 @@ function notifyUpdates(previous) {
     });
   const near = all("a").filter(
     (x) =>
+      x.kind === "a" &&
       !x.submitted &&
       x.due &&
       Date.parse(x.due) > Date.now() &&
@@ -588,9 +690,9 @@ function notifyUpdates(previous) {
 }
 
 function checkLocalTodos() {
-  if (!data.todos || data.desktop?.enabled || !historyKey) return;
+  if (!data?.todos || data.desktop?.enabled || !historyKey) return;
   for (const t of Object.values(data.todos)) {
-    const due = Date.parse(t.at || t.time.replace(" ", "T") + "+08:00");
+    const due = Date.parse(t.at || (t.time ?? "").replace(" ", "T") + "+08:00");
     if (!Number.isFinite(due) || due > Date.now() || Date.now() - due >= 864e5)
       continue;
     const key = historyKey + ".todo." + t.id;
@@ -615,7 +717,7 @@ function checkLocalTodos() {
 }
 setInterval(checkLocalTodos, 5000);
 
-async function saveToSyncFolder(id, progress) {
+async function saveToSyncFolder(id: string, progress: (text: string) => void) {
   const f = items[id];
   if (
     !(await confirmAction(
@@ -625,11 +727,12 @@ async function saveToSyncFolder(id, progress) {
     return;
   let directory;
   try {
-    directory = await window.showDirectoryPicker({
+    directory = await window.showDirectoryPicker!({
       mode: "readwrite",
       id: "canvasSync",
     });
-  } catch (e) {
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     if (e.name !== "AbortError")
       throw Error("无法打开同步目录，请下载原件后手动保存");
     return;
@@ -639,20 +742,23 @@ async function saveToSyncFolder(id, progress) {
     try {
       await directory.getFileHandle(f.name);
       throw Error("文件已存在，未覆盖。请另选目录。");
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : new Error(String(cause));
       if (e.name !== "NotFoundError") throw e;
     }
     const res = await fetch("/file/" + id);
     if (!res.ok) throw Error("读取资料失败");
     const handle = await directory.getFileHandle(f.name, { create: true });
+    if (!res.body) throw Error("文件内容为空");
     await res.body.pipeTo(await handle.createWritable());
     progress("已保存到 " + directory.name + "，请在云盘客户端查看同步状态");
-  } catch (e) {
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     tell(e.message);
   }
 }
 
-async function enqueue(ids, cloud = false) {
+async function enqueue(ids: string[], cloud = false) {
   if (cloud && !(await api("storage")).cloud) {
     await storagePanel();
     return;
@@ -667,17 +773,19 @@ async function enqueue(ids, cloud = false) {
   await api("queue", { ids, cloud });
   workspace.transfers();
 }
-function setDirectory(key, encoded) {
+function setDirectory(key: string, encoded: string) {
   // The desktop host reads the selected path back synchronously.
-  const form = document.getElementById("storeForm");
-  if (form && ["local", "cloud", "vault"].includes(key))
-    form.elements[key].value = new TextDecoder().decode(
+  const field = document.querySelector<HTMLInputElement>(
+    `#storeForm input[name="${CSS.escape(key)}"]`,
+  );
+  if (field && ["local", "cloud", "vault"].includes(key))
+    field.value = new TextDecoder().decode(
       Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0)),
     );
 }
 // Only the native host handles /native/ routes. School sign-in stays in its own window.
 const desktopMode = new URLSearchParams(location.search).get("desktop") === "1";
-function campus(path) {
+function campus(path: string) {
   if (workspace.native(path)) return;
   if (desktopMode) {
     location.assign("/native/" + path);
@@ -695,17 +803,17 @@ function campus(path) {
   if (url) window.open(url, "_blank", "noopener");
   else tell("请通过桌面启动器打开知课，或下载原件后在交大云盘中上传。");
 }
-async function retryExport(token) {
+async function retryExport(token: string) {
   pending = await api("retry", { token });
   displayPreview();
 }
 // Browser-only state is scoped to the Canvas account and this origin.
-let historyKey,
-  inlineId,
+let historyKey: string,
+  inlineId: string | null,
   savedCount = 0,
-  savedRows = [],
-  preferences,
-  syncTimer;
+  savedRows: Saved[] = [],
+  preferences: { minutes: number; notify: boolean },
+  syncTimer: ReturnType<typeof setInterval>;
 function loadConversation() {
   useMessages.setState(({ revision }) => ({ revision: revision + 1 }));
   chatDraft = "";
@@ -714,18 +822,24 @@ function loadConversation() {
   retryChat = null;
   expansion = null;
   historyKey = "canvas.chat.v1." + data.profile;
-  const saved = JSON.parse(localStorage.getItem(historyKey) || "{}");
+  const saved: {
+    rows?: Saved[];
+    context?: string[];
+    next?: string;
+    inlineId?: string;
+  } = JSON.parse(localStorage.getItem(historyKey) || "{}");
   savedRows = saved.rows || [];
   historyRows = savedRows.map((r) => ({ ...r, archived: true }));
   savedCount = historyRows.length;
   context = (saved.context || []).filter((i) => items[i]);
   next = saved.next || "";
-  inlineId = context.includes(saved.inlineId) ? saved.inlineId : null;
+  inlineId =
+    saved.inlineId && context.includes(saved.inlineId) ? saved.inlineId : null;
   preferences = JSON.parse(
     localStorage.getItem(historyKey + ".preferences") ||
       '{"minutes":15,"notify":false}',
   );
-  if (data.desktop?.enabled) threshold = data.desktop.hours;
+  if (data.desktop?.hours) threshold = data.desktop.hours;
   scheduleSync();
 }
 function saveConversation() {
@@ -767,10 +881,10 @@ async function clearConversation() {
   write("activeTitle", "");
   redrawChat();
 }
-function checkHere(file) {
+function checkHere(file?: File) {
   const id = inlineId;
-  if (!file || activeChat) return;
-  const task = async (request) => {
+  if (!file || !id || activeChat) return;
+  const task = async (request: RequestTask) => {
     draft = null;
     if (items[id].pending) {
       progress("正在提取作业要求…");
@@ -801,7 +915,7 @@ function checkHere(file) {
   const retry = () => runChat(task, retry);
   retry();
 }
-async function requirements(ids, request) {
+async function requirements(ids: string[], request: RequestTask) {
   for (const [i, id] of ids.entries()) {
     progress(
       "正在提取要求 " + (i + 1) + "/" + ids.length + " · " + items[id].name,
@@ -814,7 +928,8 @@ async function requirements(ids, request) {
           x.name + "\n" + (x.rules || []).map((r) => r.join(" ")).join("\n"),
         requirement: id,
       });
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : new Error(String(cause));
       if (e.name === "AbortError") throw e;
       historyRows.push({
         text: items[id].name + "：提取失败，" + e.message,
@@ -824,27 +939,35 @@ async function requirements(ids, request) {
     redrawChat();
   }
 }
-function inlineCheck(id) {
+function inlineCheck(id: string) {
   if (activeChat || !items[id]) return;
   inlineId = selected = id;
   context = [id];
   saveConversation();
   redrawChat();
 }
-async function composeAnswer(question, ids) {
+async function composeAnswer(question: string, ids: string[]) {
   progress("正在依据课程原文回答…");
-  let refs = [],
+  if (!activeChat) return;
+  let refs: Outputs["tutor"]["refs"] = [],
     text = "";
   const signal = AbortSignal.any([
     activeChat.controller.signal,
     AbortSignal.timeout(120000),
   ]);
-  const body = { staged: true, q: question, ids, extend:read("extend",false) };
-  function receive(event) {
-    if (event.refs) refs = event.refs;
+  const body = {
+    staged: true,
+    q: question,
+    ids,
+    extend: read("extend", false),
+  };
+  function receive(
+    event: Parameters<Parameters<typeof workspace.stream>[3]>[0],
+  ) {
+    if (event.refs) refs = event.refs as Outputs["tutor"]["refs"];
     if (event.text) {
       text += event.text;
-      activeChat.partial = text;
+      if (activeChat) activeChat.partial = text;
       redrawChat();
     }
   }
@@ -858,18 +981,21 @@ async function composeAnswer(question, ids) {
   }
   historyRows.push({ text, refs, markdown: true });
 }
-async function followSearch(r) {
+async function followSearch(r: Action) {
   if (!context.length) return;
-  if (r.steps?.includes("answer")) await composeAnswer(r.query, context);
+  if (r.steps?.includes("answer")) await composeAnswer(r.query ?? "", context);
   const op = r.steps?.find((k) => ["merge", "download", "summary"].includes(k));
   if (op && tab === 3)
     await prepare(op, context, { folder: "复习资料", topic: r.query });
 }
-let activeChat = null,
-  retryChat = null,
+let activeChat: Running | null = null,
+  retryChat: (() => void) | null = null,
   chatDraft = "",
-  expansion = null;
-async function runChat(task, retry) {
+  expansion: Action | null = null;
+async function runChat(
+  task: (request: RequestTask) => Promise<void>,
+  retry: () => void,
+) {
   if (activeChat) return;
   retryChat = null;
   const controller = new AbortController(),
@@ -877,10 +1003,11 @@ async function runChat(task, retry) {
   activeChat = { controller, phase: "正在思考…" };
   redrawChat();
   const tick = setInterval(() => {
-    activeChat.seconds = Math.floor((Date.now() - start) / 1000);
+    if (activeChat)
+      activeChat.seconds = Math.floor((Date.now() - start) / 1000);
     redrawChat();
   }, 1000);
-  async function request(action, body) {
+  async function request<A extends keyof Outputs>(action: A, body: Inputs[A]) {
     const signal = AbortSignal.any([
       controller.signal,
       AbortSignal.timeout(120000),
@@ -891,7 +1018,8 @@ async function runChat(task, retry) {
   }
   try {
     await task(request);
-  } catch (e) {
+  } catch (cause) {
+    const e = cause instanceof Error ? cause : new Error(String(cause));
     const msg = controller.signal.aborted
       ? "已停止等待。"
       : e.name === "TimeoutError"
@@ -908,9 +1036,9 @@ async function runChat(task, retry) {
     redrawChat();
   }
 }
-function reply(r) {
+function reply(r: Partial<Action> & { ids: string[]; hits?: Outputs["rank"] }) {
   context = r.ids.filter((id) => items[id]);
-  next = ops[r.next] || (r.next === "check" ? "检查" : "");
+  next = ops[r.next ?? ""] || (r.next === "check" ? "检查" : "");
   const message = r.message || (!context.length ? "未找到相关结果" : "");
   historyRows.push({
     message,
@@ -919,14 +1047,14 @@ function reply(r) {
     hits: r.hits,
   });
 }
-async function rank(r, request) {
+async function rank(r: Action, request: RequestTask) {
   progress("正在匹配资料并生成摘要…");
   const hits = await request("rank", {
     staged: true,
-    ids: r.scope,
-    q: r.query,
+    ids: r.scope ?? [],
+    q: r.query ?? "",
   });
-  const failed = r.scope.filter((i) => items[i]?.error).length;
+  const failed = (r.scope ?? []).filter((i) => items[i]?.error).length;
   reply({
     hits,
     ids: [...new Set(hits.map((h) => h[0]))],
@@ -939,14 +1067,14 @@ function expandSearch() {
   const r = expansion;
   if (!r || activeChat) return;
   expansion = null;
-  const task = async (request) => {
-    for (const [j, id] of r.remaining.entries()) {
+  const task = async (request: RequestTask) => {
+    for (const [j, id] of (r.remaining ?? []).entries()) {
       if (items[id]?.indexed) continue;
       progress(
         "正在建立索引 " +
           (j + 1) +
           "/" +
-          r.remaining.length +
+          (r.remaining ?? []).length +
           " · " +
           items[id].name,
       );
@@ -959,22 +1087,31 @@ function expandSearch() {
   const retry = () => runChat(task, retry);
   retry();
 }
-async function ask(q, selectedRefs = []) {
+async function ask(q: string, selectedRefs: string[] = []) {
   q = q.trim();
   if (workspace.modelSwitching()) return tell("正在切换模型，请稍后发送");
   if (activeChat || !q) return;
   if (selectedRefs.length) {
     const ids = selectedRefs.slice();
     const prior = historyRows.at(-1);
-    const followUp = prior?.refs?.length && prior.refs.every(r=>ids.includes(r.id)) && !prior.archived
-      ? prior.text.slice(0,1800) : "";
+    const followUp =
+      prior?.refs?.length &&
+      prior.refs.every((r) => ids.includes(r.id)) &&
+      !prior.archived
+        ? prior.text.slice(0, 1800)
+        : "";
     chatDraft = "";
     inlineId = null;
     expansion = null;
     context = ids;
     historyRows.push({ text: q, mine: true });
-    const task = async (request) => {
-      const r = await request("tutor", { q, ids, followUp, extend:read("extend",false) });
+    const task = async (request: RequestTask) => {
+      const r = await request("tutor", {
+        q,
+        ids,
+        followUp,
+        extend: read("extend", false),
+      });
       historyRows.push({ text: r.answer, markdown: true, refs: r.refs });
     };
     const retry = () => runChat(task, retry);
@@ -989,15 +1126,16 @@ async function ask(q, selectedRefs = []) {
     staged: true,
   };
   historyRows.push({ text: q, mine: true });
-  const task = async (request) => {
+  const task = async (request: RequestTask) => {
     const r = await request("chat", input);
     if (r.op === "skill") {
       editSkill(r.draft);
       return;
     }
     if (r.op === "run") {
+      if (!r.name) throw Error("未指定技能");
       await request("run", { name: r.name });
-      await taskCenter(true);
+      await taskCenter();
       return;
     }
     if (r.op === "answer") {
@@ -1011,13 +1149,13 @@ async function ask(q, selectedRefs = []) {
       return;
     }
     if (r.scope) {
-      if (r.remaining.length) {
+      if ((r.remaining ?? []).length) {
         expansion = r;
         reply({
           ...r,
           message:
             "已查文件名和 " +
-            (r.scope.length - r.remaining.length) +
+            (r.scope.length - (r.remaining ?? []).length) +
             " 份已索引正文。其余资料首次检索需要下载和解析。",
         });
         redrawChat();
@@ -1025,10 +1163,15 @@ async function ask(q, selectedRefs = []) {
           !context.length &&
           r.steps?.includes("answer") &&
           (data.rag || data.model !== "本地规则") &&
-          r.scope.length > r.remaining.length
+          r.scope.length > (r.remaining ?? []).length
         ) {
           await rank(
-            { ...r, scope: r.scope.filter((i) => !r.remaining.includes(i)) },
+            {
+              ...r,
+              scope: (r.scope ?? []).filter(
+                (i) => !(r.remaining ?? []).includes(i),
+              ),
+            },
             request,
           );
         }
@@ -1128,7 +1271,7 @@ export {
   review,
 };
 let videoCourse = "";
-export function initialize(host) {
+export function initialize(host: ReturnType<typeof createHost>) {
   workspace = host;
   Object.assign(window, { tell, campus, setDirectory });
   tab = workspace.initial;
@@ -1147,46 +1290,46 @@ export function initialize(host) {
 }
 
 export const study = {
-  select(id) {
+  select(id: string) {
     selected = id;
   },
-  choose(ids) {
+  choose(ids: string[]) {
     chosen = ids;
   },
-  label(ids) {
+  label(ids: string[]) {
     chosen = ids;
     editLabels();
   },
-  day(date, c) {
+  day(date: string, c: string) {
     dateFocus = new Date(date + "T12:00");
     calCourse = c;
   },
-  lessons(rows) {
+  lessons(rows: Outputs["calendar"]) {
     events = rows;
   },
-  video(name) {
+  video(name: string) {
     videoCourse = name;
     show(4);
   },
 
-  route(i, name = "") {
+  route(i: number, name = "") {
     if (i === 7 && course !== name) {
       course = name;
     }
     show(i);
   },
-  async review(token) {
+  async review(token: string) {
     pending = await api("preview", { token });
     displayPreview();
   },
-  calendar(rows) {
-    write("events", read("events").concat(rows));
+  calendar(rows: (Omit<Plan, "refs"> & { refs?: string[] })[]) {
+    write("events", [...read<Plan[]>("events"), ...rows]);
     dateFocus = new Date(rows[0].due);
     workspace.date(day(dateFocus));
     calCourse = "";
     show(8);
   },
-  history(row) {
-    write("answers", [row, ...read("answers")].slice(0, 30));
+  history(row: unknown) {
+    write("answers", [row, ...read<unknown[]>("answers")].slice(0, 30));
   },
 };

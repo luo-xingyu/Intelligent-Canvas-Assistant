@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {conversationChanges, portable, validateConversations} from "../../frontend/src/features/portable.mjs";
+import {conversationChanges, portable, validateConversations} from "../../frontend/src/features/portable.ts";
 const prefix = "canvas.chat.v1.demo.";
 const current = JSON.stringify({rows:[{mine:true,text:"本机"}],context:["f1"]});
 const remote = JSON.stringify({rows:[{mine:false,text:"备份"}],context:[]});
@@ -23,3 +23,7 @@ for (const [key,,value] of changes) storage.set(key,value);
 assert.equal(storage.get(prefix.slice(0,-1)),remote);
 for (const [key,old] of changes.reverse()) old===null?storage.delete(key):storage.set(key,old);
 assert.equal(storage.get(prefix.slice(0,-1)),current);
+
+assert(!portable("lecture.history", [null]));
+assert(!portable("f1.highlights", [{id:1,page:1,text:"",note:"",rects:[null]}]));
+assert(portable("lecture.history", [{id:"1",name:"第一课",time:12,duration:90}]));

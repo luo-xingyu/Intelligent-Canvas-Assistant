@@ -1,12 +1,19 @@
+import type { Snapshot } from "../types/canvas";
+import type { Outputs } from "../api/endpoints";
 import { confirmAction } from "./confirmAction";
-import { portable, combine, validateConversations, conversationChanges } from "./portable.mjs";
+import {
+  portable,
+  combine,
+  validateConversations,
+  conversationChanges,
+} from "./portable";
 import { Button, Alert, Popconfirm, Select, Switch, Upload } from "antd";
 import { useEffect, useState } from "react";
 import { api } from "../api/endpoints";
 import { bytes } from "./CloudDirectory";
 import { tell } from "./workspace";
 
-function download(name, value) {
+function download(name: string, value: unknown) {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(value)], { type: "application/json" }),
   );
@@ -16,18 +23,19 @@ function download(name, value) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
-export default function LocalData({ data }) {
+export default function LocalData({ data }: { data: Snapshot }) {
   const prefix = "canvas.chat.v1." + data.profile + ".";
   const [withChat, includeChat] = useState(false);
-  const [stats, set] = useState(),
+  const [stats, set] = useState<Outputs["cache"]>(),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
-  async function request(payload) {
+  async function request(payload: Record<string, unknown>) {
     wait(true);
     fail("");
     try {
       set(await api("cache", { profile: data.profile, ...payload }));
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     } finally {
       wait(false);
@@ -37,7 +45,7 @@ export default function LocalData({ data }) {
     request({});
   }, [data.profile]);
   const [policy, choose] = useState("合并");
-  async function cloud(op, bundle) {
+  async function cloud(op: string, bundle?: unknown) {
     const { space } = await api("school", { site: "pan", op: "status" });
     if (!space) throw Error("请先在校园服务连接交大云盘");
     return api("progressCloud", {
@@ -52,13 +60,13 @@ export default function LocalData({ data }) {
     wait(true);
     fail("");
     try {
-      const prefs = {};
+      const prefs: Record<string, unknown> = {};
       for (const k of Object.keys(localStorage)) {
         if (!k.startsWith(prefix)) continue;
         const name = k.slice(prefix.length);
         let value;
         try {
-          value = JSON.parse(localStorage.getItem(k));
+          value = JSON.parse(localStorage.getItem(k) ?? "null");
         } catch {
           continue;
         }
@@ -68,7 +76,7 @@ export default function LocalData({ data }) {
         op: "export",
         profile: data.profile,
       });
-      const bundle = {
+      const bundle: Record<string, unknown> = {
         format: "zhike-progress-2",
         profile: data.profile,
         prefs,
@@ -77,10 +85,15 @@ export default function LocalData({ data }) {
       if (!toCloud && withChat) {
         bundle.chat = {
           current: localStorage.getItem(prefix.slice(0, -1)),
-          title: JSON.parse(localStorage.getItem(prefix + "activeTitle") ?? '""'),
-          sessions: JSON.parse(localStorage.getItem(prefix + "sessions") ?? "[]"),
+          title: JSON.parse(
+            localStorage.getItem(prefix + "activeTitle") ?? '""',
+          ),
+          sessions: JSON.parse(
+            localStorage.getItem(prefix + "sessions") ?? "[]",
+          ),
         };
-        if (!validateConversations(bundle.chat)) throw Error("对话记录不完整，请先检查本地记录");
+        if (!validateConversations(bundle.chat))
+          throw Error("对话记录不完整，请先检查本地记录");
       }
       if (new Blob([JSON.stringify(bundle)]).size > 40 * 1024 ** 2)
         throw Error("学习记录超过 40 MB，请单独迁移笔记目录");
@@ -94,17 +107,18 @@ export default function LocalData({ data }) {
         await cloud("push", bundle);
         tell("学习记录已备份到交大云盘");
       } else download("知课学习记录.json", bundle);
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     } finally {
       wait(false);
     }
   }
-  async function restore(file) {
+  async function restore(file?: File) {
     wait(true);
     fail("");
     try {
-      if (file?.size > 40 * 1024 ** 2) throw Error("文件超过 40 MB");
+      if (file && file.size > 40 * 1024 ** 2) throw Error("文件超过 40 MB");
       const input = file
         ? JSON.parse(await file.text())
         : (await cloud("pull")).bundle;
@@ -112,12 +126,18 @@ export default function LocalData({ data }) {
         throw Error("文件格式不匹配");
       if (input.format === "zhike-progress-2" && input.profile !== data.profile)
         throw Error("请先切换到导出备份的 Canvas 账号");
-      const changes = [],
+      const changes: [string, string | null, string][] = [],
         notes = input.notes || {};
       let conflicts = 0;
       if (input.chat) {
-        if (!file || input.format !== "zhike-progress-2") throw Error("仅接受本账号的本地对话备份");
-        const chat = conversationChanges(prefix, input.chat, policy, localStorage);
+        if (!file || input.format !== "zhike-progress-2")
+          throw Error("仅接受本账号的本地对话备份");
+        const chat = conversationChanges(
+          prefix,
+          input.chat,
+          policy,
+          localStorage,
+        );
         conflicts += chat.filter(([, old]) => old !== null).length;
         changes.push(...chat);
       }
@@ -168,14 +188,16 @@ export default function LocalData({ data }) {
             result.skipped +
             " 份笔记。重新打开知课后生效。",
         );
-      } catch (e) {
+      } catch (cause) {
+        const e = cause instanceof Error ? cause : Error(String(cause));
         for (const [k, old] of changes.slice(0, n).reverse())
           old === null
             ? localStorage.removeItem(k)
             : localStorage.setItem(k, old);
         throw e;
       }
-    } catch (e) {
+    } catch (cause) {
+      const e = cause instanceof Error ? cause : Error(String(cause));
       fail(e.message);
     } finally {
       wait(false);
@@ -233,7 +255,11 @@ export default function LocalData({ data }) {
         笔记。请妥善保管备份。合并时保留本机进度，同名笔记另存副本。不会迁移密钥或启用自动归档。
       </small>
       <div className="flow">
-        <Switch checked={withChat} onChange={includeChat} aria-label="本地备份包含对话" />
+        <Switch
+          checked={withChat}
+          onChange={includeChat}
+          aria-label="本地备份包含对话"
+        />
         本地导出包含对话（不会上传云盘）
       </div>
       <div className="flow">

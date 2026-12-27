@@ -1,3 +1,7 @@
+import type { DialogState } from "../stores/useDialog";
+import type { Item, Todo as TodoInfo } from "../types/canvas";
+import type { Outputs } from "../api/endpoints";
+type Thread = { raw: string; title: string; at: number };
 import { confirmAction } from "./confirmAction";
 import GradeRules from "./GradeRules";
 import GradeScenarios from "./GradeScenarios";
@@ -42,12 +46,12 @@ import { Skills, SkillEditor } from "./Skills";
 import { Downloads } from "./Downloads";
 import { School, UploadChoice } from "./School";
 import { ServiceForm } from "./SettingsForms";
-function Todo({ x, old }) {
+function Todo({ x, old }: { x: Item; old?: TodoInfo }) {
   const [date, set] = useState(
     (old?.time || x.time || "").replace(" ", "T").slice(0, 16),
   );
   const delta = Date.parse(date + "+08:00") - Date.now();
-  function quick(days, minutes = 0) {
+  function quick(days: number, minutes = 0) {
     const iso = new Date(
       Date.now() + (8 + 24 * days) * 36e5 + minutes * 60000,
     ).toISOString();
@@ -129,8 +133,11 @@ function Todo({ x, old }) {
     </form>
   );
 }
-function LabelEditor({ ids }) {
-  const [category, choose] = useState(items[ids[0]].category || "课件");
+function LabelEditor({ ids }: { ids: string[] }) {
+  const first = items[ids[0]];
+  const [category, choose] = useState(
+    (first?.kind === "f" ? first.category : "") || "课件",
+  );
   return (
     <>
       <h2>设置本地分类</h2>
@@ -161,7 +168,7 @@ function LabelEditor({ ids }) {
     </>
   );
 }
-function RuleEditor({ id }) {
+function RuleEditor({ id }: { id: string }) {
   const [rows, set] = useState(items[id].rules || []);
   return (
     <>
@@ -221,13 +228,13 @@ function RuleEditor({ id }) {
     </>
   );
 }
-function Grade({ index }) {
+function Grade({ index }: { index: number }) {
   const course = courses()[index],
     cid = Object.keys(data.courses || {}).find(
       (k) => data.courses[k] === course,
     );
   const [result, set] = useState(""),
-    [official, load] = useState(null);
+    [official, load] = useState<Outputs["gradeGroups"]>();
   const groups = official?.weighted ? official.groups : [];
   useEffect(() => {
     if (data.live && cid)
@@ -248,9 +255,7 @@ function Grade({ index }) {
       <GradeRules
         official={official}
         course={course}
-        grades={Object.values(items).filter(
-          (x) => x.course === course && x.kind === "g",
-        )}
+        grades={all("g").filter((x) => x.course === course)}
       />
       <GradeScenarios course={course} groups={groups} />
       <h3>目标成绩试算</h3>
@@ -296,19 +301,23 @@ function Grade({ index }) {
 }
 function SessionHistory() {
   const [query, search] = useState(""),
-    [editing, edit] = useState(null),
+    [editing, edit] = useState<number | null>(null),
     [name, change] = useState("");
   const term = query.trim().toLowerCase();
-  const threads = read("sessions")
-    .map((x, i) => ({ ...x, i, rows: JSON.parse(x.raw).rows || [] }))
+  const threads = read<Thread[]>("sessions")
+    .map((x, i) => ({
+      ...x,
+      i,
+      rows: (JSON.parse(x.raw).rows || []) as { text: string }[],
+    }))
     .filter(
       (x) =>
         x.title.toLowerCase().includes(term) ||
         x.rows.some((r) => r.text.toLowerCase().includes(term)),
     );
-  const answers = read("answers").filter((r) =>
-    (r.q + " " + r.answer).toLowerCase().includes(term),
-  );
+  const answers = read<{ q: string; answer: string; ids: string[] }[]>(
+    "answers",
+  ).filter((r) => (r.q + " " + r.answer).toLowerCase().includes(term));
   return (
     <div className="historyBrowser">
       <div className="flow between">
@@ -431,7 +440,7 @@ function SessionHistory() {
     </div>
   );
 }
-function Content({ kind, args: a }) {
+function Content({ kind, args: a }: DialogState) {
   switch (kind) {
     case "settings":
       return <ServiceForm section={a} />;
@@ -579,17 +588,23 @@ function Content({ kind, args: a }) {
                 查看待办
               </Button>
             )}
-            {!!r.failedIds?.length && (
-              <Button onClick={() => retryExport(r.zip)}>仅重试失败项</Button>
+            {!!r.failedIds?.length && r.zip && (
+              <Button onClick={() => r.zip && retryExport(r.zip)}>
+                仅重试失败项
+              </Button>
             )}
             {r.zip && (
               <>
                 <a href={"/zip/" + r.zip}>保存 ZIP 至本地 ↗</a>
-                <Button onClick={() => openCloud(r.zip)}>上传到交大云盘</Button>
+                <Button onClick={() => r.zip && openCloud(r.zip)}>
+                  上传到交大云盘
+                </Button>
                 {window.showDirectoryPicker && (
                   <SaveButton
                     label="选择目录并保存文件"
-                    save={(report) => saveDirectory(r.zip, report)}
+                    save={(report) =>
+                      r.zip ? saveDirectory(r.zip, report) : Promise.resolve()
+                    }
                   />
                 )}
               </>
@@ -598,15 +613,18 @@ function Content({ kind, args: a }) {
         </>
       );
     }
-    default:
+    case "message":
       return <p>{a}</p>;
+    default:
+      return null;
   }
 }
 export function Dialogs() {
-  const { kind, args } = useDialog();
+  const dialog = useDialog();
+  const { kind, args } = dialog;
   useEffect(() => {
     if (!kind) return;
-    const onKey = (e) => {
+    const onKey = (e: KeyboardEvent) => {
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
@@ -631,13 +649,13 @@ export function Dialogs() {
       onCancel={closeBox}
     >
       <div className="actionBody" key={kind}>
-        <Content kind={kind} args={args} />
+        <Content {...dialog} />
         <Button onClick={closeBox}>关闭</Button>
       </div>
     </Modal>
   ) : null;
 }
-function Source({ x }) {
+function Source({ x }: { x: Item }) {
   return x.url?.startsWith("https://") ? (
     <a href={x.url} target="_blank" rel="noreferrer">
       Canvas 原文 ↗
@@ -722,11 +740,13 @@ export function Grades() {
             {rows.map((x) => (
               <div className="line" key={x.id}>
                 <strong>
-                  {x.name} · {x.body.split("\n")[0]}{" "}
+                  {x.name} · {(x.body ?? "").split("\n")[0]}{" "}
                   {x.possible != null ? "/ " + x.possible : ""}{" "}
                   {x.late ? "迟交" : ""}
                 </strong>
-                <p>{x.feedback || x.body.split("\n").slice(1).join(" ")}</p>
+                <p>
+                  {x.feedback || (x.body ?? "").split("\n").slice(1).join(" ")}
+                </p>
                 <div className="flow">
                   <Button
                     onClick={() =>
