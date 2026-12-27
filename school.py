@@ -342,12 +342,16 @@ def listing(site, folder):
             page = cloud_request("GET", "directory", folder, params)
             for entry in page["contents"]:
                 name = entry["name"]
+                # SJTU Pan can encode byte counts as decimal strings.
+                size = entry.get("size")
+                if isinstance(size, str) and size.isdecimal():
+                    size = int(size)
                 result.append(
                     dict(
                         id=(folder + "/" if folder else "") + name,
                         name=name,
                         folder=entry["type"] in ("dir", "directory", "folder"),
-                        size=entry.get("size"),
+                        size=size if type(size) is int and size >= 0 else None,
                     )
                 )
             marker = page.get("nextMarker")

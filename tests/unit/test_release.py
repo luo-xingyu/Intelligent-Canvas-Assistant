@@ -78,11 +78,14 @@ def test_pan_listing(monkeypatch):
     pages = iter(
         [
             dict(contents=[dict(type="dir", name="课件")], nextMarker="a+/"),
-            dict(contents=[dict(type="file", name="1.txt")]),
+            dict(contents=[dict(type="file", name="1.txt", size="112432"),
+                           dict(type="file", name="empty", size=0),
+                           dict(type="file", name="unknown", size="")]),
         ]
     )
     monkeypatch.setattr(school, "cloud_request", lambda *a: next(pages))
     rows = school.listing("pan", "实验")
+    assert [row["size"] for row in rows] == [None, 112432, 0, None]
     assert rows[0]["folder"] and rows[0]["id"] == "实验/课件" and not rows[1]["folder"]
 
 

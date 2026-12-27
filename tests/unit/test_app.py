@@ -1233,3 +1233,29 @@ def test_background_index_only_reads_local_revision(s):
     assert not s.index_busy
     assert s.items["1"]["parts"][0][1] == "lecture notes"
     assert "error" not in s.items["0"] and "parts" not in s.items["0"]
+
+
+def test_exit_drains_current_index_without_starting_next(s, monkeypatch):
+    import threading
+    stopping = threading.Event()
+    monkeypatch.setattr(app, "index_stopping", stopping)
+    s.items.clear()
+    for i in ("1", "2"):
+        s.items[i] = dict(id=i, kind="f", rev=i * 24, name="notes.txt")
+        (s.root / (i * 24)).write_text("notes", "utf8")
+    workers = []
+    parse = app.Service.parse_files
+
+    def observe(obj, rows):
+        workers.append(threading.current_thread())
+        stopping.set()
+        return parse(obj, rows)
+
+    monkeypatch.setattr(app.Service, "parse_files", observe)
+    app.index_cached(s)
+    assert stopping.wait(5)
+    workers[0].join(5)
+    assert not workers[0].daemon and not s.index_busy
+    assert s.items["1"]["parts"][0][1] == "notes"
+    app.index_cached(s)
+    assert not s.index_busy and "parts" not in s.items["2"] and len(workers) == 1

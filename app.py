@@ -35,6 +35,7 @@ lock = RLock()
 
 
 server = None
+index_stopping = threading.Event()
 
 
 def command(action):
@@ -199,7 +200,7 @@ def advance_job(obj, job):
 def index_cached(obj):
     """One local document per tick. Do not fetch missing files or retry errors in a loop."""
     with lock:
-        if obj is not s or getattr(obj, "index_busy", False):
+        if index_stopping.is_set() or obj is not s or getattr(obj, "index_busy", False):
             return
         candidates = [dict(row) for row in obj.items.values()
                       if row["kind"] == "f" and "parts" not in row and not row.get("error")
@@ -240,7 +241,9 @@ def index_cached(obj):
             with lock:
                 obj.index_busy = False
 
-    threading.Thread(target=run, daemon=True).start()
+    # The PDF/OCR runtime must not be torn down during a native call.
+    # Finish this single cached document, but never start another on exit.
+    threading.Thread(target=run, name="cached-document-index", daemon=False).start()
 
 
 def worker():
@@ -908,4 +911,5 @@ if __name__ == "__main__":
     try:
         server.serve_forever()
     finally:
+        index_stopping.set()
         desktop.stop_tray()
