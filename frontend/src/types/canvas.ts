@@ -25,6 +25,8 @@ export type Material = Resource & {
   kind: "f";
   rev?: string;
   cached?: boolean;
+  cid?: string | number;
+  unavailable?: boolean;
   folder?: string;
   category?: string;
   week?: number;

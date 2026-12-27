@@ -1,22 +1,31 @@
 import { LectureLinks } from "./LectureLinks";
-import { Chapters } from "./Chapters";
+import { Chapters, type Cue, type Lesson } from "./Chapters";
 import { useEffect, useState, useRef } from "react";
 import { Button, Input, Select, Alert, Segmented, Checkbox } from "antd";
 import { api } from "../api/endpoints";
 import { read, write, tell } from "./workspace";
 import { timeText } from "./CampusPreview";
-export default function LectureTools({ lesson, player, position }) {
+export default function LectureTools({
+  lesson,
+  player,
+  position,
+}: {
+  lesson: Lesson;
+  player: React.RefObject<HTMLVideoElement>;
+  position: number;
+}) {
   const key = "lecture." + lesson.id;
   const [mode, select] = useState("笔记"),
     [text, type] = useState(""),
     [query, search] = useState(""),
-    [notes, save] = useState(() => read(key + ".notes")),
-    [subs, set] = useState(() => read(key + ".subs")),
+    [notes, save] = useState<Cue[]>(() => read<Cue[]>(key + ".notes")),
+    [subs, set] = useState<Cue[]>(() => read<Cue[]>(key + ".subs")),
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [follow, track] = useState(true);
-  const focus = useRef();
-  const current = subs.findLastIndex((x) => x[0] <= position);
+  const focus = useRef<HTMLButtonElement>(null);
+  let current = subs.length - 1;
+  while (current >= 0 && subs[current][0] > position) current--;
   useEffect(() => {
     if (follow && !query && mode === "字幕")
       focus.current?.scrollIntoView({ block: "nearest" });
@@ -31,17 +40,18 @@ export default function LectureTools({ lesson, player, position }) {
         op: "transcript",
         id: lesson.id,
       });
-      set(r.rows);
+      set(r.rows as Cue[]);
     } catch (e) {
-      fail(e.message);
+      fail(e instanceof Error ? e.message : "读取字幕失败");
     } finally {
       wait(false);
     }
   }
   function mark() {
+    if (!player.current) return;
     const next = [
       ...notes,
-      [Math.floor(player.current.currentTime), text.trim() || "书签"],
+      [Math.floor(player.current.currentTime), text.trim() || "书签"] as Cue,
     ].sort((a, b) => a[0] - b[0]);
     write(key + ".notes", next);
     save(next);
@@ -49,11 +59,11 @@ export default function LectureTools({ lesson, player, position }) {
   }
   function screenshot() {
     const v = player.current;
-    if (!v.videoWidth) return;
+    if (!v?.videoWidth) return;
     const canvas = document.createElement("canvas");
     canvas.width = v.videoWidth;
     canvas.height = v.videoHeight;
-    canvas.getContext("2d").drawImage(v, 0, 0);
+    canvas.getContext("2d")?.drawImage(v, 0, 0);
     const a = document.createElement("a");
     a.download =
       lesson.name + "-" + timeText(v.currentTime).replaceAll(":", "-") + ".png";
@@ -67,7 +77,7 @@ export default function LectureTools({ lesson, player, position }) {
           aria-label="播放速度"
           value={read("lecture.speed", 1)}
           onChange={(speed) => {
-            player.current.playbackRate = speed;
+            if (player.current) player.current.playbackRate = speed;
             write("lecture.speed", speed);
           }}
           options={[0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => ({
@@ -80,7 +90,7 @@ export default function LectureTools({ lesson, player, position }) {
           <Button
             onClick={() =>
               player.current
-                .requestPictureInPicture()
+                ?.requestPictureInPicture()
                 .catch(() => tell("当前窗口不支持画中画"))
             }
           >
@@ -156,7 +166,9 @@ export default function LectureTools({ lesson, player, position }) {
                     ref={mode === "字幕" && i === current ? focus : null}
                     className="resource"
                     aria-selected={mode === "字幕" && i === current}
-                    onClick={() => (player.current.currentTime = time)}
+                    onClick={() => {
+                      if (player.current) player.current.currentTime = time;
+                    }}
                   >
                     <small>{timeText(time)}</small>
                     <span>{label}</span>

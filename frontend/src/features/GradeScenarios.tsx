@@ -1,11 +1,13 @@
 import { InputNumber, Button, Alert, Input } from "antd";
 import { useState } from "react";
 import { read, write } from "./workspace";
-export default function GradeScenarios({ groups, course }) {
+type Projection = { name: string; weight: number | null; score: number | null };
+type Props = { groups: Omit<Projection, "score">[]; course: string };
+export default function GradeScenarios({ groups, course }: Props) {
   const key = "projection." + course;
-  const [local, set] = useState(() => read(key));
+  const [local, set] = useState<Projection[]>(() => read(key));
   const [goal, target] = useState(90);
-  const rows = local.length
+  const rows: Projection[] = local.length
     ? local
     : groups.length
       ? groups.map((g) => ({ name: g.name, weight: g.weight, score: null }))
@@ -13,11 +15,15 @@ export default function GradeScenarios({ groups, course }) {
           { name: "平时", weight: 50, score: null },
           { name: "期末", weight: 50, score: null },
         ];
-  function save(next) {
+  function save(next: Projection[]) {
     set(next);
     write(key, next);
   }
-  function change(i, field, value) {
+  function change<K extends keyof Projection>(
+    i: number,
+    field: K,
+    value: Projection[K],
+  ) {
     save(rows.map((x, j) => (i === j ? { ...x, [field]: value } : x)));
   }
   const weight = rows.reduce((sum, x) => sum + (x.weight || 0), 0);

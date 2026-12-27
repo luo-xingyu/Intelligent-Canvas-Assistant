@@ -3,6 +3,15 @@ import { Button, Input, Alert, Modal, Empty } from "antd";
 import { Folder, ArrowUp } from "lucide-react";
 import { pan } from "./CampusPreview";
 
+type Entry = { id: string; name: string; folder: boolean; error?: string };
+type Props = {
+  action: "重命名" | "复制" | "移动";
+  entries: Entry[];
+  folder: string;
+  space: string;
+  close: (changed: boolean) => void;
+  finish: (dir: string) => void;
+};
 export default function Organize({
   action,
   entries,
@@ -10,10 +19,10 @@ export default function Organize({
   space,
   close,
   finish,
-}) {
+}: Props) {
   const [name, rename] = useState(entries[0].name),
     [dir, go] = useState(folder),
-    [folders, update] = useState([]),
+    [folders, update] = useState<Entry[]>([]),
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [remaining, set] = useState(entries);
@@ -25,7 +34,9 @@ export default function Organize({
     pan("list", { folder: dir }, c.signal)
       .then((r) =>
         update(
-          r.rows.filter((x) => x.folder && !entries.some((y) => y.id === x.id)),
+          (r.rows as Entry[]).filter(
+            (x) => x.folder && !entries.some((y) => y.id === x.id),
+          ),
         ),
       )
       .catch((e) => {
@@ -53,7 +64,10 @@ export default function Organize({
           confirm: true,
         });
       } catch (e) {
-        rest.push({ ...row, error: e.message });
+        rest.push({
+          ...row,
+          error: e instanceof Error ? e.message : "操作失败",
+        });
       }
     }
     wait(false);

@@ -3,21 +3,22 @@ import { useState, useEffect } from "react";
 import { useAppStore } from "../stores/useAppStore";
 import { useLook } from "../stores/usePreview";
 import { jump, read, write } from "./workspace";
-export function pin(id) {
-  write("openTabs", [...new Set([...read("openTabs"), id])]);
+export function pin(id: string) {
+  write("openTabs", [...new Set([...read<string[]>("openTabs"), id])]);
   window.dispatchEvent(new Event("study-tabs"));
 }
 export default function StudyTabs() {
   const { snapshot } = useAppStore();
   const id = useLook((s) => s.id);
-  const [tabs, set] = useState(() => read("openTabs"));
+  const [tabs, set] = useState<string[]>(() => read<string[]>("openTabs"));
   useEffect(() => {
     function update() {
-      set(read("openTabs"));
+      set(read<string[]>("openTabs"));
     }
     window.addEventListener("study-tabs", update);
     return () => window.removeEventListener("study-tabs", update);
   }, []);
+  if (!snapshot) return null;
   const list = tabs.filter((k) => snapshot.items[k]);
   if (!list.length) return null;
   return (

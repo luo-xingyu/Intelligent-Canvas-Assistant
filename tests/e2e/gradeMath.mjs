@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {
   groupScore,
   forecast,
-} from "../../frontend/src/features/gradeMath.mjs";
+} from "../../frontend/src/features/gradeMath.ts";
 const rows = [
   { remote: 1, name: "小测", possible: 5, score: 1 },
   { remote: 2, name: "期末", possible: 100, score: 55 },
@@ -23,7 +23,7 @@ assert.equal(
   ]).average,
   3.75,
 );
-import { gradeCard, anki } from "../../frontend/src/features/repetition.mjs";
+import { gradeCard, anki } from "../../frontend/src/features/repetition.ts";
 const first = gradeCard({ q: "1<2", a: "yes\ncorrect" }, false, 0);
 assert.equal(first.due, 86400000);
 assert.equal(gradeCard(first, true, 0).due, 600000);

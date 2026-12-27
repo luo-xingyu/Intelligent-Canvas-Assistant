@@ -2,33 +2,45 @@ import { confirmAction } from "./confirmAction";
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Popover, Select, Tag } from "antd";
 import { create } from "zustand";
-import { api } from "../api/endpoints";
+import type { Material } from "../types/canvas";
+import { api, type ArchiveJob } from "../api/endpoints";
 import { useAppStore } from "../stores/useAppStore";
 import { read, write, tell } from "./workspace";
 
-const useJobs = create(() => ({ jobs: [] }));
-const courseOf = (x) => String(x.cid || x.course);
+type Binding = { course: string; space: string; folder: string };
+type Rule = Binding & {
+  policy: string;
+  types: string[];
+  mode: string;
+  ignore: string[];
+  allTypes?: boolean;
+  managed?: boolean;
+  layout?: string;
+};
+const useJobs = create<{ jobs: ArchiveJob[] }>(() => ({ jobs: [] }));
+const courseOf = (x: Material) => String(x.cid || x.course);
 const current = () => useAppStore.getState().snapshot;
-const revision = (x) => x.id + ":" + x.rev;
+const revision = (x: Material) => x.id + ":" + x.rev;
 const policyKey = "archive.policies";
-function files(course, types) {
-  return Object.values(current().items).filter(
-    (x) =>
+function files(course: string, types: string[] | null) {
+  return Object.values(current()?.items ?? {}).filter(
+    (x): x is Material =>
       x.kind === "f" &&
       !x.unavailable &&
       courseOf(x) === course &&
       (!types || types.includes(x.category || "其他")),
   );
 }
-function configure(id, value) {
-  const rules = read(policyKey, {});
+function configure(id: string, value?: Rule) {
+  const rules = read<Record<string, Rule>>(policyKey, {});
   if (value) rules[id] = value;
   else delete rules[id];
   write(policyKey, rules);
 }
 let sequence = 0;
-async function send(op, params = {}) {
-  const profile = current().profile;
+async function send(op: string, params: Record<string, unknown> = {}) {
+  const profile = current()?.profile;
+  if (!profile) throw Error("请先连接 Canvas");
   const ticket = ++sequence;
   const response = await api("archive", { op, profile, ...params });
   if (current()?.profile !== profile) throw Error("账号已切换");
@@ -39,7 +51,7 @@ async function send(op, params = {}) {
   }
   return response.count;
 }
-export async function unbind(space, course) {
+export async function unbind(space: string, course: string) {
   const policy = JSON.stringify([space, course]);
   await send("configure", {
     rule: { policy, space, course, folder: "" },
@@ -47,14 +59,14 @@ export async function unbind(space, course) {
   });
   configure(policy);
 }
-function change(job, status) {
+function change(job: ArchiveJob, status: string) {
   void send(status, { key: job.key }).catch((e) => tell(e.message));
 }
-function pending(rule) {
+function pending(rule: Rule) {
   const record =
     "archive.done." +
     JSON.stringify([rule.space, rule.folder, rule.layout || "flat"]);
-  const saved = read(record, {});
+  const saved = read<Record<string, string>>(record, {});
   return files(rule.course, rule.allTypes ? null : rule.types)
     .filter(
       (x) =>
@@ -65,15 +77,15 @@ function pending(rule) {
     .map((x) => ({
       ...rule,
       record,
-      profile: current().profile,
+      profile: current()?.profile,
       id: x.id,
       rev: revision(x),
       name: x.name,
       status: "等待",
-      key: JSON.stringify([current().profile, record, revision(x)]),
+      key: JSON.stringify([current()?.profile, record, revision(x)]),
     }));
 }
-async function queue(rule, scan = false) {
+async function queue(rule: Rule, scan = false) {
   const record =
     "archive.done." +
     JSON.stringify([rule.space, rule.folder, rule.layout || "flat"]);
@@ -81,21 +93,21 @@ async function queue(rule, scan = false) {
     rule,
     confirm: true,
     scan,
-    saved: read(record, {}),
+    saved: read<Record<string, string>>(record, {}),
   });
 }
-export function ArchiveSettings({ space, course, folder }) {
+export function ArchiveSettings({ space, course, folder }: Binding) {
   const policy = JSON.stringify([space, course]);
   const types = [
     ...new Set(
-      Object.values(current().items)
-        .filter((x) => x.kind === "f" && courseOf(x) === course)
+      Object.values(current()?.items ?? {})
+        .filter((x): x is Material => x.kind === "f" && courseOf(x) === course)
         .map((x) => x.category || "其他"),
     ),
   ];
-  const [rule, set] = useState(
+  const [rule, set] = useState<Rule>(
     () =>
-      read(policyKey, {})[policy] || {
+      read<Record<string, Rule>>(policyKey, {})[policy] || {
         policy,
         course,
         folder,
@@ -134,7 +146,7 @@ export function ArchiveSettings({ space, course, folder }) {
       content={
         <div className="stack" style={{ width: 290 }}>
           <span style={{ overflowWrap: "anywhere" }}>个人空间 /{folder}</span>
-          <Checkbox.Group
+          <Checkbox.Group<string>
             options={types}
             value={rule.types}
             onChange={(types) => set({ ...rule, types, allTypes: false })}
@@ -202,20 +214,22 @@ export function ArchiveMonitor() {
     }
     async function awaitMigration() {
       await send("import", { jobs: legacy });
-      if (current()?.profile === snapshot.profile) write("archive.pending", []);
+      if (current()?.profile === snapshot?.profile)
+        write("archive.pending", []);
     }
     let active = true;
     async function scan() {
-      const rules = Object.values(read(policyKey, {})).filter(
-        (r) => r.mode !== "手动",
-      );
+      const rules = Object.values(
+        read<Record<string, Rule>>(policyKey, {}),
+      ).filter((r) => r.mode !== "手动");
       if (!rules.length) return;
       const state = await api("school", { site: "pan", op: "status" });
       if (!active) return;
       for (const r of rules) {
         if (
           "pan." + state.space !== r.space ||
-          read(r.space + ".bindings", {})[r.course] !== r.folder
+          read<Record<string, string>>(r.space + ".bindings", {})[r.course] !==
+            r.folder
         )
           continue;
         const list = pending(r);
@@ -236,7 +250,7 @@ export function ArchiveMonitor() {
           }
         } else if (list.length) {
           tell(
-            current().items[list[0].id].course +
+            (current()?.items ?? {})[list[0].id].course +
               " 有 " +
               list.length +
               " 份资料可归档，请打开课程云盘",
@@ -249,12 +263,12 @@ export function ArchiveMonitor() {
       }
     }
     const check = () => scan().catch(() => {});
-    let poll;
+    let poll: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
       try {
         await send("list");
       } catch (e) {
-        if (active) tell(e.message);
+        if (active) tell(e instanceof Error ? e.message : "无法读取归档任务");
       }
       if (active)
         poll = setTimeout(
@@ -323,11 +337,18 @@ export function clearArchives() {
   void send("clear").catch((e) => tell(e.message));
 }
 
-export async function archiveCourse(space, course, folder, items, auto, scan) {
+export async function archiveCourse(
+  space: string,
+  course: string,
+  folder: string,
+  items: Material[],
+  auto: boolean,
+  scan: boolean,
+) {
   const key = space + ".bindings";
 
   const policy = JSON.stringify([space, course]);
-  const previous = read(policyKey, {})[policy];
+  const previous = read<Record<string, Rule>>(policyKey, {})[policy];
   const rule = {
     policy,
     space,

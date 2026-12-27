@@ -274,8 +274,13 @@ async function execute(b) {
   show(tab);
   modal("receipt", { r, op, title: ops[op] });
 }
-const read = (k, def = []) =>
-    JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ?? def,
+/** @template [T=unknown[]]
+ * @param {string} k
+ * @param {T} [def]
+ * @returns {T}
+ */
+const read = (k, def) =>
+    JSON.parse(localStorage.getItem(historyKey + "." + k) || "null") ?? def ?? [],
   write = (k, v) => {
     localStorage.setItem(historyKey + "." + k, JSON.stringify(v));
     workspace.saved(k, v);

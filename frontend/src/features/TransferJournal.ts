@@ -1,5 +1,18 @@
 // Only unsent files and job metadata live here. Login sessions never leave the backend.
-type TransferRecord = { key: string; profile: string; name: string; folder: string; space: string; file: File | {id: string} | null; upload: boolean; status: string; resolve?: (result: {dest?: string; error?: string}) => void };
+export type TransferResult = { dest?: string; error?: string };
+export type TransferRecord = {
+  key: string;
+  profile: string;
+  name: string;
+  folder: string;
+  space: string;
+  file: File | { id: string } | null;
+  upload: boolean;
+  status: string;
+  error?: string;
+  dest?: string;
+  resolve?: ((result: TransferResult) => void) | null;
+};
 const opened = new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open("zhike-transfers", 1);
   req.onupgradeneeded = () =>

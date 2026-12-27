@@ -17,9 +17,14 @@ export type RuntimeJob = {
   percent?: number; system?: boolean;
 };
 export type Health = {canvas?: string; pan?: string; video?: string; busy?: boolean; error?: string};
+export type ScheduleEntry = { name: string; course: string; due: string };
+export type FileVersion = {rev:string;name:string;size?:number|null;modified?:string|null};
+export type ArchiveJob = {key:string;name:string;folder:string;status:string;error?:string};
 type Outputs = {
+  fileHistory: {versions:FileVersion[]}|{diff:string};
+  timetable: ScheduleEntry[];
   accountHealth: Health;
-  archive: {jobs: Fields[]; done: Record<string, Fields>; count: number};
+  archive: {jobs: ArchiveJob[]; done: Record<string, Fields>; count: number};
   noteHits: [string,number,string][];
   pageText: { count: number; page: number; text: string };
   studyAid: Fields;
@@ -86,6 +91,8 @@ type Outputs = {
   };
 };
 type Inputs = {
+  fileHistory: Id & {rev?:string};
+  timetable: FormData;
   accountHealth: Fields;
   archive: Fields;
   noteHits: {q:string};

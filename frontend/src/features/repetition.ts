@@ -1,4 +1,16 @@
-export function gradeCard(card, wrong, now = Date.now()) {
+type Card = {
+  q: string;
+  a: string;
+  source?: { name: string };
+  wrong?: boolean;
+  days?: number;
+  reviews?: number;
+};
+export function gradeCard<T extends Card>(
+  card: T,
+  wrong: boolean,
+  now = Date.now(),
+) {
   const days = wrong
     ? 0
     : Math.min(180, card.days ? Math.round(card.days * 2.4) : 1);
@@ -10,8 +22,8 @@ export function gradeCard(card, wrong, now = Date.now()) {
     reviews: (card.reviews || 0) + 1,
   };
 }
-export function anki(deck) {
-  const clean = (s) =>
+export function anki(deck: Card[]) {
+  const clean = (s: string) =>
     s
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")

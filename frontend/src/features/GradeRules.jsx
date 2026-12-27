@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, InputNumber, Input, Alert, Checkbox } from "antd";
-import { forecast, groupScore } from "./gradeMath.mjs";
+import { forecast, groupScore } from "./gradeMath";
 import { read, write } from "./workspace";
 export default function GradeRules({ official, grades, course }) {
   const [edited, edit] = useState({});

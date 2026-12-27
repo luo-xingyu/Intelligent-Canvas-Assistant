@@ -29,6 +29,7 @@ jobs:
         run: |
           npm ci
           node ../tests/e2e/profile_backup.mjs
+          node ../tests/e2e/gradeMath.mjs
           npm run typecheck
           npm run build
           test -f ../static/dist/index.html

@@ -4,7 +4,7 @@ import { Dropdown } from "antd";
 import { Ellipsis, Star } from "lucide-react";
 import { ArchiveSettings, unbind } from "./Archive";
 import { pan, Thumb, CloudPreview } from "./CampusPreview";
-import { read, write, items } from "./workspace";
+import { read, write } from "./workspace";
 import { transferBatch } from "./CloudTransfers";
 import { useRef, useEffect, useState } from "react";
 import {
@@ -36,7 +36,30 @@ import {
 import FileTypeIcon from "../components/common/FileTypeIcon";
 import "./cloud.css";
 
-export function bytes(size) {
+import { useAppStore } from "../stores/useAppStore";
+type CloudRow = {
+  id: string;
+  name: string;
+  folder: boolean;
+  size?: number | null;
+};
+type Capacity = { used: number | null; total: number | null };
+type Operation = { action: "重命名" | "移动" | "复制"; entries: CloudRow[] };
+type Props = {
+  rows: CloudRow[];
+  initialId?: string;
+  update: (rows: CloudRow[]) => void;
+  folder: string;
+  go: (folder: string) => void;
+  logout: () => Promise<void>;
+  uploadName?: string | null;
+  space: string;
+  courseKey?: string;
+  courseName?: string;
+  busy: boolean;
+  save: () => void;
+};
+export function bytes(size?: number | string | null) {
   if (size == null || size === "" || !Number.isFinite(Number(size))) return "—";
   let n = Number(size),
     unit = 0;
@@ -54,7 +77,7 @@ const compare = new Intl.Collator("zh-CN", {
   numeric: true,
   sensitivity: "base",
 });
-function type(row) {
+function type(row: CloudRow) {
   if (row.folder) return "文件夹";
   return row.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toUpperCase() || "文件";
 }
@@ -71,46 +94,71 @@ export default function CloudDirectory({
   courseName,
   busy,
   save,
-}) {
-  const [operation, organize] = useState();
+}: Props) {
+  const [operation, setOperation] = useState<Operation | null>(null);
+  function organize(next: { action: string; entries: CloudRow[] } | null) {
+    if (!next) return setOperation(null);
+    const { action, entries } = next;
+    if (
+      entries.length &&
+      (action === "移动" || action === "复制" || action === "重命名")
+    )
+      setOperation({ action, entries });
+  }
   const [query, search] = useState(""),
     [order, sort] = useState("name"),
-    [detail, select] = useState(null);
+    [detail, select] = useState<string | null>(null);
   const [grid, layout] = useState(() => read("cloud.grid", false)),
-    [chosen, choose] = useState([]),
-    [preview, open] = useState(
-      () => initialId && rows.find((x) => x.id === initialId && !x.folder),
+    [chosen, choose] = useState<string[]>([]),
+    [preview, open] = useState<CloudRow | null | undefined>(() =>
+      rows.find((x) => x.id === initialId && !x.folder),
     ),
     [creating, create] = useState(false),
     [name, rename] = useState(""),
     [result, report] = useState(""),
     [error, fail] = useState(""),
     [working, run] = useState(false),
-    [capacity, quota] = useState(),
+    [capacity, quota] = useState<Capacity>(),
     [course, pick] = useState(courseKey),
-    [links, bind] = useState(() => read(space + ".bindings", {}));
-  const input = useRef(null);
+    [links, bind] = useState(() =>
+      read<Record<string, string>>(space + ".bindings", {}),
+    );
+  const input = useRef<HTMLInputElement>(null);
+  const items = useAppStore(s => s.snapshot?.items);
   const courses = new Map(
-    Object.values(items)
-      .filter((x) => x.kind === "f" && x.course)
+    Object.values(items ?? {})
+      .filter((x) => x.kind === "f")
       .map((x) => [String(x.cid || x.course), x.course]),
   );
   if (courseName && courseKey) courses.set(courseKey, courseName);
-  const [stars, favorite] = useState(() => read(space + ".stars", []));
-  const recent = [...new Set([...stars, ...read(space + ".recent", [])])];
+  const [stars, favorite] = useState(() =>
+    read<string[]>(space + ".stars", []),
+  );
+  const recent = [
+    ...new Set([...stars, ...read<string[]>(space + ".recent", [])]),
+  ];
   busy = busy || working;
   useEffect(() => {
     const c = new AbortController();
     pan("capacity", {}, c.signal)
-      .then(quota)
+      .then((value) => quota(value as Capacity))
       .catch(() => {});
     return () => c.abort();
   }, []);
   async function link() {
+    if (!course) return;
     const next = { ...links };
     if (next[course] === folder) delete next[course];
     else next[course] = folder;
-    await unbind(space, course);
+    run(true);
+    try {
+      await unbind(space, course);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "无法更新课程绑定");
+      return;
+    } finally {
+      run(false);
+    }
     write(space + ".bindings", next);
     bind(next);
     report(
@@ -122,16 +170,17 @@ export default function CloudDirectory({
     fail("");
     try {
       const r = await pan("mkdir", { name, folder, confirm: true });
+      if (typeof r.path !== "string") throw Error("未获取到目录，请刷新");
       go(r.path);
     } catch (e) {
-      fail(e.message);
+      fail(e instanceof Error ? e.message : "新建目录失败");
     } finally {
       run(false);
     }
   }
-  async function transfer(files, upload = false) {
+  async function transfer(files: (File | CloudRow)[], upload = false) {
     if (!files.length || busy) return;
-    if (upload && files.some((f) => f.size > 2 * 1024 ** 3))
+    if (upload && files.some((f) => (f.size ?? 0) > 2 * 1024 ** 3))
       return fail("单个文件超过 2 GB，请使用官网上传");
     if (
       upload &&
@@ -147,10 +196,18 @@ export default function CloudDirectory({
     run(true);
     fail("");
     report(files.length + " 个任务已加入传输队列，可关闭窗口");
-    const results = await transferBatch(files, upload, space, folder);
+    let results;
+    try {
+      results = await transferBatch(files, upload, space, folder);
+    } catch (e) {
+      report("");
+      fail(e instanceof Error ? e.message : "传输任务创建失败");
+      return;
+    } finally {
+      run(false);
+    }
     const failed = results.filter((r) => r.error).map((r) => r.error);
     const dest = results.find((r) => r.dest)?.dest;
-    run(false);
     choose([]);
     fail(failed.join("；"));
     report(
@@ -162,8 +219,8 @@ export default function CloudDirectory({
     if (upload && failed.length < files.length) {
       try {
         const r = await pan("list", { folder });
-        update(r.rows);
-        quota(await pan("capacity"));
+        update(r.rows as CloudRow[]);
+        quota((await pan("capacity")) as Capacity);
       } catch {
         fail("目录更新失败，请刷新");
       }
@@ -228,7 +285,7 @@ export default function CloudDirectory({
       {capacity?.used != null && (
         <div className="capacity">
           已用 {bytes(capacity.used)}
-          {capacity.total > 0 && (
+          {capacity.total != null && capacity.total > 0 && (
             <>
               {" "}
               / {bytes(capacity.total)} · 剩余{" "}
@@ -288,7 +345,7 @@ export default function CloudDirectory({
               multiple
               hidden
               onChange={(e) => {
-                transfer(Array.from(e.target.files), true);
+                transfer(Array.from(e.target.files ?? []), true);
                 e.target.value = "";
               }}
             />
@@ -296,7 +353,7 @@ export default function CloudDirectory({
               type="primary"
               icon={<Upload size={16} />}
               disabled={busy}
-              onClick={() => input.current.click()}
+              onClick={() => input.current?.click()}
             >
               上传文件
             </Button>
@@ -448,7 +505,7 @@ export default function CloudDirectory({
         <CloudPreview
           row={preview}
           close={() => open(null)}
-          download={(files) => {
+          download={(files: CloudRow[]) => {
             open(null);
             transfer(files);
           }}
@@ -637,7 +694,7 @@ export default function CloudDirectory({
   );
 }
 
-function PathDetail({ path }) {
+function PathDetail({ path }: { path: string }) {
   const [result, update] = useState("复制路径");
   return (
     <>

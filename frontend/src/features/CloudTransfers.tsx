@@ -1,13 +1,17 @@
-import { journal } from "./TransferJournal";
+import {
+  journal,
+  type TransferRecord,
+  type TransferResult,
+} from "./TransferJournal";
 import { create } from "zustand";
 import { Button, Tag } from "antd";
 import { useAppStore } from "../stores/useAppStore";
 import { request } from "../api/client";
 import { pan } from "./CampusPreview";
 import { tell } from "./workspace";
-const useCloud = create(() => ({ rows: [] }));
+const useCloud = create<{ rows: TransferRecord[] }>(() => ({ rows: [] }));
 const profile = () => useAppStore.getState().snapshot?.profile;
-function change(job, update) {
+function change(job: TransferRecord, update: Partial<TransferRecord>) {
   Object.assign(job, update);
   if (!job.file) journal(job).catch(() => tell("清理传输记录失败"));
   useCloud.setState((s) => ({ rows: [...s.rows] }));
@@ -43,26 +47,30 @@ async function run() {
           throw Error("请先切回原账号");
         let dest = "";
         if (job.upload) {
+          if (!(job.file instanceof File)) throw Error("请重新选择上传文件");
           const data = new FormData();
           data.append("folder", job.folder);
           data.append("confirm", "yes");
-          data.append("expectedSpace", state.space);
+          data.append("expectedSpace", String(state.space));
           data.append("file", job.file);
           await request("panUpload", data);
         } else {
+          if (!job.file || !("id" in job.file))
+            throw Error("请重新选择下载文件");
           const r = await pan("download", {
             path: job.file.id,
             resume: job.key,
             confirm: true,
             expectedSpace: state.space,
           });
-          dest = r.folder;
+          dest = String(r.folder ?? "");
         }
         change(job, { status: "已完成", file: null, dest });
         job.resolve?.({ dest });
       } catch (e) {
-        change(job, { status: "失败", error: e.message });
-        job.resolve?.({ error: job.name + "：" + e.message });
+        const error = e instanceof Error ? e.message : "传输失败";
+        change(job, { status: "失败", error });
+        job.resolve?.({ error: job.name + "：" + error });
         tell(job.name + " 传输失败，可在传输队列中重试");
       }
       job.resolve = null;
@@ -71,10 +79,17 @@ async function run() {
     running = false;
   }
 }
-export async function transferBatch(files, upload, space, folder) {
-  const jobs = files.map((file) => ({
+export async function transferBatch(
+  files: (File | { name: string; id: string })[],
+  upload: boolean,
+  space: string,
+  folder: string,
+) {
+  const owner = profile();
+  if (!owner) throw Error("请先连接 Canvas");
+  const jobs: TransferRecord[] = files.map((file) => ({
     key: crypto.randomUUID(),
-    profile: profile(),
+    profile: owner,
     name: file.name,
     file,
     upload,
@@ -92,7 +107,9 @@ export async function transferBatch(files, upload, space, folder) {
     }),
   );
   const done = Promise.all(
-    jobs.map((j) => new Promise((resolve) => (j.resolve = resolve))),
+    jobs.map(
+      (j) => new Promise<TransferResult>((resolve) => (j.resolve = resolve)),
+    ),
   );
   useCloud.setState((s) => ({ rows: [...s.rows, ...jobs] }));
   void run();

@@ -35,7 +35,7 @@ export function preview(
 ) {
   write(
     "recent",
-    [id, ...read("recent").filter((v: string) => v !== id)].slice(0, 50),
+    [id, ...read<string[]>("recent").filter((v: string) => v !== id)].slice(0, 50),
   );
   useLook.setState({ ids, id, page });
 }

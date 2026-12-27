@@ -3,9 +3,21 @@ import { Button, Alert } from "antd";
 import { api } from "../api/endpoints";
 import { read, write } from "./workspace";
 import { timeText } from "./CampusPreview";
-export function Chapters({ lesson, subs, player }) {
+export type Cue = [number, string];
+export type Lesson = { id: string; name: string };
+type Chapter = [number, string, string];
+type Player = React.RefObject<HTMLVideoElement>;
+export function Chapters({
+  lesson,
+  subs,
+  player,
+}: {
+  lesson: Lesson;
+  subs: Cue[];
+  player: Player;
+}) {
   const key = "lecture." + lesson.id + ".chapters";
-  const [rows, set] = useState(() => read(key)),
+  const [rows, set] = useState<Chapter[]>(() => read<Chapter[]>(key)),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
   async function generate() {
@@ -14,9 +26,9 @@ export function Chapters({ lesson, subs, player }) {
     try {
       const r = await api("studyAid", { op: "chapters", cues: subs });
       write(key, r.rows);
-      set(r.rows);
+      set(r.rows as Chapter[]);
     } catch (e) {
-      fail(e.message);
+      fail(e instanceof Error ? e.message : "生成章节失败");
     } finally {
       wait(false);
     }
@@ -39,7 +51,9 @@ export function Chapters({ lesson, subs, player }) {
           <button
             key={t}
             className="resource"
-            onClick={() => (player.current.currentTime = t)}
+            onClick={() => {
+              if (player.current) player.current.currentTime = t;
+            }}
           >
             <span>{timeText(t)}</span>
             <span>
@@ -52,13 +66,14 @@ export function Chapters({ lesson, subs, player }) {
     </div>
   );
 }
-export function SecondAngle({ src, player }) {
-  const ref = useRef();
+export function SecondAngle({ src, player }: { src: string; player: Player }) {
+  const ref = useRef<HTMLVideoElement>(null);
   const [error, fail] = useState(false);
   useEffect(() => {
     const a = player.current,
       b = ref.current;
-    function sync() {
+    if (!a || !b) return;
+    const sync = () => {
       if (!b.readyState) return;
       if (Math.abs(a.currentTime - b.currentTime) > 0.65)
         b.currentTime = a.currentTime;
@@ -68,7 +83,7 @@ export function SecondAngle({ src, player }) {
         b.play().catch((e) => {
           if (e.name !== "AbortError") fail(true);
         });
-    }
+    };
     const events = [
       "play",
       "pause",

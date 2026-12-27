@@ -1,7 +1,7 @@
 # 本地开发
 
 ## 环境
-安装 Node.js 22（含 npm），在仓库根目录使用 Python 3.12 建立虚拟环境。以下命令使用 Bash；
+安装 Node.js 22.18 或更高版本（含 npm），在仓库根目录使用 Python 3.12 建立虚拟环境。以下命令使用 Bash；
 Windows 可用 PowerShell，并将激活命令换成 `.venv\Scripts\Activate.ps1`。
 
 ```sh
@@ -36,6 +36,8 @@ GTK 3 和 WebKit2GTK 4.1（兼容 4.0）。缺少组件时尝试打开默认浏�
 
 ```sh
 python -m pytest tests/unit/
+node tests/e2e/gradeMath.mjs
+node tests/e2e/profile_backup.mjs
 cd frontend
 npm run typecheck
 npm run build

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Button, Input, InputNumber, DatePicker, Alert, Progress } from "antd";
 import { read, study, tell } from "./workspace";
-import { gradeCard } from "./repetition.mjs";
+import { gradeCard } from "./repetition";
 
 export function ReviewPlan({ course, files, done, close }) {
   const [until, pick] = useState();

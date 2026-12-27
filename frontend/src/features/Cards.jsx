@@ -1,5 +1,5 @@
 import { ExamPractice } from "./ExamPractice";
-import { gradeCard, anki } from "./repetition.mjs";
+import { gradeCard, anki } from "./repetition";
 import { useState, useEffect } from "react";
 import { Button, Alert, Select, Input, Popconfirm, Segmented } from "antd";
 import { historyList, PlayLesson } from "./CampusPreview";

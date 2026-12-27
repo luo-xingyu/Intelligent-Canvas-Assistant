@@ -20,7 +20,7 @@ export function useSourceSearch(
     const q = query.toLowerCase();
     const timer = setTimeout(async () => {
       const hits: Hit[] = [];
-      for (const lesson of read("lecture.history")) {
+      for (const lesson of read<{id:string;name:string}[]>("lecture.history")) {
         for (const field of ["notes", "subs", "chapters"]) {
           const entries: [number, string][] = read(
             "lecture." + lesson.id + "." + field,
