@@ -1,24 +1,25 @@
 // Only unsent files and job metadata live here. Login sessions never leave the backend.
-const opened = new Promise((resolve, reject) => {
+type TransferRecord = { key: string; profile: string; name: string; folder: string; space: string; file: File | {id: string} | null; upload: boolean; status: string; resolve?: (result: {dest?: string; error?: string}) => void };
+const opened = new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open("zhike-transfers", 1);
   req.onupgradeneeded = () =>
     req.result.createObjectStore("pending", { keyPath: "key" });
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
 });
-export async function journal(job) {
+export async function journal(job?: TransferRecord): Promise<TransferRecord[]> {
   const db = await opened;
   return new Promise((resolve, reject) => {
     const tx = db.transaction("pending", job ? "readwrite" : "readonly");
     const store = tx.objectStore("pending");
-    let request;
+    let request: IDBRequest<TransferRecord[]> | undefined;
     if (!job) request = store.getAll();
     else if (!job.file) store.delete(job.key);
     else {
       const { resolve, ...row } = job;
       store.put(row);
     }
-    tx.oncomplete = () => resolve(request?.result);
+    tx.oncomplete = () => resolve(request?.result ?? []);
     tx.onabort = () => reject(tx.error);
   });
 }

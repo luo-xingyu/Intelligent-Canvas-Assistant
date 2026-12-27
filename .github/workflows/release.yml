@@ -28,6 +28,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          node ../tests/e2e/profile_backup.mjs
           npm run typecheck
           npm run build
           test -f ../static/dist/index.html
@@ -127,7 +128,7 @@ jobs:
           TEST_URL: http://127.0.0.1:5181
         run: |
           python -m pip install -r requirements.txt pytest
-          python -m pytest tests/unit/test_app.py tests/unit/test_profile_store.py tests/unit/test_student.py -k "workspace_not_ready or archive_worker or concurrent_readers or account_switch or legacy" -q
+          python -m pytest tests/unit/ -q
           python -m playwright install --with-deps --only-shell chromium
           python tests/e2e/smoke_server.py > "$RUNNER_TEMP/demo.log" 2>&1 &
           server=$!
@@ -135,6 +136,7 @@ jobs:
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS "$TEST_URL/__e2e__/demo" || { cat "$RUNNER_TEMP/demo.log"; exit 1; }
           python tests/e2e/browser_workspace_polish.py
           python tests/e2e/browser_codex.py
+          python tests/e2e/browser_learning.py
 
   publish:
     runs-on: ubuntu-22.04
@@ -167,6 +169,7 @@ jobs:
 
             - 验证账号后优先显示缓存。同步课程期间可以继续查看已保存的内容。
             - 交大云盘自动归档改由后台执行，需保持知课运行并登录目标云盘账号。
+            - 录屏下载中断后可在传输队列中继续。学习记录本地导出可选择包含对话。
             - 优化大文件读写，延迟加载文档与模型组件，支持导出不含账号的诊断信息。
             - 升级前请退出知课并备份数据。首次打开会核对并迁移课程记录，保留原有 JSON 快照。
 

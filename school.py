@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from contextlib import contextmanager
 from urllib.parse import urlsplit, quote
 import requests
+import profile_store
 from student import safe, root, course_path
 
 PAN = "https://pan.sjtu.edu.cn"
@@ -601,7 +602,22 @@ def upload_stream(folder, name, stream):
 jobs = []
 
 
-def batch(s, entries, types):
+video_owner = None
+
+
+def video_jobs(s):
+    with guard:
+        if video_owner == s.db:
+            return [j.copy() for j in jobs]
+        rows = profile_store.transfer_state(s.db, "recordings", [])
+        for row in rows:
+            if row["state"] in ("排队中", "下载中"):
+                row.update(state="暂停", progress="上次下载中断，请登录后继续")
+        return rows
+
+
+def batch(s, entries, types, folder=""):
+    global video_owner
     from downloads import fetch
 
     base = root(s) / "课程录屏"
@@ -611,14 +627,23 @@ def batch(s, entries, types):
     with guard:
         if any(j["state"] in ("排队中", "下载中") for j in jobs):
             raise ValueError("请等待当前批次完成")
-        jobs[:] = [
-            dict(id=e["id"], name=e["name"], kind=k, state="排队中", progress="")
-            for e in entries
-            for k in types
+        pending = [
+            dict(id=e["id"], name=e["name"], kind=k, folder=folder,
+                 state="排队中", progress="")
+            for e in entries for k in types
         ]
+        keys = {(j["id"], j["kind"]) for j in pending}
+        history = video_jobs(s) if s else []
+        rows = pending + [j for j in history if (j["id"], j["kind"]) not in keys
+                          and j["state"] != "已保存"]
+        if s:
+            profile_store.save_transfers(s.db, "recordings", rows)
+        video_owner = s.db if s else None
+        jobs[:] = rows
+        session = sessions.get("video")
 
     def run():
-        for j in jobs[:]:
+        for j in pending:
             j["state"] = "下载中"
             key = j["id"]
 
@@ -626,6 +651,8 @@ def batch(s, entries, types):
                 j.update(progress=v)
 
             try:
+                if sessions.get("video") is not session:
+                    raise ValueError("录屏账号已切换，请重新选择")
                 stem = safe(j["name"]) + "-" + key
                 kind = j["kind"]
                 urls = tracks(key) if kind == "录像" else [None]
@@ -656,8 +683,10 @@ def batch(s, entries, types):
                         tmp.write_text(subtitles(key), "utf8")
                     else:
                         slides(key, tmp, progress)
+                    if sessions.get("video") is not session:
+                        raise ValueError("录屏账号已切换，请重新选择")
                     tmp.replace(dest)
-                j.update(state="已保存", progress=str(base))
+                j.update(state="已保存", progress="")
             except Exception as exc:
                 j.update(
                     state="失败",
@@ -665,6 +694,11 @@ def batch(s, entries, types):
                     if type(exc) is ValueError
                     else "检查登录、网络或磁盘空间",
                 )
+
+            finally:
+                with guard:
+                    if s and video_owner == s.db:
+                        profile_store.save_transfers(s.db, "recordings", jobs)
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -725,8 +759,15 @@ def handle(s, d):
                 _archive_session.reset(token)
         return upload(s, d["folder"], d["id"])
     if site == "video":
+        if op == "clearJobs":
+            with guard:
+                rows = [j for j in video_jobs(s) if j["state"] != "已保存"]
+                profile_store.save_transfers(s.db, "recordings", rows)
+                if video_owner == s.db:
+                    jobs[:] = [j for j in jobs if j["state"] != "已保存"]
+                return dict(jobs=rows)
         if op == "jobs":
-            return dict(jobs=jobs)
+            return dict(jobs=video_jobs(s))
         if op == "batch":
             keys = set(d["ids"])
             types = [k for k in ("字幕", "课件", "录像") if k in d["types"]]
@@ -739,6 +780,6 @@ def handle(s, d):
             ]
             if len(entries) != len(keys):
                 raise ValueError("课次列表已变化，请刷新")
-            batch(s, entries, types)
+            batch(s, entries, types, d["folder"])
             return dict(ok=True)
     raise ValueError("不支持的操作")

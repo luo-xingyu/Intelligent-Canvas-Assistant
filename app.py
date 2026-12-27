@@ -12,7 +12,7 @@ from flask import (
 )
 from io import BytesIO
 from threading import RLock
-from copy import copy
+from copy import copy, deepcopy
 import json, base64
 from service import Service, uid
 from intelligence import check, search, now
@@ -98,6 +98,151 @@ def index_courses(obj, ids):
         return [obj.items[f["id"]].copy() for f in files]
 
 
+def analysis_request(obj, item_id, upload=None):
+    """Run parsing and inference on detached inputs; never overwrite a user's edits."""
+    with lock:
+        target = obj.items.get(item_id)
+        if not target or target["kind"] not in (("a",) if upload is not None else ("a", "n")):
+            raise PermissionError("无权访问")
+        draft_before = deepcopy(obj.s.get("draft"))
+        inputs = [item_id, *target.get("attachments", [])]
+        original = {k: deepcopy(obj.items.get(k)) for k in inputs}
+        model = obj.extractor()
+        snapshot = copy(obj)
+        snapshot.items = deepcopy({k: v for k, v in original.items() if v})
+        snapshot.s = dict(items=snapshot.items, news=deepcopy(obj.s["news"]))
+        snapshot.save = lambda: None
+    result = snapshot.analyze(snapshot.items[item_id])
+    if upload is not None:
+        raw = upload.read()
+        report = check(result, upload.filename, raw)
+        draft = dict(id=item_id, rev=result["rev"], version=uid(),
+                     name=Path(upload.filename).name, size=len(raw))
+    with lock:
+        from ai_gateway import check_cancelled
+        check_cancelled()
+        if (obj is not s or model != obj.extractor()
+                or any(obj.items.get(k) != v for k, v in original.items())):
+            raise ValueError("账号、模型或资料已更改，请刷新后重试")
+        if upload is not None:
+            if draft_before != obj.s.get("draft"):
+                raise ValueError("已有更新的自查草稿，请重新选择文件")
+            (obj.root / draft["version"]).write_bytes(raw)
+            obj.s["draft"] = draft
+            history = obj.s.setdefault("draftHistory", {}).setdefault(item_id, [])
+            history.insert(0, dict(**draft, at=now().isoformat()))
+        for key, item in snapshot.items.items():
+            if "parts" in item and "error" not in item:
+                obj.items[key].pop("error", None)
+            obj.items[key].update(item)
+        for event in snapshot.s["news"] if result["kind"] == "n" else []:
+            if event["id"] == item_id and "changes" in event:
+                for live in obj.s["news"]:
+                    if live["id"] == item_id and live.get("body") == event.get("body"):
+                        live.setdefault("changes", {}).update(event["changes"])
+                        break
+        obj.save()
+        if upload is not None:
+            return jsonify(**report, draft=draft)
+        return jsonify(obj.public()["items"][item_id])
+
+
+def advance_job(obj, job):
+    """Keep workflow writes serialized, but release the lock for remote reads."""
+    with lock:
+        if obj is not s or job["status"] not in ("等待", "运行中"):
+            return
+        tool = job["lines"][len(job["log"])].split(" ", 1)[0]
+        if (tool in workflows.WRITES and tool != "待办") or (tool == "同步" and not obj.client):
+            return workflows.advance(obj, job)
+        job.update(status="运行中", error="")
+        obj.save()
+        before = deepcopy(job)
+        staged = deepcopy(job)
+        view = copy(obj)
+        view.s = deepcopy(obj.s)
+        view.items = view.s["items"]
+        view.save = lambda: None
+        view.sync = lambda: refresh_courses(obj)
+        baseline = obj.s.get("synced")
+        model = obj.extractor()
+        originals = {k: deepcopy(obj.items.get(k)) for k in job["ids"]}
+        todos = deepcopy(obj.s.get("todos", {})) if tool == "待办" else None
+    workflows.advance(view, staged)
+    with lock:
+        if (obj is not s or obj.s["jobs"].get(job["id"]) is not job
+                or job != before):
+            return
+        if tool != "同步" and (baseline != obj.s.get("synced") or model != obj.extractor()
+                or (todos is not None and todos != obj.s.get("todos", {}))
+                or any(obj.items.get(k) != v for k, v in originals.items())):
+            job.update(status="失败", error="任务执行期间资料或模型已更改，请重试")
+        else:
+            if staged["status"] != "失败":
+                if tool in ("要求", "待办"):
+                    for k in originals:
+                        obj.items[k].update(view.items[k])
+                if staged["status"] == "待确认":
+                    token = staged["token"]
+                    obj.s["pending"][token] = view.s["pending"][token]
+                if tool == "资料":
+                    for k, row in view.items.items():
+                        live = obj.items.get(k)
+                        if (live and row.get("parts") and "parts" not in live
+                                and row["rev"] == live["rev"]):
+                            live.update(parts=row["parts"], indexed=True)
+                            live.pop("error", None)
+            job.update(staged)
+        obj.save()
+
+
+def index_cached(obj):
+    """One local document per tick. Do not fetch missing files or retry errors in a loop."""
+    with lock:
+        if obj is not s or getattr(obj, "index_busy", False):
+            return
+        candidates = [dict(row) for row in obj.items.values()
+                      if row["kind"] == "f" and "parts" not in row and not row.get("error")
+                      and Path(row["name"]).suffix.lower() in {".pdf", ".pptx", ".docx", ".txt", ".md", ".csv"}
+                      and re.fullmatch("[0-9a-f]{24}", row.get("rev", ""))]
+        if not candidates:
+            return
+        obj.index_busy = True
+
+    def run():
+        try:
+            for row in candidates:
+                path = obj.root / row["rev"]
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
+                    continue
+                with lock:
+                    if obj is not s:
+                        return
+                    if obj.items.get(row["id"]) != row:
+                        continue
+                local = copy(obj)
+                local.client = None
+                local.offline = True
+                local.items = {row["id"]: row}
+                local.parse_files([row])
+                with lock:
+                    live = obj.items.get(row["id"])
+                    if (obj is s and live and live["rev"] == row["rev"]
+                            and "parts" not in live and path.is_file()):
+                        for key in ("parts", "indexed", "error"):
+                            if key in row:
+                                live[key] = row[key]
+                        obj.save()
+                return
+        except (OSError, ValueError) as exc:
+            app.logger.warning("本地索引中断: %s", type(exc).__name__)
+        finally:
+            with lock:
+                obj.index_busy = False
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def worker():
     global s
     while True:
@@ -110,6 +255,7 @@ def worker():
                     s = obj
                 current = s
                 collect = not getattr(current, "offline", False) and desktop.sync_due(current)
+            job = None
             failed = False
             if collect:
                 try:
@@ -132,9 +278,11 @@ def worker():
                         ),
                         None,
                     )
-                    if job:
-                        workflows.advance(s, job)
-                        delay = 0.2
+            if not job and current.client and not getattr(current, "offline", False):
+                index_cached(current)
+            if job:
+                advance_job(current, job)
+                delay = 0.2
         except Exception as exc:
             app.logger.warning("后台任务异常: %s", type(exc).__name__)
             delay = 60
@@ -357,6 +505,16 @@ def api(action):
                               "migrateNotes", "noteHits", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
+        if action in ("analyze", "check"):
+            with lock:
+                if s is None:
+                    s = local_data.open_service(Service)
+                obj = s
+                if getattr(obj, "offline", False):
+                    raise ValueError("当前离线，请联网后同步课程")
+            if action == "check":
+                return analysis_request(obj, request.form["id"], request.files["file"])
+            return analysis_request(obj, d["id"])
         if action == "sync" and s and s.client and not d.get("verify"):
             obj = s
             refresh_courses(obj, d.get("profile"))
@@ -687,34 +845,8 @@ def api(action):
             elif action == "state":
                 if not first and not s.items and not getattr(s,"offline",False):
                     s.sync()
-            elif action == "analyze":
-                x = s.items.get(d["id"])
-                if not x or x["kind"] not in ("a", "n"):
-                    raise PermissionError("无权访问")
-                s.analyze(x)
-                s.save()
-                return jsonify(s.public()["items"][x["id"]])
             elif action == "index":
                 s.index(d["ids"])
-            elif action == "check":
-                a = s.get(request.form["id"], "a")
-                s.analyze(a)
-                f = request.files["file"]
-                raw = f.read()
-                result = check(a, f.filename, raw)
-                draft = dict(
-                    id=a["id"],
-                    rev=a["rev"],
-                    version=uid(),
-                    name=Path(f.filename).name,
-                    size=len(raw),
-                )
-                (s.root / draft["version"]).write_bytes(raw)
-                s.s["draft"] = draft
-                history = s.s.setdefault("draftHistory", {}).setdefault(a["id"], [])
-                history.insert(0, dict(**draft, at=now().isoformat()))
-                s.save()
-                return jsonify(**result, draft=draft)
             elif action == "search":
                 return jsonify(search(s.index(d["ids"]), d["q"], root=s.root))
             elif action == "parts":

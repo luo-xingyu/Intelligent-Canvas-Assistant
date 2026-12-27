@@ -36,6 +36,46 @@ def model_request(config, **kwargs):
         return session.post(url, headers=headers, allow_redirects=False, **kwargs)
 
 
+def check_cancelled():
+    from codex_bridge import request_key, cancelled, process_lock
+
+    key = request_key.get()
+    if key:
+        with process_lock:
+            if cancelled.get(key, 0) > time.monotonic():
+                raise ValueError("已停止本次请求")
+
+
+def http_response(config, payload, timeout, stream=False):
+    """Retry explicit transient responses only, never replay partial answers."""
+    from codex_bridge import request_key
+
+    end = time.monotonic() + timeout
+    for attempt in range(3):
+        check_cancelled()
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise requests.Timeout()
+        response = model_request(config, json=payload, stream=stream,
+                                 timeout=(min(10, remaining), remaining))
+        status = getattr(response, "status_code", 200)
+        if status not in (429, 502, 503, 504):
+            return response
+        delay = response.headers.get("Retry-After", "")
+        wait = int(delay) if delay.isdigit() else (2, 5, 0)[attempt]
+        if hasattr(response, "close"):
+            response.close()
+        if attempt == 2 or wait > 60 or time.monotonic() + wait >= end:
+            response.raise_for_status()
+            raise ValueError("模型暂不可用，请稍后重试")
+        if request_key.get():
+            for _ in range(4 * wait):
+                check_cancelled()
+                time.sleep(0.25)
+        else:
+            time.sleep(wait)
+
+
 def complete_messages(messages, config=None, *, timeout=110, max_tokens=None):
     config = config or model_settings()
     if config["AI_PROVIDER"] == "codex":
@@ -43,19 +83,8 @@ def complete_messages(messages, config=None, *, timeout=110, max_tokens=None):
     payload = {"model": config["MODEL"], "messages": messages}
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
-    for attempt in range(3):
-        r = model_request(
-            config,
-            json=payload,
-            timeout=timeout,
-        )
-        if getattr(r, "status_code", 200) != 429:
-            break
-        delay = r.headers.get("Retry-After", "")
-        wait = int(delay) if delay.isdigit() else (12, 30, 0)[attempt]
-        if attempt == 2 or wait > 60:
-            raise ValueError("模型服务限流，请稍后重试")
-        time.sleep(wait)
+    r = http_response(config, payload, timeout)
+    check_cancelled()
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
@@ -65,15 +94,12 @@ def stream_messages(messages, config=None):
     if config["AI_PROVIDER"] == "codex":
         yield from codex_messages(messages, config)
         return
-    with model_request(
-        config,
-        json=dict(model=config["MODEL"], messages=messages, stream=True),
-        stream=True,
-        timeout=(10, 90),
-    ) as response:
+    payload = dict(model=config["MODEL"], messages=messages, stream=True)
+    with http_response(config, payload, 90, stream=True) as response:
         response.raise_for_status()
         written = False
         for line in response.iter_lines(chunk_size=128):
+            check_cancelled()
             if not line.startswith(b"data:"):
                 continue
             value = line[5:].strip()

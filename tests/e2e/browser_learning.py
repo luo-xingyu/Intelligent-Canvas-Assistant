@@ -41,5 +41,17 @@ with sync_playwright() as p:
         page.get_by_text("导出学习记录", exact=True).click()
     backup = json.loads(progress.value.path().read_text("utf8"))
     assert backup["prefs"]["openTabs"] and "archive.policies" not in backup["prefs"]
+    assert "chat" not in backup
+    page.evaluate("""profile => {
+      const k = 'canvas.chat.v1.' + profile;
+      localStorage.setItem(k, JSON.stringify({rows:[{mine:true,text:'备份检查'}],context:[]}));
+      localStorage.setItem(k+'.preferences', JSON.stringify({minutes:15,notify:false}));
+    }""", backup["profile"])
+    page.get_by_label("本地备份包含对话").click()
+    with page.expect_download() as local:
+        page.get_by_text("导出学习记录", exact=True).click()
+    restored = json.loads(local.value.path().read_text("utf8"))
+    assert json.loads(restored["chat"]["current"])["rows"][0]["text"] == "备份检查"
+    assert restored["prefs"]["preferences"]["minutes"] == 15
     browser.close()
     print("PASS reading, page bookmark, Markdown, diagnostics and progress export")

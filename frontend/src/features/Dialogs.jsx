@@ -39,7 +39,8 @@ import {
   reminders,
 } from "./workspace";
 import { Skills, SkillEditor } from "./Skills";
-import { Downloads, School, UploadChoice } from "./School";
+import { Downloads } from "./Downloads";
+import { School, UploadChoice } from "./School";
 import { ServiceForm } from "./SettingsForms";
 function Todo({ x, old }) {
   const [date, set] = useState(

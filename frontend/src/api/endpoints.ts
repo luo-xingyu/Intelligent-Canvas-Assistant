@@ -12,7 +12,13 @@ type Job = Id & { status: string; token?: string };
 type Board = { skills: Record<string, Fields>; jobs: Job[] };
 type Hits = [string, string, string, number, string][];
 type Parts = [string, string][];
+export type RuntimeJob = {
+  state?: string; text?: string; enabled?: boolean; managed?: boolean;
+  percent?: number; system?: boolean;
+};
+export type Health = {canvas?: string; pan?: string; video?: string; busy?: boolean; error?: string};
 type Outputs = {
+  accountHealth: Health;
   archive: {jobs: Fields[]; done: Record<string, Fields>; count: number};
   noteHits: [string,number,string][];
   pageText: { count: number; page: number; text: string };
@@ -30,7 +36,7 @@ type Outputs = {
   };
   videoTools: { tool: string; label: string }[];
   school: Fields;
-  runtime: Fields;
+  runtime: {jobs: Record<string, RuntimeJob>};
   agentConfig: { mcpServers: Fields };
   codex: Fields;
   dashboard: Board;
@@ -80,6 +86,7 @@ type Outputs = {
   };
 };
 type Inputs = {
+  accountHealth: Fields;
   archive: Fields;
   noteHits: {q:string};
   pageText: { id: string; page: number };

@@ -16,6 +16,8 @@ with tempfile.TemporaryDirectory() as temp:
         import student
         import profile_store
         import archive_jobs
+        import school
+        import runtime_manager
         from documents import render, parse
 
         assert Path(service.__file__).resolve().parent == app_dir
@@ -36,6 +38,9 @@ with tempfile.TemporaryDirectory() as temp:
         assert profile_store.read(obj.db, dashboard=True)["todos"] == obj.s["todos"]
         assert not student.restore_queue(obj)
         assert not archive_jobs.load(obj)["jobs"]
+        profile_store.save_transfers(obj.db, "recordings", [dict(state="下载中", id="10")])
+        assert school.video_jobs(service.Service(root))[0]["state"] == "暂停"
+        assert "RapidOCR" in runtime_manager.inspect("ocr")
         assert parse("lecture.pdf", render("Lecture 5"))
         print("Verified installed runtime: migration, reopen, backup, queues, PDF")
     finally:

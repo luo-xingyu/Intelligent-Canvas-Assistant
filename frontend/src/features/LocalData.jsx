@@ -1,5 +1,5 @@
 import { confirmAction } from "./confirmAction";
-import { portable, combine } from "./portable.mjs";
+import { portable, combine, validateConversations, conversationChanges } from "./portable.mjs";
 import { Button, Alert, Popconfirm, Select, Switch, Upload } from "antd";
 import { useEffect, useState } from "react";
 import { api } from "../api/endpoints";
@@ -18,6 +18,7 @@ function download(name, value) {
 }
 export default function LocalData({ data }) {
   const prefix = "canvas.chat.v1." + data.profile + ".";
+  const [withChat, includeChat] = useState(false);
   const [stats, set] = useState(),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
@@ -73,6 +74,14 @@ export default function LocalData({ data }) {
         prefs,
         notes,
       };
+      if (!toCloud && withChat) {
+        bundle.chat = {
+          current: localStorage.getItem(prefix.slice(0, -1)),
+          title: JSON.parse(localStorage.getItem(prefix + "activeTitle") ?? '""'),
+          sessions: JSON.parse(localStorage.getItem(prefix + "sessions") ?? "[]"),
+        };
+        if (!validateConversations(bundle.chat)) throw Error("对话记录不完整，请先检查本地记录");
+      }
       if (new Blob([JSON.stringify(bundle)]).size > 40 * 1024 ** 2)
         throw Error("学习记录超过 40 MB，请单独迁移笔记目录");
       if (toCloud) {
@@ -106,6 +115,12 @@ export default function LocalData({ data }) {
       const changes = [],
         notes = input.notes || {};
       let conflicts = 0;
+      if (input.chat) {
+        if (!file || input.format !== "zhike-progress-2") throw Error("仅接受本账号的本地对话备份");
+        const chat = conversationChanges(prefix, input.chat, policy, localStorage);
+        conflicts += chat.filter(([, old]) => old !== null).length;
+        changes.push(...chat);
+      }
       for (const [k, v] of Object.entries(input.prefs)) {
         if (!portable(k, v)) throw Error("记录有误，请使用知课导出的备份");
         const old = localStorage.getItem(prefix + k);
@@ -119,7 +134,7 @@ export default function LocalData({ data }) {
       }
       if (
         !(await confirmAction(
-          "将写入 " +
+          (input.chat ? "备份含对话。将写入 " : "将写入 ") +
             changes.length +
             " 组学习记录，已有 " +
             conflicts +
@@ -217,6 +232,10 @@ export default function LocalData({ data }) {
         包含课程偏好、批注、复习卡、录屏记录、云盘绑定及当前课程的 Markdown
         笔记。请妥善保管备份。合并时保留本机进度，同名笔记另存副本。不会迁移密钥或启用自动归档。
       </small>
+      <div className="flow">
+        <Switch checked={withChat} onChange={includeChat} aria-label="本地备份包含对话" />
+        本地导出包含对话（不会上传云盘）
+      </div>
       <div className="flow">
         同名记录
         <Select

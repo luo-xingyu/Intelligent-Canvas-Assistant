@@ -393,7 +393,7 @@ function newSession(i) {
       raw: old,
       at: Date.now(),
     });
-  write("sessions", list.slice(0, 25));
+  write("sessions", list);
   write("activeTitle", picked?.title || "");
   if (picked) localStorage.setItem(historyKey, picked.raw);
   else localStorage.removeItem(historyKey);

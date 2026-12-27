@@ -5,11 +5,22 @@ import zipfile
 from functools import lru_cache
 
 
-@lru_cache
-def reader():
+OCR_DIR = Path("data/ocr-1.4.4")
+OCR_MODELS = {"det": "ch_PP-OCRv4_det_infer.onnx", "rec": "ch_PP-OCRv4_rec_infer.onnx",
+              "cls": "ch_ppocr_mobile_v2.0_cls_infer.onnx"}
+
+
+def load_reader(folder=None):
     from rapidocr_onnxruntime import RapidOCR
 
-    return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+    paths = {key + "_model_path": str((folder / name).resolve())
+             for key, name in OCR_MODELS.items()} if folder else {}
+    return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1, **paths)
+
+
+@lru_cache
+def reader():
+    return load_reader(OCR_DIR if OCR_DIR.exists() else None)
 
 
 def ocr_image(raw):

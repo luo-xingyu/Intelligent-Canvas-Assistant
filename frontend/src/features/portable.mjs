@@ -5,6 +5,7 @@ const record = (v) => v && typeof v === "object" && !Array.isArray(v);
 const timed = (x) => Array.isArray(x) && num(x[0]) && x[0] >= 0 && str(x[1]);
 const grade = (x) => record(x) && str(x.name);
 export function portable(k, v) {
+  if (k === "preferences") return record(v) && [0, 5, 15, 30, 60].includes(v.minutes) && typeof v.notify === "boolean";
   if (/^(openTabs|recent|review\.progress\..+)$/.test(k)) return list(v, str);
   if (k === "courseStyles")
     return (
@@ -92,4 +93,50 @@ export function combine(k, a, b) {
   const key = (x) => JSON.stringify(x?.id ?? x);
   const seen = new Set(a.map(key));
   return [...a, ...b.filter((x) => !seen.has(key(x)))];
+}
+
+// Chat text is private. Only an explicitly requested local export can include it.
+export function validateConversations(bundle) {
+  function validRaw(raw) {
+    if (!str(raw)) return false;
+    try {
+      const chat = JSON.parse(raw);
+      return record(chat) && list(chat.rows, r => record(r) && str(r.text) && typeof r.mine === "boolean")
+        && list(chat.context ?? [], str) && str(chat.next ?? "") && str(chat.inlineId ?? "");
+    } catch {
+      return false;
+    }
+  }
+  return record(bundle) && str(bundle.title) &&
+    (bundle.current === null || validRaw(bundle.current)) &&
+    list(bundle.sessions, row => record(row) && str(row.title) && num(row.at) && validRaw(row.raw));
+}
+
+export function conversationChanges(prefix, backup, policy, storage) {
+  if (!validateConversations(backup)) throw Error("对话备份不完整，未导入");
+  const currentKey = prefix.slice(0, -1);
+  const current = storage.getItem(currentKey);
+  const sessions = storage.getItem(prefix + "sessions");
+  const title = storage.getItem(prefix + "activeTitle");
+  const changes = [];
+  const incoming = [...backup.sessions];
+  if (current && policy === "合并" && backup.current && backup.current !== current)
+    incoming.unshift({ title: backup.title || "导入的对话", at: Date.now(), raw: backup.current });
+  if (backup.current && (!current || policy === "使用备份")) {
+    changes.push([currentKey, current, backup.current],
+      [prefix + "activeTitle", title, JSON.stringify(backup.title)]);
+  }
+  if (sessions === null || policy !== "保留本机") {
+    let rows = incoming;
+    if (sessions && policy === "合并") {
+      rows = JSON.parse(sessions);
+      const seen = new Set(rows.map(r => r.raw));
+      for (const row of incoming) {
+        if (!seen.has(row.raw) && row.raw !== current) rows.push(row);
+        seen.add(row.raw);
+      }
+    }
+    changes.push([prefix + "sessions", sessions, JSON.stringify(rows)]);
+  }
+  return changes;
 }

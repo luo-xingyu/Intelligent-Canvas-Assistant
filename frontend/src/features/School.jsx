@@ -496,38 +496,3 @@ export function School({ site, upload, courseName, courseId, target }) {
     </>
   );
 }
-export function Downloads({ compact = false } = {}) {
-  const [jobs, set] = useState([]);
-  useEffect(() => {
-    const c = new AbortController();
-    let timer;
-    async function load() {
-      try {
-        const r = await api("school", { site: "video", op: "jobs" }, c.signal);
-        set(r.jobs);
-        if (r.jobs.some((j) => ["排队中", "下载中"].includes(j.state)))
-          timer = setTimeout(load, 1000);
-      } catch (e) {
-        if (!c.signal.aborted) tell(e.message);
-      }
-    }
-    load();
-    return () => {
-      c.abort();
-      clearTimeout(timer);
-    };
-  }, []);
-  if (compact && !jobs.length) return null;
-  return (
-    <div id="schoolJobs">
-      <h2>录播下载</h2>
-      <p>保存在下载目录的「课程录屏」文件夹。关闭此面板不影响下载。</p>
-      {jobs.map((j, i) => (
-        <div className="line" key={i}>
-          {j.name} · {j.kind} · {j.state} {j.progress}
-        </div>
-      ))}
-      {!jobs.length && "暂无下载任务"}
-    </div>
-  );
-}

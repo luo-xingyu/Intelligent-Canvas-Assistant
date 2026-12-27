@@ -190,6 +190,43 @@ def fetch(url, path, progress, expected, algorithm="sha256"):
         raise ValueError("下载文件校验失败，请重新下载。")
 
 
+def manage_ocr(op, update):
+    """Only extract the three validated weights. Never install downloaded Python code."""
+    import documents
+    import zipfile
+
+    target = documents.OCR_DIR
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or (target.exists() and
+            any(p.name not in documents.OCR_MODELS.values() or p.is_symlink()
+                or not p.is_file() for p in target.iterdir())):
+        raise ValueError("识别模型目录中有其他文件，请先检查")
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        stage = Path(tmp) / "new"
+        old = Path(tmp) / "previous"
+        if op == "repairOCR":
+            wheel = Path(tmp) / "model.whl"
+            fetch("https://files.pythonhosted.org/packages/ba/12/1e5497183bdbe782dbb91bad1d0d2297dba4d2831b2652657f7517bfc6df/rapidocr_onnxruntime-1.4.4-py3-none-any.whl",
+                  wheel, update, "971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf")
+            stage.mkdir()
+            with zipfile.ZipFile(wheel) as package:
+                for name in documents.OCR_MODELS.values():
+                    (stage / name).write_bytes(package.read("rapidocr_onnxruntime/models/" + name))
+            documents.load_reader(stage)
+        else:
+            documents.load_reader()
+        if target.exists():
+            target.rename(old)
+        try:
+            if stage.exists():
+                stage.rename(target)
+        except OSError:
+            if old.exists():
+                old.rename(target)
+            raise
+        documents.reader.cache_clear()
+
+
 def install_model(key, progress):
     import retrieval
 
@@ -289,16 +326,13 @@ def inspect(key, explicit=False):
             return "Windows 浏览器已通过试开" if explicit else "Windows 浏览器可用"
         return probe_browser(visible=explicit)
     if key == "ocr":
-        if not explicit:
-            from importlib.util import find_spec
+        from importlib.metadata import version
+        import documents
 
-            if find_spec("rapidocr_onnxruntime") is None:
-                raise ValueError("OCR 组件缺失")
-            return "RapidOCR · 首次识别时加载"
-        from documents import reader
-
-        reader()
-        return "RapidOCR · 随应用安装"
+        if explicit:
+            documents.reader()
+        return ("RapidOCR 1.4.4 · 独立模型" if documents.OCR_DIR.exists()
+                else "RapidOCR " + version("rapidocr_onnxruntime") + " · 内置模型")
     if key == "codex":
         import codex_bridge
 
@@ -326,6 +360,12 @@ def work(key, op):
             jobs[key] = dict(text=text, percent=percent, state=state, **extra)
 
     try:
+        if key == "ocr":
+            import documents
+            if op in ("repairOCR", "removeOCR"):
+                manage_ocr(op, update)
+            update(inspect(key, op != "scan"), state="ready", managed=documents.OCR_DIR.exists())
+            return
         if op == "system":
             cmd = system_installer()
             if not cmd:
@@ -363,7 +403,7 @@ def work(key, op):
                 msg, state="error", system=op == "install" and bool(system_installer())
             )
         elif key == "ocr":
-            update("内置组件无法加载，请通过应用更新修复。", state="error")
+            update("识别模型不可用，请检查网络和磁盘空间后修复。", state="error")
         else:
             update(
                 "下载或校验失败，请检查网络与磁盘空间。"
@@ -398,7 +438,10 @@ def handle(d):
     key = d.get("key")
     if key == "libraries":
         key = "browser"
-    if op not in ("status", "scan", "check", "install", "enable", "disable", "system"):
+    if op in ("repairOCR", "removeOCR"):
+        if key != "ocr" or d.get("confirm") is not True:
+            raise ValueError("请确认识别模型变更")
+    elif op not in ("status", "scan", "check", "install", "enable", "disable", "system"):
         raise ValueError("未知操作")
     if op not in ("status", "scan") and key not in NAMES:
         raise ValueError("未知组件")

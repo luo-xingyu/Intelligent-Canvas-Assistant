@@ -87,3 +87,25 @@ def test_non_api_settings_preserve_api_credentials(tmp_path, monkeypatch):
                 OLLAMA_URL="http://example.test",
             )
         )
+
+
+def test_http_stop_before_retry(monkeypatch):
+    import ai_gateway
+    key = "cancel-before-retry"
+    token = codex_bridge.request_key.set(key)
+    calls = []
+    class Busy:
+        status_code = 503
+        headers = {}
+    def post(*args, **kwargs):
+        calls.append(1)
+        codex_bridge.cancel(key)
+        return Busy()
+    monkeypatch.setattr(ai_gateway, "model_request", post)
+    try:
+        with pytest.raises(ValueError, match="已停止"):
+            ai_gateway.http_response({}, {}, 10)
+        assert len(calls) == 1
+    finally:
+        codex_bridge.request_key.reset(token)
+        codex_bridge.cancelled.pop(key, None)

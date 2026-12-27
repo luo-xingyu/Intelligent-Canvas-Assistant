@@ -247,3 +247,16 @@ def test_checksum_manifest_requires_exact_unambiguous_filename(monkeypatch):
             updater.expected_digest({"name": file}, sums, base, True)
     monkeypatch.setattr(updater, "github", lambda *args: (line + "\r\n").encode())
     assert updater.expected_digest({"name": file}, sums, base, True) == "a" * 64
+
+
+def test_record_resume_is_account_scoped(tmp_path):
+    import profile_store
+    from types import SimpleNamespace
+    one = SimpleNamespace(db=tmp_path / "one.db")
+    two = SimpleNamespace(db=tmp_path / "two.db")
+    profile_store.save_transfers(one.db, "recordings", [
+        dict(id="1", state="下载中"), dict(id="2", state="已保存")])
+    assert school.video_jobs(two) == []
+    assert school.video_jobs(one)[0]["state"] == "暂停"
+    school.handle(one, dict(site="video", op="clearJobs"))
+    assert [j["id"] for j in school.video_jobs(one)] == ["1"]

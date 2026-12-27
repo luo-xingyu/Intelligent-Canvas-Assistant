@@ -1,10 +1,10 @@
 import { modal } from "./workspace";
 import { useEffect, useState } from "react";
 import { Button, Progress, Popconfirm, Alert } from "antd";
-import { api } from "../api/endpoints";
+import { api, type Health, type RuntimeJob } from "../api/endpoints";
 import { useAppStore } from "../stores/useAppStore";
 
-const labels = {
+const labels: Record<string, string[]> = {
   browser: [
     "校园登录浏览器与系统依赖",
     "未找到可用浏览器时，下载 Chromium（Windows 约 320 MB，Linux 约 210 MB），仅安装到当前用户目录。",
@@ -15,8 +15,8 @@ const labels = {
   ocr: ["图片文字识别", "RapidOCR"],
 };
 
-export function Runtime({ resume = null }) {
-  const [health, show] = useState(null);
+export function Runtime({ resume }: {resume?: () => void}) {
+  const [health, show] = useState<Health | null>(null);
   async function exportReport() {
     try {
       const data = await api("runtime", { op: "diagnostics" });
@@ -26,7 +26,7 @@ export function Runtime({ resume = null }) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch (e) {
-      report(e.message);
+      report((e as Error).message);
     }
   }
   async function scan() {
@@ -35,16 +35,16 @@ export function Runtime({ resume = null }) {
     try {
       show(await api("accountHealth", {}));
     } catch (e) {
-      show({ error: e.message });
+      show({ error: (e as Error).message });
     }
   }
-  const [jobs, set] = useState({});
+  const [jobs, set] = useState<Record<string, RuntimeJob>>({});
   const [error, report] = useState("");
-  const [request, action] = useState({ op: resume ? "status" : "scan" });
+  const [request, action] = useState<{op:string; key?:string; confirm?:boolean}>({ op: resume ? "status" : "scan" });
   useEffect(() => {
-    let timer;
+    let timer: number | undefined;
     const controller = new AbortController();
-    async function poll(body) {
+    async function poll(body: typeof request) {
       try {
         const result = await api("runtime", body, controller.signal);
         if (controller.signal.aborted) return;
@@ -64,9 +64,9 @@ export function Runtime({ resume = null }) {
           return;
         }
         if (Object.values(result.jobs).some((j) => j.state === "busy"))
-          timer = setTimeout(() => poll({ op: "status" }), 700);
+          timer = window.setTimeout(() => poll({ op: "status" }), 700);
       } catch (e) {
-        if (!controller.signal.aborted) report(e.message);
+        if (!controller.signal.aborted) report((e as Error).message);
       }
     }
     poll(request);
@@ -92,7 +92,7 @@ export function Runtime({ resume = null }) {
           {health?.canvas && (
             <div className="flow">
               <span>Canvas · {health.canvas}</span>
-              {["pan", "video"].map((site) => (
+              {(["pan", "video"] as const).map((site) => (
                 <Button key={site} onClick={() => modal("school", { site })}>
                   {site === "pan" ? "交大云盘" : "课程录屏"} · {health[site]}
                 </Button>
@@ -108,7 +108,7 @@ export function Runtime({ resume = null }) {
         const busy = job.state === "busy";
         const ready = job.state === "ready";
         const model = ["embedding", "rerank"].includes(key);
-        const go = (op) => action({ op, key, confirm: true });
+        const go = (op: string) => action({ op, key, confirm: true });
         return (
           <div
             key={key}
@@ -143,6 +143,20 @@ export function Runtime({ resume = null }) {
                   >
                     {job.enabled ? "停用" : "启用"}
                   </Button>
+                )}
+                {key === "ocr" && (
+                  <>
+                    <Popconfirm title="下载独立识别模型？" description="约 15 MB，校验通过后启用，不影响原有资料。"
+                      onConfirm={() => go("repairOCR")} okText="下载" cancelText="取消">
+                      <Button>{job.managed || !ready ? "修复识别模型" : "安装独立模型"}</Button>
+                    </Popconfirm>
+                    {job.managed && (
+                      <Popconfirm title="移除独立模型并恢复内置识别？" onConfirm={() => go("removeOCR")}
+                        okText="移除" cancelText="取消">
+                        <Button>恢复内置</Button>
+                      </Popconfirm>
+                    )}
+                  </>
                 )}
                 {key !== "ocr" && (resume || !ready) && (
                   <Popconfirm

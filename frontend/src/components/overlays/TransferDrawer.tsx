@@ -4,7 +4,7 @@ import {
   CloudTasks,
   useCloudCount,
 } from "../../features/CloudTransfers";
-import { Downloads } from "../../features/School";
+import { Downloads } from "../../features/Downloads";
 import {
   clearArchives,
   ArchiveTasks,
@@ -32,6 +32,8 @@ export default function TransferDrawer() {
   const open = useAppStore((s) => s.drawer === "transfers");
   const { rows, error } = useTransferStore();
   const [page, setPage] = useState(1);
+  const [videoCount, setVideoCount] = useState(0);
+  const [clearVideo, clear] = useState(0);
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / 40)));
   const visible = rows.slice((current - 1) * 40, current * 40);
   return (
@@ -48,6 +50,7 @@ export default function TransferDrawer() {
             onClick={() => {
               clearCloud();
               clearArchives();
+              clear(n => n + 1);
               void refresh("clear");
             }}
           >
@@ -66,10 +69,10 @@ export default function TransferDrawer() {
           action={<Button onClick={() => void refresh()}>重新加载</Button>}
         />
       )}
-      {open && <Downloads compact />}
+      {open && <Downloads compact count={setVideoCount} clear={clearVideo} />}
       <CloudTasks />
       <ArchiveTasks />
-      {!error && !cloudCount && !archiveCount && !rows.length && (
+      {!error && !videoCount && !cloudCount && !archiveCount && !rows.length && (
         <Empty description="暂无文件传输" />
       )}
       {rows.length > 40 && (

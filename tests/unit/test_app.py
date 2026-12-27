@@ -1172,3 +1172,64 @@ def test_concurrent_readers_share_download(s):
         release.set()
         assert first.result() == second.result() == b"same"
     assert calls == ["f4"]
+
+
+def test_detached_analysis_rejects_manual_change(s, monkeypatch):
+    import service
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    started, finish = Event(), Event()
+    def extract(*args):
+        started.set()
+        assert finish.wait(5)
+        return {"rules": [["格式", "docx", "模型"]]}
+
+    monkeypatch.setattr(service, "extract", extract)
+    s.items["a1"]["pending"] = True
+    def analyze():
+        with app.app.test_client() as client:
+            return client.post("/api/analyze", json={"id": "a1"}, headers={"X-Canvas": "local"})
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(analyze)
+        assert started.wait(5)
+        try:
+            assert app.lock.acquire(timeout=1)
+            try:
+                s.items["a1"].update(edited=True, rules=[["格式", "pdf", "手动"]])
+            finally:
+                app.lock.release()
+        finally:
+            finish.set()
+        assert result.result().status_code == 400
+    assert s.items["a1"]["rules"][0][1] == "pdf"
+
+
+def test_job_cancellation_during_analysis(s, monkeypatch):
+    import workflows
+    job = dict(id="j", lines=["要求"], ids=["a1"], status="等待", log=[])
+    s.s["jobs"] = {"j": job}
+    def interrupt(view, staged):
+        job["status"] = "已取消"
+        staged.update(status="完成")
+        view.items["a1"]["rules"] = [["格式", "bad", "过期"]]
+    monkeypatch.setattr(workflows, "advance", interrupt)
+    app.advance_job(s, job)
+    assert job["status"] == "已取消"
+    assert s.items["a1"].get("rules") != [["格式", "bad", "过期"]]
+
+
+def test_background_index_only_reads_local_revision(s):
+    import time
+    s.items.clear()
+    for i in range(2):
+        s.items[str(i)] = dict(id=str(i), kind="f", rev=str(i)*24, name="file.txt")
+    (s.root / ("1"*24)).write_text("lecture notes", "utf8")
+    app.index_cached(s)
+    for _ in range(200):
+        if not s.index_busy:
+            break
+        time.sleep(.01)
+    assert not s.index_busy
+    assert s.items["1"]["parts"][0][1] == "lecture notes"
+    assert "error" not in s.items["0"] and "parts" not in s.items["0"]
