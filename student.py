@@ -116,7 +116,7 @@ def queue(s, d):
             queues[str(s.root)] = restore_queue(s)
         jobs = queues[str(s.root)]
         if d.get("op") == "clear":
-            jobs[:] = [j for j in jobs if j["status"] not in ("已跳过", "已下载", "已写入同步目录", "已取消")]
+            jobs[:] = [j for j in jobs if j["status"] not in ("已缓存", "已跳过", "已下载", "已写入同步目录", "已取消")]
         elif d.get("op") in ("pauseAll", "resumeAll", "retryAll"):
             states, target = {
                 "pauseAll": ({"等待","传输中"}, "暂停"),
@@ -152,7 +152,8 @@ def queue(s, d):
             if d.get("profile", s.root.name) != s.root.name:
                 raise ValueError("当前账号已变更，请重新选择")
             cloud = bool(d.get("cloud"))
-            target = root(s, cloud)
+            cache_only = bool(d.get("cacheOnly"))
+            target = s.root.resolve() if cache_only else root(s, cloud)
             done = delivered(s)
             queued = {(j["path"], j["rev"]) for j in jobs
                       if j["status"] in ("等待", "传输中", "暂停")}
@@ -167,7 +168,7 @@ def queue(s, d):
                     ).split("/")
                     if t
                 ]
-                dest = target.joinpath(*folder, safe(f["name"]))
+                dest = target / f["rev"] if cache_only else target.joinpath(*folder, safe(f["name"]))
                 if not dest.resolve().is_relative_to(target):
                     raise PermissionError("目录不可用")
                 if d.get("semester"):
@@ -189,7 +190,7 @@ def queue(s, d):
                         id=i,
                         rev=f["rev"],
                         name=f["name"],
-                        cloud=cloud,
+                        cloud=cloud, cacheOnly=cache_only,
                         path=str(dest),
                         status="等待",
                         bytes=0,
@@ -225,7 +226,10 @@ def transfer(s, j):
         if f["rev"] != j["rev"]:
             raise ValueError()
         p = Path(j["path"])
-        if not p.resolve().is_relative_to(root(s, j["cloud"])):
+        if j.get("cacheOnly"):
+            if p.resolve() != (s.root / f["rev"]).resolve() or not p.resolve().is_relative_to(s.root.resolve()):
+                raise PermissionError("缓存路径无效")
+        elif not p.resolve().is_relative_to(root(s, j["cloud"])):
             raise PermissionError()
 
         p.parent.mkdir(exist_ok=True, parents=True)
@@ -247,6 +251,11 @@ def transfer(s, j):
         source = s.cached_path(j["id"], progress=checkpoint)
         if source != s.root / j["rev"]:
             raise ValueError("资料版本已变化")
+        if j.get("cacheOnly"):
+            with guard:
+                checkpoint(source.stat().st_size)
+                j.update(status="已缓存", total=j["bytes"])
+            return
         checkpoint(0)
         j["total"] = source.stat().st_size
         prior = delivered(s).get(str(p), {})

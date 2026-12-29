@@ -144,7 +144,10 @@ export default function TransferDrawer() {
         )}
         {visible.map((r) => (
           <section key={r.key}>
-            <h3>{r.name}</h3>
+            <h3>
+              {r.cacheOnly ? "离线 · " : ""}
+              {r.name}
+            </h3>
             {r.status} {r.error}
             {r.status === "传输中" && (
               <div>

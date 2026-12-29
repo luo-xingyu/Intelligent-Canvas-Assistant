@@ -249,3 +249,33 @@ def resume_download(s, path, key):
         folder.rmdir()
         return dict(name=dest.name, folder=str(base), resumed=offset)
     raise ValueError("存在过多同名文件")
+
+
+# One bounded, session-scoped copy for page turns. Never persist a signed URL.
+from threading import Lock
+_pdf_lock = Lock()
+_pdf_cache = (None, None)
+
+
+def pdf_bytes(key):
+    global _pdf_cache
+    with _pdf_lock:
+        def validate():
+            item = handles.get(key)
+            if (not item or item[0] < time.monotonic() or item[1] != "pan"
+                    or school.sessions.get("pan") is not item[2]
+                    or not item[3].lower().endswith(".pdf")):
+                raise ValueError("请重新打开云盘 PDF")
+            return item[3]
+
+        path = validate()
+        if key != _pdf_cache[0]:
+            data = bytearray()
+            with remote(source(path)) as r:
+                for block in r.iter_content(128 * 1024):
+                    data.extend(block)
+                    if len(data) > 40 * 1024 * 1024:
+                        raise ValueError("超过 40 MB，请使用原版 PDF 预览")
+            validate()
+            _pdf_cache = (key, bytes(data))
+        return _pdf_cache[1]

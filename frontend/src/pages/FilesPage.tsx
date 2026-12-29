@@ -14,7 +14,6 @@ import {
   Input,
   Modal,
   Select,
-  Segmented,
   Space,
   Table,
   Tree,
@@ -83,7 +82,20 @@ export default function FilesPage({ scope }: { scope?: string }) {
   const all = Object.values(data.items).filter(
     (x): x is Material => x.kind === "f",
   );
-  useTransferStore((s) => s.rows);
+  const transfers = useTransferStore((s) => s.rows);
+  const [notes, noteIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (mode !== "有笔记") return;
+    const c = new AbortController();
+    api("noted", {}, c.signal)
+      .then((r) => {
+        if (!c.signal.aborted) noteIds(r.ids);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) tell(e.message);
+      });
+    return () => c.abort();
+  }, [mode, data.profile]);
   const recent = pref<string[]>(key + "recent", []),
     downloaded = pref<string[]>(key + "downloads", []);
   const files = all.filter((x) => !course || x.course === course);
@@ -98,12 +110,21 @@ export default function FilesPage({ scope }: { scope?: string }) {
       (!category || category === x.category) &&
       (!path || (x.course + "/" + folder(x) + "/").startsWith(path + "/")) &&
       (mode === "全部" ||
-        (mode === "收藏"
-          ? stars
-          : mode === "最近"
-            ? recent
-            : downloaded
-        ).includes(x.id)),
+        (mode === "离线可用"
+          ? x.cached ||
+            transfers.some((t) => t.id === x.id && t.status === "已缓存")
+          : mode === "已归档"
+            ? archiveLabel(x) === "已归档"
+            : mode === "作业附件"
+              ? x.category === "作业附件"
+              : mode === "有笔记"
+                ? notes.includes(x.id)
+                : (mode === "收藏"
+                    ? stars
+                    : mode === "最近"
+                      ? recent
+                      : downloaded
+                  ).includes(x.id))),
   );
   const rows = pool
     .filter((x) =>
@@ -204,17 +225,43 @@ export default function FilesPage({ scope }: { scope?: string }) {
     />
   );
   return (
-    <div className="files sheet" onKeyDown={e=>{
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"&&!(e.target as HTMLElement).closest("input,textarea,[contenteditable=true]")){
-        e.preventDefault(); pick(rows.map(x=>x.id));
-      }
-    }}>
-      {history && <FileHistory file={history} close={()=>compare(undefined)} />}
+    <div
+      className="files sheet"
+      onKeyDown={(e) => {
+        if (
+          (e.ctrlKey || e.metaKey) &&
+          e.key.toLowerCase() === "a" &&
+          !(e.target as HTMLElement).closest(
+            "input,textarea,[contenteditable=true]",
+          )
+        ) {
+          e.preventDefault();
+          pick(rows.map((x) => x.id));
+        }
+      }}
+    >
+      {history && (
+        <FileHistory file={history} close={() => compare(undefined)} />
+      )}
       <div className="flow between">
-        <Segmented
+        <Select
+          style={{ minWidth: 132 }}
+          aria-label="资料范围"
           data-testid="file-view"
           value={mode}
-          options={["全部", "收藏", "最近", "已下载"]}
+          options={[
+            "全部",
+            "收藏",
+            "最近",
+            "已下载",
+            "离线可用",
+            "已归档",
+            "作业附件",
+            "有笔记",
+          ].map((value) => ({
+            value,
+            label: value === "全部" ? "全部资料" : value,
+          }))}
           onChange={(v) => {
             resetSearch();
             view(v);
@@ -312,12 +359,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
         <Button type="text" onClick={reset}>
           重置
         </Button>
-        <Button
-          type="link"
-          onClick={() =>
-            pick(rows.map((x) => x.id))
-          }
-        >
+        <Button type="link" onClick={() => pick(rows.map((x) => x.id))}>
           全选结果 · {rows.length}
         </Button>
       </div>
@@ -378,13 +420,23 @@ export default function FilesPage({ scope }: { scope?: string }) {
             tabIndex: 0,
             "data-testid": "file-" + x.id,
             onClick: (e) => {
-              if(!(e.target as HTMLElement).closest("input,button,label,a")){
-                if(e.shiftKey&&active&&rows.some(i=>i.id===active)){
-                  const a=rows.findIndex(i=>i.id===active),b=rows.indexOf(x);
-                  pick(rows.slice(Math.min(a,b),Math.max(a,b)+1).map(i=>i.id));
+              if (!(e.target as HTMLElement).closest("input,button,label,a")) {
+                if (e.shiftKey && active && rows.some((i) => i.id === active)) {
+                  const a = rows.findIndex((i) => i.id === active),
+                    b = rows.indexOf(x);
+                  pick(
+                    rows
+                      .slice(Math.min(a, b), Math.max(a, b) + 1)
+                      .map((i) => i.id),
+                  );
                   return;
                 }
-                if(e.ctrlKey||e.metaKey)pick(selected.includes(x.id)?selected.filter(id=>id!==x.id):[...selected,x.id]);
+                if (e.ctrlKey || e.metaKey)
+                  pick(
+                    selected.includes(x.id)
+                      ? selected.filter((id) => id !== x.id)
+                      : [...selected, x.id],
+                  );
               }
               focus(x.id);
               if (!(e.target as HTMLElement).closest("input,button,label"))
@@ -396,9 +448,11 @@ export default function FilesPage({ scope }: { scope?: string }) {
                 look(x.id);
               }
             },
-            onContextMenu: e=>{
+            onContextMenu: (e) => {
               e.preventDefault();
-              (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('button[title="更多"]')?.click();
+              (e.currentTarget as HTMLElement)
+                .querySelector<HTMLButtonElement>('button[title="更多"]')
+                ?.click();
             },
             onDoubleClick: () => look(x.id),
           })}
@@ -435,7 +489,23 @@ export default function FilesPage({ scope }: { scope?: string }) {
                       {x.name}
                       <small>
                         {[
-                          downloaded.includes(x.id) ? "已下载过" : x.cached ? "已缓存" : "",
+                          transfers.find(
+                            (t) =>
+                              t.id === x.id &&
+                              [
+                                "传输中",
+                                "等待",
+                                "暂停",
+                                "失败",
+                                "已缓存",
+                              ].includes(t.status),
+                          )?.status ||
+                            (x.cached
+                              ? "已缓存"
+                              : x.unavailable
+                                ? "不可下载"
+                                : "仅在线"),
+                          downloaded.includes(x.id) ? "已下载过" : "",
                           archiveLabel(x),
                           x.course,
                           folder(x) || x.category,
@@ -470,11 +540,11 @@ export default function FilesPage({ scope }: { scope?: string }) {
             },
             {
               title: "大小",
-              hidden: !files.some(file=>file.size!=null),
+              hidden: !files.some((file) => file.size != null),
               align: "right",
               width: 90,
               render: (_, x) =>
-                x.size!=null
+                x.size != null
                   ? x.size >= 1048576
                     ? (x.size / 1048576).toFixed(1) + " MB"
                     : Math.ceil(x.size / 1024) + " KB"
@@ -482,7 +552,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
             },
             {
               title: "更新时间",
-              hidden: !files.some(file=>file.modified),
+              hidden: !files.some((file) => file.modified),
               width: 110,
               align: "right",
               render: (_, x) => (x.modified ? date(x.modified) : "—"),
@@ -510,10 +580,20 @@ export default function FilesPage({ scope }: { scope?: string }) {
                     menu={{
                       items: [
                         {
-                          key:"preview",label:"预览",onClick:()=>look(x.id),
+                          key: "preview",
+                          label: "预览",
+                          onClick: () => look(x.id),
                         },
-                        {key:"download",label:"下载到本机",onClick:()=>enqueue([x.id])},
-                        {key:"history",label:"查看版本变化",onClick:()=>compare(x)},
+                        {
+                          key: "download",
+                          label: "下载到本机",
+                          onClick: () => enqueue([x.id]),
+                        },
+                        {
+                          key: "history",
+                          label: "查看版本变化",
+                          onClick: () => compare(x),
+                        },
                         {
                           key: "cloud",
                           label: "上传到交大云盘",
@@ -542,7 +622,11 @@ export default function FilesPage({ scope }: { scope?: string }) {
       </div>
       {!!selected.length && (
         <div className="selection flow" data-testid="file-actions">
-          <b>已选 {selected.length} 项{selected.some(id=>!rows.some(x=>x.id===id))&&"（含其他筛选结果）"}</b>
+          <b>
+            已选 {selected.length} 项
+            {selected.some((id) => !rows.some((x) => x.id === id)) &&
+              "（含其他筛选结果）"}
+          </b>
           <Button onClick={() => enqueue(selected)}>下载到本机</Button>
           <Button onClick={() => enqueue(selected, true)}>写入同步目录</Button>
           <Button onClick={() => dock(selected)}>问 AI</Button>

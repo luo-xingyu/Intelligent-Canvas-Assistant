@@ -163,3 +163,50 @@ def progress_cloud(s, d):
         if bundle.get("profile") != s.root.name or bundle.get("format") != "zhike-progress-2":
             raise ValueError("学习记录账号不匹配")
         return dict(bundle=bundle)
+
+
+def offline_courses(s, d):
+    """Only pull into the app cache. Never remove a user's exported copies."""
+    from student import queue
+    if d.get("profile") != s.root.name:
+        raise ValueError("课程账号已切换")
+    rules = s.s.setdefault("offlineCourses", {})
+    groups = {}
+    for f in s.items.values():
+        if f["kind"] != "f" or ("download" in f and not f["download"]):
+            continue
+        groups.setdefault(str(f.get("cid") or f["course"]), []).append(f)
+    if d.get("op") == "set":
+        keys = d["courses"]
+        limit = int(d["limit"])
+        if not keys or not all(k in groups for k in keys) or not 0 <= limit <= 102400 or d.get("confirm") is not True:
+            raise ValueError("请重新选择要离线保存的课程")
+        for k in keys:
+            if limit:
+                rules[k] = limit
+            else:
+                rules.pop(k, None)
+        s.save()
+    pending, summary = [], {}
+    for k, files in groups.items():
+        missing, used = [], 0
+        for f in files:
+            try:
+                used += (s.root / f["rev"]).stat().st_size
+            except FileNotFoundError:
+                missing.append(f)
+        needed = sum(f.get("size") or 0 for f in missing)
+        limit = rules.get(k, 0)
+        skipped = 0
+        for f in missing:
+            size = f.get("size")
+            if not limit or not size or size + used > limit * 1048576:
+                skipped += 1
+                continue
+            used += size
+            if d.get("op") != "set" or k in keys:
+                pending.append(f["id"])
+        summary[k] = dict(limit=limit, missing=len(missing), bytes=needed, skipped=skipped)
+    if pending and d.get("op") in ("set", "sync") and not getattr(s, "offline", False):
+        queue(s, dict(ids=pending, cacheOnly=True, auto=True))
+    return summary

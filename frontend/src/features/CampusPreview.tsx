@@ -8,7 +8,12 @@ import { Modal, Button, Select, Spin, Alert } from "antd";
 import { PlayCircle } from "lucide-react";
 import { api } from "../api/endpoints";
 import { read, write, modal } from "./workspace";
-import { Reader, Media, Photo } from "../components/common/QuickLookModal";
+import {
+  PDFReader,
+  Reader,
+  Media,
+  Photo,
+} from "../components/common/QuickLookModal";
 import FileTypeIcon from "../components/common/FileTypeIcon";
 
 function useOverlayEscape(open: boolean, close: () => void) {
@@ -82,6 +87,8 @@ export function CloudPreview({
   useOverlayEscape(true, close);
   const [url, set] = useState<string | null>(null),
     [error, fail] = useState("");
+  const [reading, openReader] = useState(false),
+    [page, turn] = useState(1);
   const inline =
     photo.test(row.name) ||
     movie.test(row.name) ||
@@ -104,7 +111,16 @@ export function CloudPreview({
       zIndex={1100}
       title={row.name}
       onCancel={close}
-      footer={<Button onClick={() => download([row])}>下载原件</Button>}
+      footer={
+        <>
+          {url && /\.pdf$/i.test(row.name) && (
+            <Button type="primary" onClick={() => openReader(!reading)}>
+              {reading ? "返回原件" : "分页阅读与搜索"}
+            </Button>
+          )}
+          <Button onClick={() => download([row])}>下载原件</Button>
+        </>
+      }
     >
       <div id="fileBody" data-campus-overlay="preview">
         {!inline ? (
@@ -116,7 +132,17 @@ export function CloudPreview({
         ) : photo.test(row.name) ? (
           <Photo url={url} />
         ) : /\.pdf$/i.test(row.name) ? (
-          <iframe src={url} title="云盘 PDF 预览" />
+          reading ? (
+            <div style={{ height: "100%", overflow: "auto" }}>
+              <PDFReader
+                id={"pan-" + url.split("/").pop()}
+                page={page}
+                turn={turn}
+              />
+            </div>
+          ) : (
+            <iframe src={url} title="云盘 PDF 预览" />
+          )
         ) : (
           <Media id={"pan." + space + "." + row.id} url={url} />
         )}

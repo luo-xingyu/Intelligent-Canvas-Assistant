@@ -1508,3 +1508,9 @@ kbd {
 .codexModel p {margin:8px 0}
 .codexModel small {display:block}
 @media(max-width:880px){.cliChoices{grid-template-columns:1fr;gap:0}}
+
+.pdfResult,.pdfThumbs button {background:var(--bg-surface);color:var(--text);padding:8px;border:0;cursor:pointer;border-radius:6px}
+.pdfResult {width:100%;text-align:left;overflow-wrap:anywhere}
+.pdfThumbs {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pdfThumbs img {display:block;width:100%;height:102px;object-fit:contain;margin-bottom:4px;background:var(--bg-canvas)}
+.pdfThumbs [aria-current=true],.pdfResult:hover,.pdfThumbs button:hover {box-shadow:inset 0 0 0 2px var(--accent)}

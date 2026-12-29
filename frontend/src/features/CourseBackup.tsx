@@ -2,6 +2,7 @@ import type { Material } from "../types/canvas";
 import type { SchoolRow } from "../api/endpoints";
 import { useRef, useState, useEffect } from "react";
 import {
+  InputNumber,
   Dropdown,
   Alert,
   Button,
@@ -14,6 +15,7 @@ import { api } from "../api/endpoints";
 import { read, write, modal, tell } from "./workspace";
 import { useAppStore } from "../stores/useAppStore";
 import { refresh } from "../stores/useTransferStore";
+import { ArchiveEstimate } from "./ArchiveEstimate";
 import { archiveCourse } from "./Archive";
 
 export default function CourseBackup({ course = "" }) {
@@ -28,6 +30,9 @@ export default function CourseBackup({ course = "" }) {
     [error, fail] = useState(""),
     [auto, enable] = useState(false),
     [scan, rescan] = useState(false);
+  const [limit, quota] = useState(1024);
+  const [enabled, keep] = useState(true);
+  const [capacity, setCapacity] = useState<number>();
   const stop = useRef(false);
   const [status, report] = useState("");
   const offline = target === "离线资料包";
@@ -64,6 +69,9 @@ export default function CourseBackup({ course = "" }) {
   function start(dest: string) {
     const t = terms.length === 1 ? terms[0] : "";
     choose(t);
+    quota(data?.offlineCourses?.[rows[0]?.key] || 1024);
+    keep(true);
+    setCapacity(undefined);
     pick(rows.filter((r) => !t || t === r.term).map((r) => r.key));
     report("");
     set(dest);
@@ -81,6 +89,12 @@ export default function CourseBackup({ course = "" }) {
         if (!r.space) throw Error("请先连接交大云盘");
         move(read("pan." + r.space + ".backupRoot", ""));
         connect(r.space);
+        void api("school", { site: "pan", op: "capacity" }, c.signal)
+          .then((v) => {
+            if (!c.signal.aborted && v.total != null && v.used != null)
+              setCapacity(v.total - v.used);
+          })
+          .catch(() => {});
       })
       .catch((e) => {
         if (!c.signal.aborted) fail(e.message);
@@ -109,6 +123,31 @@ export default function CourseBackup({ course = "" }) {
     };
     try {
       check();
+      if (target === "离线同步") {
+        const courses = chosen.map((x) => x.key);
+        const stats = await api("offlineCourses", {
+          op: "set",
+          profile: data.profile,
+          confirm: true,
+          courses,
+          limit: enabled ? limit : 0,
+        });
+        check();
+        const skipped = courses.reduce(
+          (n, k) => n + (stats[k]?.skipped || 0),
+          0,
+        );
+        set("");
+        tell(
+          !enabled
+            ? "已关闭自动缓存，已下载的文件仍保留"
+            : skipped
+              ? "已保存，" + skipped + " 份超出限额或大小未知，请手动下载"
+              : "已启用离线同步",
+        );
+        await refresh();
+        return;
+      }
       if (offline) {
         stop.current = false;
         const ready = [],
@@ -209,6 +248,7 @@ export default function CourseBackup({ course = "" }) {
             items: [
               { key: "本机", label: "下载全部资料" },
               { key: "交大云盘", label: "保存到交大云盘" },
+              { key: "离线同步", label: "设置离线同步" },
               { key: "离线资料包", label: "生成离线资料包" },
             ],
             onClick: ({ key }) => start(key),
@@ -228,7 +268,15 @@ export default function CourseBackup({ course = "" }) {
         cancelText={busy && offline ? "停止" : "关闭"}
         onCancel={() => (busy ? (stop.current = true) : set(""))}
         onOk={submit}
-        okText={offline ? "准备离线资料" : cloud ? "确认归档" : "开始下载"}
+        okText={
+          target === "离线同步"
+            ? "保存设置"
+            : offline
+              ? "准备离线资料"
+              : cloud
+                ? "确认归档"
+                : "开始下载"
+        }
         okButtonProps={{ disabled: !files.length || (cloud && !space) }}
       >
         <fieldset
@@ -243,7 +291,7 @@ export default function CourseBackup({ course = "" }) {
         >
           <div className="flow">
             <Segmented
-              options={["本机", "交大云盘", "离线资料包"]}
+              options={["本机", "交大云盘", "离线资料包", "离线同步"]}
               value={target}
               onChange={(v) => {
                 report("");
@@ -326,7 +374,33 @@ export default function CourseBackup({ course = "" }) {
               ))}
             </details>
           )}
-          {cloud && space ? (
+          {target === "离线同步" ? (
+            <>
+              <Checkbox
+                checked={enabled}
+                onChange={(e) => keep(e.target.checked)}
+              >
+                在本机缓存所选课程，以后同步时自动获取新版本
+              </Checkbox>
+              {enabled && (
+                <p>
+                  每门课限额{" "}
+                  <InputNumber
+                    aria-label="每门课缓存限额"
+                    min={1}
+                    max={102400}
+                    precision={0}
+                    value={limit}
+                    onChange={(v) => quota(v || 1024)}
+                  />{" "}
+                  MB
+                </p>
+              )}
+              <small>
+                仅缓存课程原件，不额外导出副本。关闭后保留已缓存的资料。断网启动需在设置中开启课程快照。
+              </small>
+            </>
+          ) : cloud && space ? (
             <>
               <div className="flow">
                 <Button
@@ -360,6 +434,13 @@ export default function CourseBackup({ course = "" }) {
                     </small>
                   </div>
                 ))}
+              <ArchiveEstimate
+                space={scope}
+                bindings={bindings}
+                files={files}
+                free={capacity}
+                scan={scan}
+              />
               <p>
                 自动建目录并保留课件原有层级。只上传有权保存的资料，不覆盖同名文件。
               </p>

@@ -339,6 +339,9 @@ class Service:
             from student import mirror
 
             mirror(self)
+        if self.s.get("offlineCourses"):
+            from local_data import offline_courses
+            offline_courses(self, dict(op="sync", profile=self.root.name))
         self.save()
 
     @staticmethod
@@ -449,6 +452,7 @@ class Service:
                 )
                 for k, v in self.items.items()
             },
+            offlineCourses=self.s.get("offlineCourses", {}),
             terms=self.s.get("terms", {}),
             courses=self.s.get("courseNames", {}),
             courseUpdates=[n for n in self.s.get("courseUpdates", []) if n["id"] in self.items],

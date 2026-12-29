@@ -1,5 +1,6 @@
 import type { Item } from "../types/canvas";
 type Mark = {
+  color?: string;
   id: number;
   text: string;
   note: string;
@@ -103,7 +104,7 @@ export function PageLayer({
                   data-mark={m.id}
                   style={{
                     ...box(r),
-                    background: "rgba(255,194,28,.43)",
+                    background: m.color || "rgba(255,194,28,.43)",
                     pointerEvents: "none",
                     mixBlendMode: "multiply",
                   }}
@@ -142,7 +143,27 @@ export function AnnotationList({
   append,
 }: ReadingProps & { append: (text: string, page: number) => void }) {
   const { marks, rects, id } = layer(),
-    [note, set] = useState("");
+    [note, set] = useState(""),
+    [color, pick] = useState("#ffca2870");
+  function exportMarks() {
+    const md = [
+      "# " + file.name,
+      ...marks.map(
+        (m) =>
+          "## 第 " +
+          m.page +
+          " 页\n\n> " +
+          m.text.replaceAll("\n", "\n> ") +
+          "\n\n" +
+          m.note,
+      ),
+    ].join("\n\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+    a.download = file.name + ".批注.md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   function update(next: Mark[]) {
     write(file.id + ".highlights", next);
     layer.setState({ marks: next, rects: [] });
@@ -152,8 +173,32 @@ export function AnnotationList({
   if (id !== file.id) return null;
   return (
     <>
+      {!!marks.length && (
+        <Button size="small" onClick={exportMarks}>
+          导出批注 Markdown
+        </Button>
+      )}
       {selection && rects.length ? (
         <>
+          <div className="flow">
+            {["#ffca2870", "#46c98c70", "#729aff70", "#fb728870"].map(
+              (v, i) => (
+                <Button
+                  key={v}
+                  size="small"
+                  aria-label={["黄色", "绿色", "蓝色", "红色"][i]}
+                  aria-pressed={color === v}
+                  style={{
+                    background: v,
+                    borderColor: color === v ? "var(--accent)" : undefined,
+                  }}
+                  onClick={() => pick(v)}
+                >
+                  {color === v ? "✓" : " "}
+                </Button>
+              ),
+            )}
+          </div>
           <Input.TextArea
             rows={2}
             value={note}
@@ -164,7 +209,7 @@ export function AnnotationList({
             type="primary"
             onClick={() =>
               update([
-                { id: Date.now(), text: selection, note, page, rects },
+                { color, id: Date.now(), text: selection, note, page, rects },
                 ...marks,
               ])
             }

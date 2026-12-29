@@ -106,6 +106,16 @@ export type ArchiveJob = {
   error?: string;
 };
 export type Outputs = {
+  noted: { ids: string[] };
+  offlineCourses: Record<
+    string,
+    { limit: number; missing: number; bytes: number; skipped: number }
+  >;
+  pdfNav: {
+    count: number;
+    outline: { title: string; page: number; depth: number }[];
+    matches: { title: string; page: number }[];
+  };
   background: {
     paused: boolean;
     indexed: number;
@@ -240,6 +250,15 @@ export type Outputs = {
   };
 };
 export type Inputs = {
+  noted: Fields;
+  offlineCourses: {
+    profile: string;
+    op?: "set";
+    limit?: number;
+    courses?: string[];
+    confirm?: boolean;
+  };
+  pdfNav: Id & { q?: string };
   background: {
     profile: string;
     op?: "pause" | "resume" | "first" | "retry";

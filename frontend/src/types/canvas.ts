@@ -79,6 +79,7 @@ export type Todo = {
   time?: string;
 };
 export type Snapshot = {
+  offlineCourses?: Record<string, number>;
   draftHistory?: Record<string, Draft[]>;
   refreshNeeded?: boolean;
   courseUpdates?: {
@@ -118,6 +119,7 @@ export type Snapshot = {
   todos: Record<string, Todo>;
 };
 export type Transfer = {
+  cacheOnly?: boolean;
   id: string;
   cloud: boolean;
   name: string;

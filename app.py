@@ -362,16 +362,27 @@ def saved_draft(id, version):
     abort(404)
 
 
+def open_pdf(obj, key):
+    import pymupdf
+    if key.startswith("pan-"):
+        import campus_files
+        return pymupdf.open(stream=campus_files.pdf_bytes(key[4:]), filetype="pdf")
+    if not obj.get(key, "f")["name"].lower().endswith(".pdf"):
+        raise ValueError("请选择 PDF")
+    return pymupdf.open(obj.cached_path(key), filetype="pdf")
+
+
 @app.get("/reading/<id>/<int:number>")
 def reading_page(id, number):
     import pymupdf
     obj = s
-    if not obj or not obj.get(id, "f")["name"].lower().endswith(".pdf"):
+    if not obj or not id.startswith("pan-") and not obj.get(id, "f")["name"].lower().endswith(".pdf"):
         abort(404)
-    with pymupdf.open(obj.cached_path(id), filetype="pdf") as doc:
+    with open_pdf(obj,id) as doc:
         page = doc[min(max(number, 1), len(doc)) - 1]
-        scale = min(2.5, 2200 / max(page.rect.width, page.rect.height, 1))
-        image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+        edge = 220 if request.args.get("thumb") else 2200
+        scale = min(2.5, edge / max(page.rect.width, page.rect.height, 1))
+        image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale).prerotate((request.args.get("rotation", 0, type=int) % 360 // 90) * 90))
         return Response(image.tobytes("png"), mimetype="image/png",
                         headers={"Cache-Control": "private, no-store"})
 
@@ -503,6 +514,9 @@ def api(action):
             if obj.root.name != d.get("profile") or obj.get(d["id"], "f")["rev"] != d.get("rev"):
                 raise ValueError("资料已更新，请刷新后重试")
             return jsonify(size=obj.cached_path(d["id"]).stat().st_size)
+        if action == "offlineCourses" and s:
+            with lock:
+                return jsonify(local_data.offline_courses(s, d))
         if action == "cache" and s:
             with lock:
                 return jsonify(local_data.cache(s, d))
@@ -515,7 +529,7 @@ def api(action):
                     obj.sync()
                     s = obj
                     return jsonify(version=student.VERSION, **s.public())
-            if action not in {"state", "storage", "calendar", "pageText", "notebook",
+            if action not in {"background", "pdfNav", "noted", "exit", "state", "storage", "calendar", "pageText", "notebook",
                               "migrateNotes", "noteHits", "fileHistory", "localHits", "parts", "read", "queue", "windowClosed",
                               "connections", "runtime", "dashboard", "board"}:
                 raise ValueError("当前离线，请联网后同步课程")
@@ -556,13 +570,24 @@ def api(action):
             return jsonify(student.study_aid(s, d))
         if action == "notebook" and s:
             return jsonify(student.notebook(s, d))
+        if action == "pdfNav" and s:
+            import pymupdf
+            obj = s
+            query = str(d.get("q","")).strip().casefold()
+            with open_pdf(obj,d["id"]) as doc:
+                outline = [dict(title=t, page=p, depth=l) for l,t,p in doc.get_toc() if 0 < p <= len(doc)]
+                matches = []
+                if query:
+                    for page in doc:
+                        text = " ".join(page.get_text(sort=True).split())
+                        pos = text.casefold().find(query)
+                        if pos >= 0:
+                            matches.append(dict(page=page.number+1, title=text[max(0,pos-32):pos+len(query)+38]))
+                return jsonify(outline=outline, matches=matches, count=len(doc))
         if action == "pageText" and s:
             import pymupdf
             obj = s
-            f = obj.get(d["id"], "f")
-            if not f["name"].lower().endswith(".pdf"):
-                raise ValueError("请选择 PDF")
-            with pymupdf.open(obj.cached_path(f["id"]), filetype="pdf") as doc:
+            with open_pdf(obj,d["id"]) as doc:
                 page = min(max(int(d["page"]), 1), len(doc))
                 sheet = doc[page - 1]
                 lines = []
@@ -574,6 +599,9 @@ def api(action):
                             lines.append([text, box.x0 / sheet.rect.width, box.y0 / sheet.rect.height,
                                           box.width / sheet.rect.width, box.height / sheet.rect.height])
                 return jsonify(count=len(doc), page=page, text=sheet.get_text(sort=True), lines=lines)
+        if action == "noted" and s:
+            obj = s
+            return jsonify(ids=[f["id"] for f in list(obj.items.values()) if f["kind"]=="f" and student.note_path(obj,f).is_file()])
         if action == "noteHits" and s:
             return jsonify(student.note_hits(s, d["q"]))
         if action == "localHits" and s:

@@ -1,3 +1,4 @@
+import { PdfTools, type Layout } from "../../features/PdfTools";
 import { PageLayer } from "../../features/PageLayer";
 import StudyTabs, { pin } from "../../features/StudyTabs";
 import ReadingPane from "../../features/ReadingPane";
@@ -35,7 +36,10 @@ export function preview(
 ) {
   write(
     "recent",
-    [id, ...read<string[]>("recent").filter((v: string) => v !== id)].slice(0, 50),
+    [id, ...read<string[]>("recent").filter((v: string) => v !== id)].slice(
+      0,
+      50,
+    ),
   );
   useLook.setState({ ids, id, page });
 }
@@ -310,7 +314,7 @@ export function Photo({ url }: { url: string }) {
     </>
   );
 }
-function PDFReader({
+export function PDFReader({
   id,
   page,
   turn,
@@ -319,6 +323,15 @@ function PDFReader({
   page: number;
   turn: (page: number) => void;
 }) {
+  const [zoom, scale] = useState(() => read<number>(id + ".zoom", 100)),
+    [angle, spin] = useState(0),
+    [layout, mode] = useState<Layout>("单页");
+  useEffect(() => {
+    if (layout === "连续")
+      document
+        .getElementById("sheet-" + page)
+        ?.scrollIntoView({ block: "start" });
+  }, [layout, page]);
   const [count, setCount] = useState(0),
     [native, original] = useState(false),
     [failed, fail] = useState(false);
@@ -388,6 +401,12 @@ function PDFReader({
             </Button>
           </>
         )}
+        {!native && (
+          <PdfTools
+            {...{ id, page, count, turn, zoom, scale, layout, mode }}
+            rotate={() => spin((angle + 90) % 360)}
+          />
+        )}
         <Button type="link" size="small" onClick={() => original(!native)}>
           {native ? "返回分页" : "原版 PDF"}
         </Button>
@@ -395,7 +414,13 @@ function PDFReader({
       {native ? (
         <iframe
           title="PDF 预览"
-          src={"/file/" + id + "#pagemode=none&page=" + page}
+          src={
+            (id.startsWith("pan-")
+              ? "/campus-media/" + id.slice(4)
+              : "/file/" + id) +
+            "#pagemode=none&page=" +
+            page
+          }
         />
       ) : failed ? (
         <Alert
@@ -403,13 +428,37 @@ function PDFReader({
           message="此页无法渲染，请切换到原版 PDF 或下载原件。"
         />
       ) : (
-        <img
-          className="pdfSheet"
-          key={page}
-          src={"/reading/" + id + "/" + page}
-          alt={"第 " + page + " 页"}
-          onError={() => fail(true)}
-        />
+        <div
+          style={{
+            display: "grid",
+            alignItems: "start",
+            width: zoom + "%",
+            gap: 10,
+            gridTemplateColumns: layout === "双页" ? "1fr 1fr" : "1fr",
+          }}
+        >
+          {(layout === "连续"
+            ? Array.from({ length: count || 1 }, (_, i) => i + 1)
+            : layout === "双页" && page < count
+              ? [page, page + 1]
+              : [page]
+          ).map((n) => (
+            <img
+              className="pdfSheet"
+              key={n}
+              id={"sheet-" + n}
+              loading={n === page ? "eager" : "lazy"}
+              style={{
+                scrollMarginTop: 70,
+                minHeight: layout === "连续" ? 320 : 0,
+                maxWidth: "100%",
+              }}
+              src={"/reading/" + id + "/" + n + "?rotation=" + angle}
+              alt={"第 " + n + " 页"}
+              onError={() => fail(true)}
+            />
+          ))}
+        </div>
       )}
     </>
   );
