@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlsplit
 from flask import Response, request, abort
 import requests
@@ -252,7 +253,6 @@ def resume_download(s, path, key):
 
 
 # One bounded, session-scoped copy for page turns. Never persist a signed URL.
-from threading import Lock
 _pdf_lock = Lock()
 _pdf_cache = (None, None)
 

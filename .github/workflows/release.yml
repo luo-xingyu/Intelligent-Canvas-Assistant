@@ -1,7 +1,5 @@
 name: Desktop release
 on:
-  push:
-    tags: ["v*.*.*"]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,6 @@ jobs:
         run: |
           version=$(cat VERSION)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
       - uses: actions/setup-node@v4
         if: hashFiles('frontend/package.json') != ''
         with:
@@ -139,11 +136,9 @@ jobs:
           python tests/e2e/browser_codex.py
           python tests/e2e/browser_learning.py
 
-  publish:
+  checksums:
     runs-on: ubuntu-22.04
     needs: [build-windows, build-linux, check-workspace]
-    permissions:
-      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -157,23 +152,3 @@ jobs:
         with:
           name: checksums
           path: dist/SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        with:
-          fail_on_unmatched_files: true
-          files: |
-            dist/ZhiKe-Windows-x64-Setup.exe
-            dist/ZhiKe-Linux-x86_64.AppImage
-            dist/SHA256SUMS.txt
-          body: |
-            **知课 5.0 · 课程缓存、后台归档与大文件传输**
-
-            - 验证账号后优先显示缓存。同步课程期间可以继续查看已保存的内容。
-            - 交大云盘自动归档改由后台执行，需保持知课运行并登录目标云盘账号。
-            - 录屏下载中断后可在传输队列中继续。学习记录本地导出可选择包含对话。
-            - 优化大文件读写，延迟加载文档与模型组件，支持导出不含账号的诊断信息。
-            - 升级前请退出知课并备份数据。首次打开会核对并迁移课程记录，保留原有 JSON 快照。
-
-            **选择你的系统下载：**
-            - Windows x64：运行 Setup.exe 安装或升级。
-            - Linux x86-64：为 AppImage 添加执行权限后运行。

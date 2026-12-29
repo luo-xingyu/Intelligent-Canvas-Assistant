@@ -226,7 +226,7 @@ def index_cached(obj):
                         continue
                     if task["stop"].is_set() or index_stopping.is_set():
                         return
-                    task.update(id=row["id"], name=row["name"])
+                    task.update(id=row["id"], name=row["name"], pages=0)
                 local = copy(obj)
                 local.background_task = task
                 local.client = None

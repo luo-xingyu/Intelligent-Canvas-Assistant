@@ -19,6 +19,10 @@ def cache(s, d):
         not s.client or d.get("confirm") is not True or d.get("profile") != profile
     ):
         raise ValueError("请确认清理范围")
+    if d.get("op") == "clear" and getattr(s, "index_busy", False):
+        current = s.items.get(getattr(s, "index_task", {}).get("id"), {})
+        if current.get("course") == d.get("course"):
+            raise ValueError("请先在任务中心暂停课件索引，再清理该课程")
     groups = {}
     for x in list(s.items.values()):
         if x["kind"] != "f" or not re.fullmatch("[a-f0-9]{24}", x.get("rev", "")):
@@ -28,6 +32,7 @@ def cache(s, d):
             continue
         if d.get("op") == "clear" and x["course"] == d.get("course"):
             p.unlink()
+            p.with_suffix(".pages.db").unlink(missing_ok=True)
             continue
         g = groups.setdefault(x["course"], {"count": 0, "size": 0})
         g["count"] += 1

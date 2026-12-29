@@ -44,7 +44,7 @@ export default function AppLayout() {
           {snapshot && tab === 7 && !course && <CoursesPage />}
           {settings && <SettingsPage data={snapshot} />}
           {snapshot && tab === 0 && <AssignmentsPage />}
-          {snapshot && tab === 2 && <FilesPage />}
+          {snapshot && tab === 2 && <FilesPage key={snapshot.profile} />}
           {snapshot && tab === 7 && course && <CourseDetailPage key={course} />}
           {snapshot && tab === 8 && <CalendarPage />}
           {snapshot && tab === 3 && <AssistantPage />}

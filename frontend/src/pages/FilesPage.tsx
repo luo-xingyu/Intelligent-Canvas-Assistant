@@ -28,7 +28,7 @@ import {
   Search,
   ArrowUp,
 } from "lucide-react";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { api } from "../api/endpoints";
 import type { Material } from "../types/canvas";
 import { set, useAppStore } from "../stores/useAppStore";
@@ -57,27 +57,64 @@ function tree(rows: Material[]) {
   return nodes;
 }
 type Hit = [string, string, string, number, string];
+// Session only: never restore bulk selections or search text after closing the app.
+type FileView = {
+  course: string;
+  category: string;
+  week: number;
+  sort: string;
+  mode: string;
+  expanded: boolean;
+  page: number;
+  y: number;
+  q: string;
+};
+const views = new Map<string, FileView>();
 export default function FilesPage({ scope }: { scope?: string }) {
   const data = useData(),
     key = useProfile(),
     initial = useAppStore((s) => s.fileQuery);
-  const [course, filter] = useState(scope || initial?.course || ""),
-    [category, categorize] = useState(""),
-    [week, chooseWeek] = useState(0),
-    [sort, order] = useState("modified");
-  const [mode, view] = useState("全部"),
+  const viewKey = JSON.stringify([key, scope]);
+  const [last] = useState(() => (initial ? undefined : views.get(viewKey)));
+  const [page, paginate] = useState(last?.page || 1);
+  const [course, filter] = useState(
+      scope || initial?.course || last?.course || "",
+    ),
+    [category, categorize] = useState(last?.category || ""),
+    [week, chooseWeek] = useState(last?.week || 0),
+    [sort, order] = useState(last?.sort || "modified");
+  const [mode, view] = useState(last?.mode || "全部"),
     [body, searchBody] = useState(!!initial),
-    [q, type] = useState(initial?.q || ""),
+    [q, type] = useState(initial?.q || last?.q || ""),
     [hits, results] = useState<Hit[]>(),
     [progress, status] = useState("");
   const [path, folderFilter] = useState(""),
-    [expanded, expand] = useState(!scope),
+    [expanded, expand] = useState(last?.expanded ?? !scope),
     [active, focus] = useState(""),
     [history, compare] = useState<Material>(),
     [selected, choose] = useState<string[]>([]),
     [stars, favorite] = useState(pref<string[]>(key + "stars", []));
   const [batch, sortBatch] = useState(false),
     [name, rename] = useState("复习资料");
+  useLayoutEffect(() => {
+    if (last) window.scrollTo(0, last.y);
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      views.set(viewKey, {
+        course,
+        category,
+        week,
+        sort,
+        mode,
+        expanded,
+        page,
+        y: window.scrollY,
+        q: body ? "" : q,
+      });
+    },
+    [viewKey, course, category, week, sort, mode, expanded, page, q, body],
+  );
   const controller = useRef<AbortController>();
   const all = Object.values(data.items).filter(
     (x): x is Material => x.kind === "f",
@@ -149,6 +186,7 @@ export default function FilesPage({ scope }: { scope?: string }) {
       /\.(pdf|pptx|docx|txt|md|csv|png|jpg|jpeg)$/i.test(x.name),
   );
   function resetSearch() {
+    paginate(1);
     controller.current?.abort();
     results(undefined);
     status("");
@@ -300,6 +338,8 @@ export default function FilesPage({ scope }: { scope?: string }) {
       </div>
       <div className="flow filterRow">
         <Button
+          aria-expanded={expanded}
+          aria-label="切换目录"
           title="切换目录"
           data-testid="toggle-tree"
           icon={<PanelLeft />}
@@ -399,6 +439,11 @@ export default function FilesPage({ scope }: { scope?: string }) {
           dataSource={rows}
           rowKey="id"
           pagination={{
+            current: Math.min(
+              page,
+              Math.max(1, Math.ceil(rows.length / PAGE_SIZE)),
+            ),
+            onChange: paginate,
             pageSize: PAGE_SIZE,
             hideOnSinglePage: true,
             showSizeChanger: false,
@@ -443,7 +488,10 @@ export default function FilesPage({ scope }: { scope?: string }) {
                 e.currentTarget.focus();
             },
             onKeyDown: (e) => {
-              if (e.target === e.currentTarget && e.code === "Space") {
+              if (
+                e.target === e.currentTarget &&
+                (e.code === "Space" || e.key === "Enter")
+              ) {
                 e.preventDefault();
                 look(x.id);
               }
@@ -462,6 +510,10 @@ export default function FilesPage({ scope }: { scope?: string }) {
               width: 57,
               render: (_, x) => (
                 <Button
+                  aria-pressed={stars.includes(x.id)}
+                  aria-label={
+                    (stars.includes(x.id) ? "取消收藏 " : "收藏 ") + x.name
+                  }
                   title="收藏"
                   type="text"
                   icon={
