@@ -89,7 +89,7 @@ export default function Sidebar() {
         <button
           data-testid="transfers"
           disabled={!ready}
-          title="传输队列"
+          title="任务中心 · 传输队列"
           onClick={() => {
             useAppStore.setState({ drawer: "transfers" });
             void refresh();
@@ -105,7 +105,7 @@ export default function Sidebar() {
           ) : (
             <Download />
           )}
-          <span>传输队列 {count || ""}</span>
+          <span>任务中心 {count || ""}</span>
         </button>
         <button
           data-testid="theme-toggle"

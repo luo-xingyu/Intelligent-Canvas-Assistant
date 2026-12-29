@@ -420,7 +420,14 @@ class Service:
                 path = self.cached_path(f["id"])
                 if path != self.root / f["rev"]:
                     raise ValueError("文件版本已更改")
-                f["parts"] = parse(f["name"], path.read_bytes())
+                if Path(f["name"]).suffix.lower() in {".txt", ".md", ".csv"}:
+                    parts = parse(f["name"], path.read_bytes())
+                else:
+                    from document_worker import parse_path
+                    parts = parse_path(path, f["name"], getattr(self, "background_task", None))
+                    if parts is None:
+                        return False
+                f["parts"] = parts
                 f.pop("error", None)
                 f["indexed"] = True
             except Exception as exc:

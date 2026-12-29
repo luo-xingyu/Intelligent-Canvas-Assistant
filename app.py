@@ -200,7 +200,8 @@ def advance_job(obj, job):
 def index_cached(obj):
     """One local document per tick. Do not fetch missing files or retry errors in a loop."""
     with lock:
-        if index_stopping.is_set() or obj is not s or getattr(obj, "index_busy", False):
+        if (index_stopping.is_set() or obj is not s or getattr(obj, "index_busy", False)
+                or obj.s.get("indexPaused")):
             return
         candidates = [dict(row) for row in obj.items.values()
                       if row["kind"] == "f" and "parts" not in row and not row.get("error")
@@ -208,7 +209,9 @@ def index_cached(obj):
                       and re.fullmatch("[0-9a-f]{24}", row.get("rev", ""))]
         if not candidates:
             return
+        candidates.sort(key=lambda r: r["id"] != obj.s.get("indexFirst"))
         obj.index_busy = True
+        obj.index_task = task = dict(stop=threading.Event(), shutdown=index_stopping, pages=0)
 
     def run():
         try:
@@ -221,11 +224,16 @@ def index_cached(obj):
                         return
                     if obj.items.get(row["id"]) != row:
                         continue
+                    if task["stop"].is_set() or index_stopping.is_set():
+                        return
+                    task.update(id=row["id"], name=row["name"])
                 local = copy(obj)
+                local.background_task = task
                 local.client = None
                 local.offline = True
                 local.items = {row["id"]: row}
-                local.parse_files([row])
+                if not local.parse_files([row]):
+                    return
                 with lock:
                     live = obj.items.get(row["id"])
                     if (obj is s and live and live["rev"] == row["rev"]
@@ -233,7 +241,11 @@ def index_cached(obj):
                         for key in ("parts", "indexed", "error"):
                             if key in row:
                                 live[key] = row[key]
+                        if obj.s.get("indexFirst") == row["id"]:
+                            obj.s.pop("indexFirst", None)
                         obj.save()
+                        if "parts" in live:
+                            path.with_suffix(".pages.db").unlink(missing_ok=True)
                 return
         except (OSError, ValueError) as exc:
             app.logger.warning("本地索引中断: %s", type(exc).__name__)
@@ -241,8 +253,7 @@ def index_cached(obj):
             with lock:
                 obj.index_busy = False
 
-    # The PDF/OCR runtime must not be torn down during a native call.
-    # Finish this single cached document, but never start another on exit.
+    # Join the supervisor on exit; native work runs in the disposable child.
     threading.Thread(target=run, name="cached-document-index", daemon=False).start()
 
 
@@ -603,6 +614,36 @@ def api(action):
         if action == "archive" and s:
             with lock:
                 return jsonify(archive_jobs.handle(s, d))
+        if action == "background":
+            with lock:
+                obj = s
+                if not obj or d.get("profile") != obj.root.name:
+                    raise ValueError("账号已更换，请刷新")
+                op = d.get("op")
+                active = obj.index_task if getattr(obj, "index_busy", False) else {}
+                if op in ("pause", "resume", "retry", "first"):
+                    if op in ("first", "retry"):
+                        f = obj.get(d["id"], "f")
+                        if op == "retry":
+                            f.pop("error", None)
+                        obj.s["indexFirst"] = f["id"]
+                    obj.s["indexPaused"] = op == "pause"
+                    if op == "pause" and active:
+                        active["stop"].set()
+                    obj.save()
+                files = [f for f in obj.items.values() if f["kind"] == "f"
+                         and Path(f["name"]).suffix.lower() in {".pdf",".docx",".pptx",".txt",".md",".csv"}]
+                failed = [dict(id=f["id"],name=f["name"],error=f["error"]) for f in files if f.get("error")]
+                pending = []
+                for f in files:
+                    if "parts" in f or f.get("error") or not re.fullmatch("[0-9a-f]{24}",f.get("rev","")):
+                        continue
+                    path = obj.root / f["rev"]
+                    if path.is_file() and not path.is_symlink() and path.stat().st_size <= 32*1024*1024:
+                        pending.append(dict(id=f["id"],name=f["name"]))
+                return jsonify(paused=bool(obj.s.get("indexPaused")),name=active.get("name"),
+                               pages=active.get("pages",0),indexed=sum("parts" in f for f in files),
+                               pending=pending,failed=failed)
         if action == "school":
             import school
 

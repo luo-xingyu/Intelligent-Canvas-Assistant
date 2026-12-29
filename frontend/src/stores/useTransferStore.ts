@@ -8,7 +8,17 @@ export const useTransferStore = create<{ rows: Transfer[]; error?: string }>(
 let timer: number,
   seq = 0;
 export async function refresh(
-  op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear",
+  op?:
+    | "pause"
+    | "resume"
+    | "cancel"
+    | "retry"
+    | "open"
+    | "clear"
+    | "pauseAll"
+    | "resumeAll"
+    | "retryAll"
+    | "first",
   key?: string,
 ) {
   clearTimeout(timer);
@@ -17,7 +27,8 @@ export async function refresh(
   try {
     const profile = useAppStore.getState().snapshot?.profile;
     const rows = await api("queue", { op, key, profile });
-    if (request !== seq || profile !== useAppStore.getState().snapshot?.profile) return;
+    if (request !== seq || profile !== useAppStore.getState().snapshot?.profile)
+      return;
     const saved = rows
       .filter((r) => !r.cloud && ["已下载", "已跳过"].includes(r.status))
       .map((r) => r.id);

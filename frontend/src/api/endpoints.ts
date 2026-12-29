@@ -106,6 +106,14 @@ export type ArchiveJob = {
   error?: string;
 };
 export type Outputs = {
+  background: {
+    paused: boolean;
+    indexed: number;
+    pages: number;
+    name?: string;
+    pending: { id: string; name: string }[];
+    failed: { id: string; name: string; error: string }[];
+  };
   testNotice: Fields;
   cache: {
     offline: boolean;
@@ -232,6 +240,11 @@ export type Outputs = {
   };
 };
 export type Inputs = {
+  background: {
+    profile: string;
+    op?: "pause" | "resume" | "first" | "retry";
+    id?: string;
+  };
   testNotice: Fields;
   cache: Fields;
   progressCloud: Fields;
@@ -301,7 +314,17 @@ export type Inputs = {
   sync: { verify?: boolean; update?: boolean; profile?: string };
   queue: {
     profile?: string;
-    op?: "pause" | "resume" | "cancel" | "retry" | "open" | "clear";
+    op?:
+      | "pause"
+      | "resume"
+      | "cancel"
+      | "retry"
+      | "open"
+      | "clear"
+      | "pauseAll"
+      | "resumeAll"
+      | "retryAll"
+      | "first";
     key?: string;
     ids?: string[];
     semester?: boolean;

@@ -28,13 +28,14 @@ def ocr_image(raw):
     return "\n".join(row[1] for row in rows or [])
 
 
-def pages(name, raw):
+def pages(name, raw, start=0):
     ext = Path(name).suffix.lower()
     if ext == ".pdf":
         import pymupdf as pdf
 
         with pdf.open(stream=raw, filetype="pdf") as doc:
-            for p in doc:
+            for number in range(start, len(doc)):
+                p = doc[number]
                 t = p.get_text(sort=True).strip()
                 if not t:
                     rows, _ = reader()(p.get_pixmap(matrix=pdf.Matrix(2, 2)).tobytes())
@@ -91,8 +92,12 @@ def pages(name, raw):
 
 
 def parse(name, raw):
+    return chunks(pages(name, raw))
+
+
+def chunks(rows):
     parts = []
-    for loc, t in pages(name, raw):
+    for loc, t in rows:
         t = unicodedata.normalize("NFKC", t).strip()
         for i in range(0, len(t), 450):
             if t[i : i + 500].strip():

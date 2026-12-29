@@ -117,6 +117,21 @@ def queue(s, d):
         jobs = queues[str(s.root)]
         if d.get("op") == "clear":
             jobs[:] = [j for j in jobs if j["status"] not in ("已跳过", "已下载", "已写入同步目录", "已取消")]
+        elif d.get("op") in ("pauseAll", "resumeAll", "retryAll"):
+            states, target = {
+                "pauseAll": ({"等待","传输中"}, "暂停"),
+                "resumeAll": ({"暂停"}, "等待"),
+                "retryAll": ({"失败"}, "等待"),
+            }[d["op"]]
+            for j in jobs:
+                if j["status"] in states:
+                    j.update(status=target, error="")
+        elif d.get("op") == "first":
+            for j in jobs:
+                if j["key"] == d["key"] and j["status"] == "等待":
+                    jobs.remove(j)
+                    jobs.append(j)
+                    break
         elif d.get("op") == "open":
             p = root(s, d.get("cloud"))
             p.mkdir(exist_ok=True, parents=True)

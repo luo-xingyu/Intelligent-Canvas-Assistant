@@ -38,7 +38,7 @@ const choices: Record<string, string[]> = {
   评分: ["最新", "全部"],
   资料: ["课件", "讲义", "试题", "实验资料", "阅读材料", "作业附件"],
 };
-export function Skills() {
+export function Skills({ logsOnly = false }: { logsOnly?: boolean } = {}) {
   const [board, set] = useState<Outputs["dashboard"]>(),
     [version, refresh] = useState(0),
     kind = useDialog((s) => s.kind);
@@ -69,113 +69,119 @@ export function Skills() {
   if (!board) return <Spin />;
   return (
     <div id="tasks">
-      <div className="row">
-        <h2>技能与自动化</h2>
-        <div className="flow">
-          <Button type="primary" onClick={() => modal("generate")}>
-            ＋ 新建技能
-          </Button>
-          <Upload
-            accept=".json"
-            showUploadList={false}
-            beforeUpload={(file) => {
-              (async () => {
-                try {
-                  if (file.size > 65536) throw Error("技能文件过大");
-                  const v = JSON.parse(await file.text());
-                  if (
-                    v.format !== "zhike-skill-1" ||
-                    typeof v.name !== "string" ||
-                    typeof v.plan !== "string"
-                  )
-                    throw Error("请选择知课导出的技能");
-                  const r = await api("validateSkill", { plan: v.plan });
-                  modal("skill", {
-                    value: {
-                      name: v.name,
-                      plan: r.plan,
-                      enabled: false,
-                      minutes: 0,
-                    },
-                  });
-                } catch (cause) {
-                  const e =
-                    cause instanceof Error ? cause : Error(String(cause));
-                  tell(e.message);
-                }
-              })();
-              return false;
-            }}
-          >
-            <Button>导入技能</Button>
-          </Upload>
-          <Button onClick={() => refresh(version + 1)}>刷新进度</Button>
-        </div>
-      </div>
-      <div className="skillCards">
-        {Object.entries(board.skills).map(([name, v]) => {
-          function edit(copy = false) {
-            modal("skill", {
-              value: { ...v, name: copy ? name + " 副本" : name },
-              existing: !copy,
-            });
-          }
-          return (
-            <div className="line" key={name}>
-              <strong>{name}</strong>{" "}
-              <small>
-                {v.builtin ? "内置" : v.enabled ? "已启用" : "已停用"}
-                {v.minutes ? " · 每 " + v.minutes + " 分钟" : ""}
-                {v.enabled && v.minutes > 0 && v.next
-                  ? " · 下次 " + fmt(v.next)
-                  : ""}
-              </small>
-              <p>
-                {v.plan
-                  .split("\n")
-                  .map((x) => x.split(" ")[0])
-                  .join(" → ")}
-              </p>
-              <div className="flow">
-                <Button
-                  type="text"
-                  onClick={() => {
-                    const a = document.createElement("a");
-                    a.href = URL.createObjectURL(
-                      new Blob(
-                        [
-                          JSON.stringify({
-                            format: "zhike-skill-1",
-                            name,
-                            plan: v.plan,
-                          }),
-                        ],
-                        { type: "application/json" },
-                      ),
-                    );
-                    a.download = name + ".json";
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-                  }}
-                >
-                  导出
-                </Button>
-                <Button onClick={() => edit(!!v.builtin)}>
-                  {v.builtin ? "复制编辑" : "编辑"}
-                </Button>
-                {!v.builtin && <Button onClick={() => edit(true)}>复制</Button>}
-                <Button
-                  type="primary"
-                  disabled={!v.enabled}
-                  onClick={() => run("run", { name })}
-                >
-                  运行
-                </Button>
-              </div>
+      {!logsOnly && (
+        <>
+          <div className="row">
+            <h2>技能与自动化</h2>
+            <div className="flow">
+              <Button type="primary" onClick={() => modal("generate")}>
+                ＋ 新建技能
+              </Button>
+              <Upload
+                accept=".json"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  (async () => {
+                    try {
+                      if (file.size > 65536) throw Error("技能文件过大");
+                      const v = JSON.parse(await file.text());
+                      if (
+                        v.format !== "zhike-skill-1" ||
+                        typeof v.name !== "string" ||
+                        typeof v.plan !== "string"
+                      )
+                        throw Error("请选择知课导出的技能");
+                      const r = await api("validateSkill", { plan: v.plan });
+                      modal("skill", {
+                        value: {
+                          name: v.name,
+                          plan: r.plan,
+                          enabled: false,
+                          minutes: 0,
+                        },
+                      });
+                    } catch (cause) {
+                      const e =
+                        cause instanceof Error ? cause : Error(String(cause));
+                      tell(e.message);
+                    }
+                  })();
+                  return false;
+                }}
+              >
+                <Button>导入技能</Button>
+              </Upload>
+              <Button onClick={() => refresh(version + 1)}>刷新进度</Button>
             </div>
-          );
-        })}
-      </div>
+          </div>
+          <div className="skillCards">
+            {Object.entries(board.skills).map(([name, v]) => {
+              function edit(copy = false) {
+                modal("skill", {
+                  value: { ...v, name: copy ? name + " 副本" : name },
+                  existing: !copy,
+                });
+              }
+              return (
+                <div className="line" key={name}>
+                  <strong>{name}</strong>{" "}
+                  <small>
+                    {v.builtin ? "内置" : v.enabled ? "已启用" : "已停用"}
+                    {v.minutes ? " · 每 " + v.minutes + " 分钟" : ""}
+                    {v.enabled && v.minutes > 0 && v.next
+                      ? " · 下次 " + fmt(v.next)
+                      : ""}
+                  </small>
+                  <p>
+                    {v.plan
+                      .split("\n")
+                      .map((x) => x.split(" ")[0])
+                      .join(" → ")}
+                  </p>
+                  <div className="flow">
+                    <Button
+                      type="text"
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = URL.createObjectURL(
+                          new Blob(
+                            [
+                              JSON.stringify({
+                                format: "zhike-skill-1",
+                                name,
+                                plan: v.plan,
+                              }),
+                            ],
+                            { type: "application/json" },
+                          ),
+                        );
+                        a.download = name + ".json";
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                      }}
+                    >
+                      导出
+                    </Button>
+                    <Button onClick={() => edit(!!v.builtin)}>
+                      {v.builtin ? "复制编辑" : "编辑"}
+                    </Button>
+                    {!v.builtin && (
+                      <Button onClick={() => edit(true)}>复制</Button>
+                    )}
+                    <Button
+                      type="primary"
+                      disabled={!v.enabled}
+                      onClick={() => run("run", { name })}
+                    >
+                      运行
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
       <h3>最近任务</h3>
       <div id="jobList">
         {!board.jobs.length && "运行技能后，进度和结果会保存在这里。"}
