@@ -311,3 +311,57 @@ def test_archive_worker_recovery_and_account_scope(demo, monkeypatch):
     jobs.advance(reopened, lambda: True)
     assert len(calls)==1 and calls[0]["expectedRev"]==x["rev"]
     assert not jobs.load(reopened)["jobs"]
+
+
+def test_offline_course_budget_and_repeated_sync(demo, monkeypatch):
+    import local_data
+    x = demo.items["f0"]
+    x["size"] = 2 * 1048576
+    x["rev"] = "a" * 24  # new revision, not the pre-cached demo PDF
+    cid = str(x.get("cid") or x["course"])
+    sent = []
+    monkeypatch.setattr(student, "queue", lambda s, d: sent.extend(d["ids"]))
+    opts = dict(op="set", courses=[cid], profile=demo.root.name, confirm=True, limit=1)
+    with pytest.raises(ValueError):
+        local_data.offline_courses(demo, dict(opts, profile="other"))
+    local_data.offline_courses(demo, opts)
+    assert x["id"] not in sent
+    local_data.offline_courses(demo, dict(opts, limit=50))
+    assert x["id"] in sent
+    sent.clear()
+    (demo.root / x["rev"]).write_bytes(b"cached")
+    local_data.offline_courses(demo, dict(opts, op="sync"))
+    assert x["id"] not in sent
+    local_data.offline_courses(demo, dict(opts, limit=0))
+    assert (demo.root / x["rev"]).is_file()
+
+
+def test_skill_history_and_preview(demo):
+    import workflows
+    opts = dict(name="验收", plan="作业", enabled=False)
+    workflows.manage(demo, opts)
+    edit = dict(opts, plan="资料\n下载")
+    workflows.manage(demo, edit)
+    workflows.manage(demo, edit)
+    skill = demo.s["skills"]["验收"]
+    assert [v["plan"] for v in skill["history"]] == ["作业"]
+    assert workflows.enqueue(demo, dict(edit, test=True))["lines"] == ["资料"]
+
+
+def test_no_fallback_after_first_token(monkeypatch):
+    import connections, guidance, requests
+    seen = []
+    monkeypatch.setattr(guidance, "ai", lambda: True)
+    monkeypatch.setattr(connections, "routed_config", lambda key: {"MODEL": key})
+
+    def stream(messages, config):
+        seen.append(config["MODEL"])
+        yield "第一段"
+        raise requests.Timeout()
+
+    monkeypatch.setattr(guidance, "stream_messages", stream)
+    it = guidance.stream_answer("问题", [dict(location="p1", text="资料")])
+    assert next(it) == "第一段"
+    with pytest.raises(requests.Timeout):
+        next(it)
+    assert seen == ["answer"]

@@ -18,8 +18,12 @@ def date(s):
 from ai_gateway import complete_messages
 
 
-def model(task, data, *, timeout=110):
-    s = complete_messages(
+def model(task, data, *, timeout=110, category="extract"):
+    from connections import routed_config
+    from ai_gateway import transient
+    def request(config):
+        return complete_messages(messages, config=config, timeout=timeout)
+    messages = (
         [
             {
                 "role": "system",
@@ -28,9 +32,18 @@ def model(task, data, *, timeout=110):
                 + task,
             },
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-        ],
-        timeout=timeout,
+        ]
     )
+    config = routed_config(category)
+    try:
+        s = request(config)
+    except Exception as exc:
+        if not transient(exc):
+            raise
+        backup = routed_config("fallback")
+        if not backup or backup == (config or model_settings()):
+            raise
+        s = request(backup)
     return json.loads(s[s.index("{") : s.rindex("}") + 1])
 
 
@@ -258,7 +271,7 @@ def search(files, q, *, semantic=True, root=None):
     if semantic and ai() and not retrieval.enabled("embedding"):
         if len(rows) > 24:
             synonyms = model(
-                '为课程检索给出不超过六个同义表达，返回 {"terms":["术语"]}', q
+                '为课程检索给出不超过六个同义表达，返回 {"terms":["术语"]}', q, category="search"
             ).get("terms", [])
             for r in rows:
                 r[3] += sum(
@@ -282,7 +295,7 @@ def search(files, q, *, semantic=True, root=None):
             batch += deferred[: 24 - len(batch)]
             matches = model(
                 '按语义检索。返回 {"hits":[[从0开始的片段序号,相关度1至10,"依据原文的一句摘要"]]}，仅列相关项。',
-                [q, [r[1:3] for r in batch]],
+                [q, [r[1:3] for r in batch]], category="search",
             )["hits"]
             for hit in matches:
                 if not isinstance(hit, list) or len(hit) != 3:
@@ -296,3 +309,15 @@ def search(files, q, *, semantic=True, root=None):
                     batch[j][3] += s
                     batch[j][4] = b
     return sorted([r for r in rows if r[3]], key=lambda r: -r[3])
+
+
+def skill_model(task, data):
+    return model(task, data, category="skill")
+
+
+def answer_model(task, data, *, category="answer", timeout=110):
+    return model(task, data, category=category, timeout=timeout)
+
+
+def study_model(task, data, *, timeout=110):
+    return model(task, data, category="study", timeout=timeout)

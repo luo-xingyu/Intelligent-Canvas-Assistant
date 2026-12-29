@@ -36,6 +36,12 @@ def model_request(config, **kwargs):
         return session.post(url, headers=headers, allow_redirects=False, **kwargs)
 
 
+def transient(exc):
+    return isinstance(exc, (requests.Timeout, requests.ConnectionError)) or (
+        isinstance(exc, requests.HTTPError) and getattr(exc.response, "status_code", 0) in (429, 502, 503, 504)
+    )
+
+
 def check_cancelled():
     from codex_bridge import request_key, cancelled, process_lock
 

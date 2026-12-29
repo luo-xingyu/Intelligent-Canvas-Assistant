@@ -8,7 +8,7 @@ from datetime import timedelta
 from dotenv import load_dotenv
 from connections import model_label, model_settings
 from documents import render, parse, bundle
-from intelligence import now, date, ai, extract, model
+from intelligence import now, date, ai, extract, study_model as model
 from canvas import Canvas
 
 from connections import load_vault
@@ -346,6 +346,10 @@ class Service:
 
     @staticmethod
     def extractor():
+        from connections import task_routes
+        route = task_routes()["extract"]
+        if route and ai():
+            return "extract:" + route
         config = model_settings()
         return ":".join((config["AI_PROVIDER"], config["MODEL"], os.getenv("AI_ACTIVE_PROFILE", ""))) if ai() else "local"
 

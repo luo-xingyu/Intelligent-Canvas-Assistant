@@ -36,7 +36,9 @@ def stream_answer(question, refs, extend=False):
             yield f"〔{i}〕{r['text'][:200]}\n"
         return
     materials = [[i, r["location"], r["text"]] for i, r in enumerate(refs, 1)]
-    config = model_settings()
+    from connections import routed_config
+    from ai_gateway import transient
+    config = routed_config("answer") or model_settings()
     payload = dict(
         model=config["MODEL"],
         stream=True,
@@ -51,7 +53,18 @@ def stream_answer(question, refs, extend=False):
             ),
         ],
     )
-    yield from stream_messages(payload["messages"], config)
+    emitted = False
+    try:
+        for chunk in stream_messages(payload["messages"], config):
+            emitted = True
+            yield chunk
+    except Exception as exc:
+        if emitted or not transient(exc):
+            raise
+        backup = routed_config("fallback")
+        if not backup or backup == config:
+            raise
+        yield from stream_messages(payload["messages"], backup)
 
 
 def events(service, question, ids, extend=False, key=None):

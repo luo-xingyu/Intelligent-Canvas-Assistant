@@ -149,9 +149,11 @@ def execute(s, job, session, is_current):
         error = str(exc) if isinstance(exc, ValueError) else "归档失败，请检查网络后重试"
     finally:
         with gate:
-            active.discard(s.root)
-            data = load(s)
-            data["jobs"][job["key"]].update(status=status, error=error)
-            if status == "已归档":
-                data["done"].setdefault(job["record"], {})[job["id"]] = job["rev"]
-            save(s, data)
+            try:
+                data = load(s)
+                data["jobs"][job["key"]].update(status=status, error=error)
+                if status == "已归档":
+                    data["done"].setdefault(job["record"], {})[job["id"]] = job["rev"]
+                save(s, data)
+            finally:
+                active.discard(s.root)

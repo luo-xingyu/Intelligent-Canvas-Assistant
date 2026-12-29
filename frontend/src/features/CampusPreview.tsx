@@ -4,7 +4,7 @@ type History = Lesson & { angle: number; time: number; duration: number };
 import { SecondAngle } from "./Chapters";
 import LectureTools from "./LectureTools";
 import { useState, useEffect, useRef } from "react";
-import { Modal, Button, Select, Spin, Alert } from "antd";
+import { Modal, Button, Select, Spin, Alert, Checkbox } from "antd";
 import { PlayCircle } from "lucide-react";
 import { api } from "../api/endpoints";
 import { read, write, modal } from "./workspace";
@@ -156,16 +156,24 @@ export const timeText = (t: number) =>
     .join(":");
 export const historyList = () => read<History[]>("lecture.history", []);
 export function PlayLesson({
-  lesson,
+  lesson: initial,
+  playlist = [],
   onProgress,
   startAt,
 }: {
   lesson: Lesson;
+  playlist?: Lesson[];
   onProgress?: () => void;
   startAt?: number;
 }) {
-  const [open, show] = useState(false),
-    [urls, set] = useState<string[]>([]),
+  const [index, move] = useState(0),
+    [auto, enable] = useState(() => read("lecture.auto", false));
+  const [open, show] = useState(false);
+  const upcoming = open
+    ? playlist.slice(playlist.findIndex((v) => v.id === initial.id) + 1)
+    : [];
+  const lesson = upcoming[index - 1] || initial;
+  const [urls, set] = useState<string[]>([]),
     [error, fail] = useState(""),
     [angle, pick] = useState(0),
     [dual, pair] = useState(false);
@@ -193,10 +201,15 @@ export function PlayLesson({
     );
   }
   useEffect(() => {
-    if (startAt != null) void play();
-  }, []);
+    if (startAt != null || index > 0) void play();
+  }, [index]);
+  useEffect(() => {
+    if (!open && index) move(0);
+  }, [open]);
   async function play() {
+    if (!index) enable(read("lecture.auto", false));
     position.current = startAt ?? past?.time ?? 0;
+    tick(Math.floor(position.current));
     show(true);
     fail("");
     set([]);
@@ -206,7 +219,8 @@ export function PlayLesson({
         op: "watch",
         id: lesson.id,
       });
-      pick(past && past.angle < r.urls.length ? past.angle : 0);
+      const preferred = past?.angle ?? read("lecture.angle", 0);
+      pick(preferred < r.urls.length ? preferred : 0);
       set(r.urls);
     } catch (cause) {
       const e = cause instanceof Error ? cause : Error(String(cause));
@@ -263,12 +277,17 @@ export function PlayLesson({
                   <video
                     key={angle}
                     ref={player}
-                    style={{ width: "100%", maxHeight: "52vh" }}
+                    style={{
+                      width: "100%",
+                      maxHeight: "44vh",
+                      background: "var(--bg-elevated)",
+                    }}
                     controls
                     autoPlay
                     playsInline
                     src={urls[angle]}
                     onLoadedMetadata={(e) => {
+                      e.currentTarget.volume = read("lecture.volume", 1);
                       e.currentTarget.playbackRate = read("lecture.speed", 1);
                       e.currentTarget.currentTime = position.current;
                     }}
@@ -281,7 +300,13 @@ export function PlayLesson({
                         save(e.currentTarget);
                     }}
                     onPause={(e) => save(e.currentTarget)}
-                    onEnded={(e) => save(e.currentTarget)}
+                    onVolumeChange={(e) =>
+                      write("lecture.volume", e.currentTarget.volume)
+                    }
+                    onEnded={(e) => {
+                      save(e.currentTarget);
+                      if (auto && upcoming[index]) move(index + 1);
+                    }}
                     onError={() => fail("无法播放，请重新登录录播空间后重试。")}
                   />
                   {dual && urls.length > 1 && (
@@ -292,7 +317,19 @@ export function PlayLesson({
                     />
                   )}
                 </div>
+                {upcoming[index] && (
+                  <Checkbox
+                    checked={auto}
+                    onChange={(e) => {
+                      enable(e.target.checked);
+                      write("lecture.auto", e.target.checked);
+                    }}
+                  >
+                    自动连播 · 下一节：{upcoming[index].name}
+                  </Checkbox>
+                )}
                 <LectureTools
+                  key={lesson.id}
                   lesson={lesson}
                   player={player}
                   position={second}
@@ -305,7 +342,10 @@ export function PlayLesson({
                     <Select
                       aria-label="切换机位"
                       value={angle}
-                      onChange={pick}
+                      onChange={(n) => {
+                        write("lecture.angle", n);
+                        pick(n);
+                      }}
                       options={urls.map((_, i) => ({
                         value: i,
                         label: "机位 " + (i + 1),

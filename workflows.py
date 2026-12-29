@@ -2,7 +2,7 @@
 
 import re
 from datetime import timedelta
-from intelligence import now, date, ai, model, search
+from intelligence import now, date, ai, skill_model as model, search
 from service import uid
 from skills import route
 
@@ -133,7 +133,12 @@ def manage(s, d):
             raise ValueError("定时间隔无效")
         if minutes and any(l in WRITES for l in plan.splitlines()):
             raise ValueError("定时任务只能使用只读步骤")
+        previous = skills.get(name, {})
+        history = previous.get("history", [])
+        if previous and previous["plan"] != plan:
+            history = [dict(plan=previous["plan"], at=now().isoformat()), *history][:8]
         skills[name] = dict(
+            history=history,
             plan=plan,
             enabled=d.get("enabled") is True,
             minutes=minutes,

@@ -55,6 +55,7 @@ def public():
         hasKey=bool(os.getenv("API_KEY")),
         canvasAccounts=[{k: row[k] for k in ("id", "name", "url")} for row in accounts],
         activeCanvasAccount=active if os.getenv("MODE") == "live" else "",
+        taskRoutes=task_routes(),
         modelProfiles=[
             dict(
                 id=p["id"],
@@ -174,6 +175,8 @@ def manage_model_profiles(d):
     elif op == "switch" and selected:
         activate_model(rows, selected, profile_key(selected))
     elif op == "delete" and selected:
+        if selected["id"] in task_routes().values():
+            raise ValueError("请先在「按任务选择模型」中解除此模型的关联")
         remaining = [row for row in rows if row != selected]
         if active == selected["id"]:
             activate_model(remaining, None)
@@ -636,3 +639,29 @@ def save_connection(values, protected):
             vault.delete_password("ZhiKe", old)
         except Exception:
             raise ValueError("已保存新设置，但系统凭据库未能删除旧条目") from None
+
+
+TASKS = ("study", "extract", "search", "skill", "answer")
+
+
+def task_routes():
+    return {k: os.getenv("ZH_ENDPOINT_" + k.upper(), "") for k in TASKS + ("fallback",)}
+
+
+def save_routes(routes):
+    profiles, _ = model_profiles()
+    ids = {p["id"] for p in profiles} | {""}
+    if not isinstance(routes, dict) or set(routes) != set(task_routes()) or any(v not in ids for v in routes.values()):
+        raise ValueError("模型配置已变化，请重新选择")
+    save({"ZH_ENDPOINT_" + k.upper(): v for k, v in routes.items()})
+
+
+def routed_config(task):
+    selected = task_routes().get(task)
+    if not selected:
+        return None
+    rows, _ = model_profiles()
+    p = next((p for p in rows if p["id"] == selected), None)
+    if not p:
+        raise ValueError("任务使用的模型配置已删除，请在 AI 设置中重新选择")
+    return dict(p["config"], API_KEY=profile_key(p))

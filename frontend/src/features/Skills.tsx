@@ -473,6 +473,34 @@ export function SkillEditor({
           </form>
         )}
       </div>
+      {value?.history?.length ? (
+        <Select
+          placeholder="从历史版本恢复步骤…"
+          style={{ width: "100%" }}
+          value={undefined as number | undefined}
+          options={value.history.map((v, i) => ({
+            value: i,
+            label:
+              v.at.slice(0, 16).replace("T", " ") +
+              " · " +
+              v.plan.replaceAll("\n", " → "),
+          }))}
+          onChange={(i) => {
+            set(parse(value.history?.[i]?.plan));
+            toggle(false);
+            schedule(0);
+            status("已恢复到编辑区，保存后生效。定时运行已关闭。");
+          }}
+        />
+      ) : null}
+      {steps.length > 0 && (
+        <div role="note">
+          {locked
+            ? "最后一步「" + tail + "」需确认，试运行会跳过。"
+            : "只读步骤"}
+          {steps.some(([t]) => t === "同步") ? " · 会刷新本地课程数据" : ""}
+        </div>
+      )}
       {data.model !== "本地规则" && prompt}
       <div className="flow">
         <Checkbox

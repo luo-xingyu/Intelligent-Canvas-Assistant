@@ -17,6 +17,7 @@ export type Skill = {
   name: string;
   plan: string;
   enabled: boolean;
+  history?: { plan: string; at: string }[];
   builtin?: boolean;
   minutes: number;
   next?: string;
@@ -49,6 +50,7 @@ type ConnectionSettings = ModelFields & {
   activeModelProfile: string;
   activeCanvasAccount: string;
   canvasAccounts: { id: string; name: string }[];
+  taskRoutes: Record<string, string>;
   modelProfiles: (ModelFields &
     Id & { name: string; protected?: boolean; hasKey?: boolean })[];
   MODE: string;
@@ -204,6 +206,7 @@ export type Outputs = {
     newer: boolean;
     currentVersion: string;
   };
+  taskRoutes: { ok: boolean };
   connections: ConnectionSettings;
   settings: NonNullable<Snapshot["desktop"]>;
   exit: { ok: boolean };
@@ -316,6 +319,7 @@ export type Inputs = {
   skill: Fields;
   run: { name: string; test?: boolean };
   job: Id & { op: "cancel" | "retry" };
+  taskRoutes: Fields;
   connections: Fields;
   settings: Fields;
   snooze: Fields;

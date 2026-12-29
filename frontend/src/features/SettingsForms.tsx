@@ -115,6 +115,7 @@ function Connection({
   const [account, selectAccount] = useState(c.activeCanvasAccount || "");
   const [profileId, selectProfile] = useState(c.activeModelProfile || "");
   const profiles = c.modelProfiles || [];
+  const [routes, route] = useState(c.taskRoutes || {});
   const profile = profiles.find((row) => row.id === profileId);
   const modelFieldsKey = `${profileId}:${provider}`;
   const savedAccounts = c.canvasAccounts || [];
@@ -261,6 +262,61 @@ function Connection({
             <p>
               选择接入方式，或编辑已保存的模型。切换接入方式会新建配置，原配置保留。
             </p>
+            {profiles.length > 0 && (
+              <details>
+                <summary>按任务选择模型</summary>
+                <div className="stack">
+                  {Object.entries({
+                    answer: "随课问答",
+                    study: "摘要与复习",
+                    extract: "作业与公告分析",
+                    search: "资料检索",
+                    skill: "生成技能",
+                    fallback: "网络故障时备用",
+                  }).map(([key, label]) => (
+                    <label key={key}>
+                      {label}
+                      <Select
+                        aria-label={label}
+                        value={routes[key] || ""}
+                        options={[
+                          {
+                            value: "",
+                            label:
+                              key === "fallback" ? "不启用" : "跟随当前模型",
+                          },
+                          ...profiles.map((p) => ({
+                            value: p.id,
+                            label: p.name + " · " + p.AI_PROVIDER,
+                          })),
+                        ]}
+                        onChange={(id) => route({ ...routes, [key]: id })}
+                      />
+                    </label>
+                  ))}
+                  <span>
+                    启用备用模型后，网络故障且尚未收到回答时，会将同一份材料发送给备用模型。
+                  </span>
+                  <Button
+                    disabled={busy}
+                    onClick={async () => {
+                      wait(true);
+                      try {
+                        await api("taskRoutes", routes);
+                        connectionsQuery.invalidate();
+                        tell("已保存任务模型");
+                      } catch (e) {
+                        tell(String(e));
+                      } finally {
+                        wait(false);
+                      }
+                    }}
+                  >
+                    保存任务模型
+                  </Button>
+                </div>
+              </details>
+            )}
             <label>
               编辑配置
               <Select

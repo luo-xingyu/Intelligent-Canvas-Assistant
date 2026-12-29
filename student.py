@@ -4,7 +4,7 @@ import profile_store
 from pathlib import Path
 from datetime import timedelta
 import json, os, re, subprocess, threading, time
-from intelligence import now, ai, model
+from intelligence import now, ai, answer_model as model
 from guidance import evidence
 from service import uid
 from desktop import WSL, WIN, winpath, windows_process
@@ -468,7 +468,7 @@ def study_aid(s, d):
         samples = [[i, "".join(str(t) for _, t in cues[i:i + stride])[:90]]
                    for i in range(0, len(cues), stride)]
         output = model('按课堂内容划分 3 至 10 个章节，提炼具体知识点。仅使用给出的段号，'
-                       '从 0 开始，返回 {"chapters":[{"index":段号,"title":"标题","point":"复习重点"}]}', samples, timeout=300)
+                       '从 0 开始，返回 {"chapters":[{"index":段号,"title":"标题","point":"复习重点"}]}', samples, category="study", timeout=300)
         valid = {i for i, _ in samples}
         chapters = {}
         for row in output.get("chapters", []):
@@ -498,7 +498,7 @@ def study_aid(s, d):
         raise ValueError("请先选择有正文的课件，或加入录屏字幕和笔记")
     output = model('从给出的课件与录屏材料交叉选取 5 个知识点出简答题，答案要简明准确。'
                    '每题引用一个原始材料编号。返回 {"cards":[{"q":"问题","a":"答案","source":0}]}',
-                   list(enumerate(sources)), timeout=300)
+                   list(enumerate(sources)), category="study", timeout=300)
     cards = []
     for row in output.get("cards", [])[:12]:
         idx = row.get("source")

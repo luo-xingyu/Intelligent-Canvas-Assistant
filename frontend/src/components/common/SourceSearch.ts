@@ -27,13 +27,20 @@ export function useSourceSearch(
           const entries: [number, string][] = read(
             "lecture." + lesson.id + "." + field,
           );
-          const match = entries.find(([, text]) =>
-            text.toLowerCase().includes(q),
-          );
-          if (match)
+          const matches = entries
+            .filter(([, text]) => text.toLowerCase().includes(q))
+            .slice(0, 3);
+          for (const match of matches)
             hits.push({
               label: match[1],
-              group: lesson.name + " · " + Math.floor(match[0]) + " 秒",
+              group:
+                lesson.name +
+                " · " +
+                { notes: "笔记", subs: "字幕", chapters: "章节" }[field] +
+                " · " +
+                [Math.floor(match[0] / 60), Math.floor(match[0] % 60)]
+                  .map((n) => String(n).padStart(2, "0"))
+                  .join(":"),
               body: "",
               run: () => modal("lectureJump", { lesson, startAt: match[0] }),
             });
@@ -71,7 +78,11 @@ export function useSourceSearch(
         }
       }
       try {
-        const notes = await api("noteHits", { q: query }, c.signal);
+        const [notes, found] = await Promise.all([
+          api("noteHits", { q: query }, c.signal),
+          api("localHits", { q: query }, c.signal),
+        ]);
+        if (c.signal.aborted) return;
         for (const [id, page, snippet] of notes) {
           const x = snapshot.items[id];
           if (x)
@@ -82,7 +93,7 @@ export function useSourceSearch(
               run: () => previewFile(id, page),
             });
         }
-        const found = await api("localHits", { q: query }, c.signal);
+
         if (c.signal.aborted) return;
         for (const [id, loc, text] of found) {
           const x = snapshot.items[id];

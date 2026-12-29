@@ -395,6 +395,15 @@ export function School({
       wait(false);
     }
   }
+  const lessonName = (name: string) =>
+    !label || name.startsWith(label) ? name : label + " · " + name;
+  const playlist = (rows || [])
+    .filter((r) => !r.folder)
+    .map((r) => ({ id: r.id, name: lessonName(r.name) }));
+  const dateOf = (r: { name: string }) =>
+    r.name.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)?.[0];
+  if (playlist.every(dateOf))
+    playlist.sort((a, b) => dateOf(a)!.localeCompare(dateOf(b)!));
   if (!video && rows)
     return (
       <CloudDirectory
@@ -509,10 +518,8 @@ export function School({
                     {x.name}
                   </Checkbox>
                   <PlayLesson
-                    lesson={{
-                      ...x,
-                      name: [label, x.name].filter(Boolean).join(" · "),
-                    }}
+                    playlist={playlist}
+                    lesson={{ ...x, name: lessonName(x.name) }}
                   />
                 </div>
               )}

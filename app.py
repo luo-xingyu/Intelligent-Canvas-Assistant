@@ -722,6 +722,10 @@ def api(action):
                 index_courses(obj, [i for i in dict.fromkeys(d["ids"])
                                     if obj.items.get(i, {}).get("kind") == "f"][:12])
             return jsonify(student.tutor(obj, d, lock))
+        if action == "taskRoutes":
+            with lock:
+                connections.save_routes(d)
+                return jsonify(ok=True)
         if action == "connections":
             if not d:
                 with lock:
